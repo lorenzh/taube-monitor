@@ -48,7 +48,7 @@ Press F2 to open settings over the current view. Use Tab or click a tab to switc
 
 Press ? for keyboard help. Scroll the shortcut list with ↑/↓ or Page Up/Page Down. Esc returns to the same session and scroll position.
 
-The monitor uses the same home as Taube, `~/.taube` by default. Set `LOSOFT_TABE_HOME` to change it for both tools. The monitor saves settings to `monitor/config.json` inside that directory.
+Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or blank, the monitor uses the legacy `LOSOFT_TABE_HOME` value. If both are unset or blank, it uses `~/.taube`. The monitor resolves relative paths against its working directory and passes the absolute path under both names to the Taube CLI, so older CLI versions see the same sessions. It saves settings to `monitor/config.json` inside that directory.
 
 ```json
 {
@@ -68,7 +68,7 @@ If there is no config in Taube home, the monitor reads the old `taube-monitor/co
 
 In **F2 → General → Theme**, press Enter or Space to preview the next palette. Ctrl-S saves the selection and Esc restores the previous one. The live monitor and demo both start with **dark** unless you have saved a theme. Choose **default** to use your terminal's colors and background. **light** and **dark** set both the text and the background. Projects and harnesses have matching colors in the table and session details. Prompt and answer headings have separate colors, and keyboard shortcuts are highlighted in gold in the light and dark themes. The monitor respects `NO_COLOR`.
 
-To add a theme, create a JSON, YAML or YML file in `~/.taube/themes/` (or `$LOSOFT_TABE_HOME/themes/`). Reopen F2 to discover it. The filename without its extension is the name in the picker. Use letters, digits, underscores or hyphens and choose a unique name. The three built-in names are reserved.
+To add a theme, create a JSON, YAML or YML file in the `themes/` directory inside Taube home (`~/.taube/themes/` by default). Reopen F2 to discover it. The filename without its extension is the name in the picker. Use letters, digits, underscores or hyphens and choose a unique name. The three built-in names are reserved.
 
 For example, save this as `themes/lagoon.yaml`:
 

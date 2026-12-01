@@ -76,7 +76,9 @@ Use --preset NAME to select ${presetNames.join(", ")}. It overrides the file pre
 
 Press F2 in the monitor to edit settings, including Mouse control (on by default).
 Monitor settings: ~/.taube/monitor/config.json. Themes: ~/.taube/themes/.
-LOSOFT_TABE_HOME overrides ~/.taube for both Taube and the monitor.
+Set LOSOFT_TAUBE_HOME to choose the Taube home directory. If unset or blank,
+the monitor uses legacy LOSOFT_TABE_HOME, then ~/.taube if both are blank or unset.
+The monitor passes the absolute path to the Taube CLI under both names.
 Example: {"preset":"vim","bindings":{"help":["?","F"]},"columns":["session","status"]}
 Bindings replace an action's keys. Use a single key or a nonempty array.
 Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,

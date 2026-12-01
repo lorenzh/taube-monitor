@@ -21,7 +21,7 @@ function isolatedEnv(home: string) {
   return {
     ...process.env,
     HOME: home,
-    LOSOFT_TABE_HOME: join(home, ".taube"),
+    LOSOFT_TAUBE_HOME: join(home, ".taube"),
     XDG_CONFIG_HOME: join(home, ".config"),
   };
 }
@@ -165,6 +165,8 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("taube-monitor report [--json] [FILE]");
     expect(help.stdout).toContain("~/.taube/monitor/config.json");
+    expect(help.stdout).toContain("LOSOFT_TAUBE_HOME");
+    expect(help.stdout).toContain("legacy LOSOFT_TABE_HOME");
     expect(help.stdout).toContain(
       "session, alias, project, harness, status, dispatcher, started, finished, duration, directory",
     );
@@ -221,7 +223,7 @@ test("direct and legacy monitor flags require a terminal", () => {
 });
 
 test.skipIf(process.platform === "win32")(
-  "starts the live and demo monitors on a terminal",
+  "passes the resolved home to live watch and turns commands and runs the demo offline",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "taube-monitor-cli-"));
     try {
@@ -230,57 +232,116 @@ test.skipIf(process.platform === "win32")(
       await writeFile(
         watcher,
         `#!/usr/bin/env bun
-await Bun.write(${JSON.stringify(invocation)}, JSON.stringify(process.argv.slice(2)));
-console.log(JSON.stringify({type: "snapshot", sessions: [{id: "synthetic-watch", acpSessionId: "acp-watch", target: "codex", status: "running"}]}));
+import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const { LOSOFT_TAUBE_HOME: canonical, LOSOFT_TABE_HOME: legacy } = process.env;
+appendFileSync(${JSON.stringify(invocation)}, JSON.stringify({ args, canonical, legacy }) + "\\n");
+if (args[1] === "turns") {
+  console.log(JSON.stringify({sessionId: args[2], available: true, turns: []}));
+} else {
+  console.log(JSON.stringify({type: "snapshot", sessions: [{id: "synthetic-watch", acpSessionId: "acp-watch", target: "codex", status: "running"}]}));
+}
 setInterval(() => {}, 1000);
 `,
       );
       await chmod(watcher, 0o755);
       const cases = [
-        { args: [], scope: ["--all"] },
-        { args: ["--mine"], scope: ["--mine"] },
+        {
+          args: [],
+          scope: ["--all"],
+          canonical: " chosen home/old/../sessions ",
+          legacy: "other",
+          expected: " chosen home/sessions ",
+        },
+        {
+          args: ["--mine"],
+          scope: ["--mine"],
+          canonical: " \t",
+          legacy: " legacy home ",
+          expected: " legacy home ",
+        },
         {
           args: ["--preset", "vim", "--dispatcher", "example"],
           scope: ["--dispatcher", "example"],
+          canonical: " ",
+          legacy: "\t",
         },
         { args: ["--monitor"], scope: ["--all"] },
         { args: ["--demo"], scope: null },
       ];
-      for (const { args, scope } of cases) {
+      for (const {
+        args,
+        scope,
+        canonical,
+        legacy,
+        expected = ".taube",
+      } of cases) {
         await rm(invocation, { force: true });
         const ready = scope
           ? ["acp-watch"]
           : ["acp-cat-01", "review-parser", "acp-doc-03"];
         const decoder = new TextDecoder();
         let output = "";
+        let inspecting = false;
         let quit = false;
-        const child = Bun.spawn([process.execPath, "src/cli.ts", ...args], {
-          cwd: root,
-          env: {
-            ...isolatedEnv(dir),
-            PATH: `${dir}:${process.env.PATH}`,
-          },
-          terminal: {
-            cols: 120,
-            rows: 24,
-            data(terminal, bytes) {
-              output += decoder.decode(bytes, { stream: true });
-              if (!quit && ready.every((value) => output.includes(value))) {
-                quit = true;
-                terminal.write("q");
-              }
+        const child = Bun.spawn(
+          [process.execPath, join(root, "src/cli.ts"), ...args],
+          {
+            cwd: dir,
+            env: {
+              ...isolatedEnv(dir),
+              LOSOFT_TAUBE_HOME: canonical,
+              LOSOFT_TABE_HOME: legacy,
+              PATH: `${dir}:${process.env.PATH}`,
+            },
+            terminal: {
+              cols: 120,
+              rows: 24,
+              data(terminal, bytes) {
+                output += decoder.decode(bytes, { stream: true });
+                if (scope && !inspecting && output.includes("acp-watch")) {
+                  inspecting = true;
+                  terminal.write("\x1b[C");
+                } else if (
+                  !quit &&
+                  (scope
+                    ? output.includes("No turns yet.")
+                    : ready.every((value) => output.includes(value)))
+                ) {
+                  quit = true;
+                  terminal.write("q");
+                }
+              },
             },
           },
-        });
+        );
         const timeout = setTimeout(() => child.kill("SIGKILL"), 2_000);
         try {
           expect(await child.exited, output).toBe(0);
           for (const value of ready) expect(output).toContain(value);
           if (scope) {
-            expect(JSON.parse(await readFile(invocation, "utf8"))).toEqual([
-              "sessions",
-              "watch",
-              ...scope,
+            const calls = (await readFile(invocation, "utf8"))
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line));
+            const home = join(dir, expected);
+            expect(calls).toEqual([
+              {
+                args: ["sessions", "watch", ...scope],
+                canonical: home,
+                legacy: home,
+              },
+              {
+                args: [
+                  "sessions",
+                  "turns",
+                  "synthetic-watch",
+                  "--watch",
+                  ...scope,
+                ],
+                canonical: home,
+                legacy: home,
+              },
             ]);
           } else {
             expect(await Bun.file(invocation).exists()).toBe(false);

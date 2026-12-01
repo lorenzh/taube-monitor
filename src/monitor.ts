@@ -19,6 +19,7 @@ import {
 } from "./monitor-config.ts";
 import { createMonitorInput } from "./monitor-input.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
+import { taubeCliEnv } from "./taube-home.ts";
 import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
 import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
 
@@ -526,6 +527,7 @@ export async function runMonitor(
 
 function spawnWatch(scope: WatchScope) {
   return Bun.spawn(watchCommand(scope), {
+    env: taubeCliEnv(),
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",

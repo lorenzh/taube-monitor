@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Key } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import { isObject } from "./events.ts";
-import { taubeHome } from "./themes.ts";
+import { taubeHome } from "./taube-home.ts";
 
 export const presetNames = ["default", "vim", "emacs"] as const;
 type Preset = (typeof presetNames)[number];

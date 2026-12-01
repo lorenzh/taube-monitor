@@ -8,8 +8,8 @@ import { loadThemes, themeRenderer } from "../src/themes.ts";
 
 test("loads JSON and YAML from Taube home and isolates malformed or ambiguous themes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "monitor-theme-"));
-  const old = process.env.LOSOFT_TABE_HOME;
-  process.env.LOSOFT_TABE_HOME = dir;
+  const old = process.env.LOSOFT_TAUBE_HOME;
+  process.env.LOSOFT_TAUBE_HOME = dir;
   try {
     expect((await loadThemes()).names).toEqual(["default", "light", "dark"]);
     const themeDir = join(dir, "themes");
@@ -41,8 +41,8 @@ test("loads JSON and YAML from Taube home and isolates malformed or ambiguous th
     expect(() => themes.get("bad")).toThrow(/bad.yml/);
     expect(() => themes.get("missing")).toThrow(/missing/);
   } finally {
-    if (old === undefined) delete process.env.LOSOFT_TABE_HOME;
-    else process.env.LOSOFT_TABE_HOME = old;
+    if (old === undefined) delete process.env.LOSOFT_TAUBE_HOME;
+    else process.env.LOSOFT_TAUBE_HOME = old;
     await rm(dir, { recursive: true, force: true });
   }
 });
