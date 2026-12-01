@@ -1,11 +1,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { isObject } from "./events.ts";
+import { taubeHome } from "./taube-home.ts";
 
-export function taubeHome() {
-  return resolve(process.env.LOSOFT_TABE_HOME || join(homedir(), ".taube"));
-}
+export { taubeHome };
 
 const dark = {
   background: "#19182a",

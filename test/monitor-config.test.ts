@@ -232,6 +232,7 @@ test("loads optional config from home and XDG and diagnoses errors before requir
       env: {
         ...process.env,
         HOME: home,
+        LOSOFT_TAUBE_HOME: "",
         LOSOFT_TABE_HOME: taubeHome,
         XDG_CONFIG_HOME: xdgHome,
       },
@@ -318,9 +319,9 @@ async function withSettingsDirectory(
 ) {
   const root = mkdtempSync(join(tmpdir(), "taube-monitor-settings-"));
   const base = join(root, "xdg");
-  const taube = join(root, ".taube");
+  const taube = join(root, "shared");
   const directory = join(taube, "monitor");
-  const env = { HOME: root, XDG_CONFIG_HOME: base, LOSOFT_TABE_HOME: taube };
+  const env = { HOME: root, XDG_CONFIG_HOME: base, LOSOFT_TAUBE_HOME: taube };
   const previous = Object.keys(env).map(
     (key) => [key, process.env[key]] as const,
   );
