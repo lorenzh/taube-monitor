@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { version } from "../package.json";
 
 const root = join(import.meta.dir, "..");
 
@@ -176,7 +177,7 @@ test("supports explicit and implicit reports and prints the package version", ()
   expect(markdown.stdout).toContain("| Session | Harness | Status |");
   expect(run(["--version"])).toEqual({
     code: 0,
-    stdout: "0.1.0\n",
+    stdout: `${version}\n`,
     stderr: "",
   });
 });
@@ -341,7 +342,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       process.platform === "win32" ? "taube-monitor.cmd" : "taube-monitor",
     );
     for (const [args, expected] of [
-      [["--version"], "0.1.0"],
+      [["--version"], `${version}\n`],
       [["report", "--json"], '{"total":0,'],
     ] as const) {
       const result = Bun.spawnSync([bin, ...args], {
