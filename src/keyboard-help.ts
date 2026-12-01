@@ -35,14 +35,14 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
   [
     "Navigation",
     [
-      ["moveUp", "Previous session or scroll up"],
-      ["moveDown", "Next session or scroll down"],
+      ["moveUp", "Previous session or turn (scroll in single-turn details)"],
+      ["moveDown", "Next session or turn (scroll in single-turn details)"],
       ["pageUp", "Move back one page of sessions or scroll up a page"],
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
       ["firstLine", "Jump to first filtered session or first line"],
       ["lastLine", "Jump to last filtered session or last line"],
       ["openDetails", "Open session details"],
-      ["toggleDetails", "Open or close session details"],
+      ["toggleDetails", "Open details or toggle the focused turn"],
       ["back", "Return to the previous view"],
     ],
   ],
@@ -66,8 +66,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
         "transcriptMode",
         "Switch between Formatted and Plain in session details",
       ],
-      ["togglePrompt", "Expand or collapse the focused prompt"],
-      ["nextPrompt", "Focus the next visible long prompt"],
+      ["togglePrompt", "Expand or collapse the focused turn"],
+      ["nextPrompt", "Focus the next turn (wrap at the end)"],
     ],
   ],
   [
@@ -86,7 +86,7 @@ const mouseGroup = [
   [
     [
       ["Click"],
-      "Open session details, toggle a prompt marker or use a footer shortcut",
+      "Open session details, toggle a turn header or use a footer shortcut",
     ],
     [["Wheel"], "Move selection or scroll details and help"],
   ],

@@ -204,7 +204,7 @@ test("batched keys and refreshes follow the selected ID through reordering and r
   ui.key("down");
   ui.key("enter");
   expect(ui.draw()).toMatch(/Taube ID +rec-a/);
-  ui.key("enter");
+  ui.key("left");
   const extra = { ...active, id: "rec-b", requestId: "req-b" };
   const changed: MonitorSession[] = [
     extra,

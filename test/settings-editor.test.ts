@@ -181,9 +181,9 @@ test("shortcut edits use the effective prompt keys and restore implicit fallback
   });
   click(editor, "Shortcuts");
   const shortcuts = frameLines(editor).join("\n");
-  expect(shortcuts).toMatch(/Toggle prompt +P /);
-  expect(shortcuts).toMatch(/Next prompt +\(no keys\)/);
-  click(editor, "Toggle prompt");
+  expect(shortcuts).toMatch(/Toggle turn +P /);
+  expect(shortcuts).toMatch(/Next turn +\(no keys\)/);
+  click(editor, "Toggle turn");
   expect(frameLines(editor).join("\n")).toContain("Remove P");
   click(editor, "Add key");
   editor.key("x");
