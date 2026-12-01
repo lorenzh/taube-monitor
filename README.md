@@ -2,7 +2,7 @@
 
 A terminal dashboard for local [Taube](https://github.com/lorenzh/taube) agent sessions. See which tasks are running, which dispatcher started them, and where each harness is working. Open a session to follow its conversation as new turns arrive.
 
-![Taube Monitor 0.1.0 offline demo at 112 × 16, showing two active sessions and one completed session](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/overview.png)
+![Taube Monitor offline demo at 112 × 16, showing two active sessions and one completed session](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/overview.png)
 
 ## Try it
 
@@ -31,14 +31,16 @@ To run the current GitHub version directly, use `npx --yes github:lorenzh/taube-
 | → or click a session | Open its details |
 | ← or Esc | Return to the overview |
 | f / h / d | Cycle the status, harness, or dispatcher filter |
-| / | Search by session ID, request ID, dispatcher, or harness |
+| / | Search by Taube ID, ACP ID, alias, dispatcher, or harness |
 | c | Clear the filters |
 | m | Toggle formatted and plain prompts and answers |
 | F2 | Configure the monitor |
 | ? | Show the active shortcuts |
 | q | Quit |
 
-The overview groups running and finished sessions. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Each numbered turn shows the prompt and the visible answer. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
+The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** identifies the caller’s project and **Harness** identifies the target agent. Details show the full paths of the caller and target workspaces, plus the Taube ID used by `taube sessions` commands. Older records can show an unknown caller project. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. The context meter shows occupied tokens as a share of the reported capacity. Each numbered turn separates the prompt and answer with labeled dividers and distinct guides alongside the text. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
+
+![Session details at 100 × 38, including context occupancy, the caller project, and distinct prompt and answer sections](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
 ## Settings
 
@@ -48,7 +50,7 @@ Press F2 to choose a keyboard preset, change shortcuts, or show, hide and reorde
 {
   "preset": "vim",
   "bindings": { "transcriptMode": ["m", "v"] },
-  "columns": ["session", "harness", "status", "directory", "started", "finished", "duration", "dispatcher"]
+  "columns": ["project", "harness", "alias", "session", "status", "duration", "directory"]
 }
 ```
 

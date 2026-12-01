@@ -10,6 +10,7 @@ import {
 } from "./events.ts";
 import type { MonitorScope } from "./monitor.ts";
 import {
+  columnNames,
   commands,
   loadSettingsDocument,
   MonitorConfigError,
@@ -46,7 +47,7 @@ function markdown(report: ReturnType<typeof reportFor>) {
     "",
     "## Sessions",
     "",
-    "| Session | Harness | Status |",
+    "| Taube ID | Harness | Status |",
     "| --- | --- | --- |",
     ...report.sessions.map(
       ({ id, target, status }) =>
@@ -83,7 +84,8 @@ Esc and Ctrl+C are fixed. Use Backspace, Tab and Enter for Ctrl+H/I/J/M.
 During search, type to filter, Backspace to erase,
 Enter to accept or Esc to cancel.
 Actions: ${Object.keys(commands).join(", ")}.
-Columns (in any order): started, finished, duration, session, dispatcher, harness, status, directory.
+Columns (in any order): ${columnNames.join(", ")}.
+session shows the ACP ID, alias the request ID, project the caller project, and directory the target cwd.
 With default bindings, press ? to see shortcuts and q to quit.`;
 
 // Only these diagnostics are safe to print. I/O errors can include the path.

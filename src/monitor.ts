@@ -63,6 +63,9 @@ export function projectSession(
   const selection = isObject(record.selection) ? record.selection : {};
   const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
   const details = {
+    acpSessionId: terminalText(record.acpSessionId),
+    dispatcherProject: terminalText(record.dispatcherProject),
+    dispatcherCwd: terminalText(record.dispatcherCwd),
     requestId: terminalText(record.requestId),
     dispatcher: terminalText(record.dispatcher),
     cwd: terminalText(record.cwd),
@@ -88,6 +91,9 @@ async function* sampleEvents(signal: AbortSignal) {
   const now = Date.now();
   const first = {
     id: "sample-01",
+    acpSessionId: "acp-cat-01",
+    dispatcherProject: "/demo/projects/catalog",
+    dispatcherCwd: "/demo/projects/catalog/tasks",
     requestId: "review-parser",
     cwd: "/work/catalog",
     contextWindow: { used: 14336, size: 131072 },
@@ -99,6 +105,9 @@ async function* sampleEvents(signal: AbortSignal) {
   };
   const second = {
     id: "sample-02",
+    acpSessionId: "acp-qa-02",
+    dispatcherProject: "/demo/projects/qa",
+    dispatcherCwd: "/demo/projects/qa/tasks",
     requestId: "test-suite",
     cwd: "/work/catalog-tests",
     dispatcher: "local",
@@ -108,6 +117,9 @@ async function* sampleEvents(signal: AbortSignal) {
   };
   const previous = {
     id: "sample-03",
+    acpSessionId: "acp-doc-03",
+    dispatcherProject: "/demo/projects/docs",
+    dispatcherCwd: "/demo/projects/docs/tasks",
     requestId: "readme-check",
     cwd: "/work/catalog-docs",
     dispatcher: "docs",

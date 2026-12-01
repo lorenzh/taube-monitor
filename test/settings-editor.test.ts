@@ -33,7 +33,7 @@ test("keyboard cycles the preset, reorders and hides columns, then saves", () =>
   const editor = createSettingsEditor(initial);
 
   press(editor, "Enter", "Down", "Down", "Right", "Space", "End", "Up");
-  expect(editor.render(24, 4)).toContain("› Save settings");
+  expect(frameLines(editor, 24, 4).join("\n")).toContain("› Save settings");
   expect(editor.key("Enter")).toBe("save");
   expect(editor.draft()).toEqual({
     preset: "vim",
@@ -43,7 +43,7 @@ test("keyboard cycles the preset, reorders and hides columns, then saves", () =>
 
   click(editor, "Restore automatic columns");
   expect(editor.draft().columns).toBeUndefined();
-  expect(editor.render(72, 50)).toContain("Columns: automatic");
+  expect(frameLines(editor).join("\n")).toMatch(/Columns +automatic/);
 });
 
 test("mouse wheels and rendered arrows reorder columns in compact and framed settings", () => {
@@ -86,17 +86,17 @@ test("framed settings group rows and leave the chrome outside click targets", ()
   expect(lines[0]).toMatch(/^╭─ TAUBE MONITOR settings ─+╮$/u);
   expect(
     lines
-      .filter((line) => line.startsWith("├"))
-      .map((line) => line.split(" ─")[0]),
+      .filter((line) => line.startsWith("│ ") && line.includes("──"))
+      .map((line) => line.slice(2).split("  ─")[0]),
   ).toEqual([
-    "├─ Defaults",
-    "├─ Dashboard columns",
-    "├─ Keyboard shortcuts",
-    "├─ Changes",
+    "Defaults",
+    "Dashboard columns  2/10 enabled",
+    "Keyboard shortcuts",
+    "Changes",
   ]);
-  expect(lines[2]).toMatch(/^│ › Preset: default \(cycle\) +│$/u);
+  expect(lines[2]).toMatch(/^│ › Preset +default +│$/u);
   expect(lines.at(-3)).toMatch(/^╰─+╯$/u);
-  expect(lines.at(-2)).toContain("Ctrl+S save · Esc cancel");
+  expect(lines.at(-1)).toContain("Ctrl+S save  Esc cancel");
 
   const row = lines.findIndex((line) => line.includes("[x] session")) + 1;
   for (const [x, y] of [
@@ -118,7 +118,7 @@ test("framed settings group rows and leave the chrome outside click targets", ()
 test("captures uppercase, punctuation, and menu keys as aliases and restores preset keys", () => {
   const initial: SettingsDraft = { bindings: { help: ["!"] } };
   const editor = createSettingsEditor(initial);
-  click(editor, "Help:");
+  click(editor, "Help  ");
   press(editor, "Down", "Enter", "Z", "Up", "Enter", ",");
   for (const id of ["Space", "Backspace", "Ctrl+a"]) press(editor, "Enter", id);
   click(editor, "Back to settings");
@@ -136,7 +136,7 @@ test("captures uppercase, punctuation, and menu keys as aliases and restores pre
   if (Array.isArray(keys)) keys.push("X");
   expect(editor.draft().bindings?.help).not.toContain("X");
   expect(initial.bindings?.help).toEqual(["!"]);
-  click(editor, "Help:");
+  click(editor, "Help  ");
   click(editor, "Restore preset keys");
   expect(editor.render(72, 50)).toContain("Remove ?");
   expect(editor.draft().bindings).toBeUndefined();
@@ -152,10 +152,12 @@ test("captures uppercase, punctuation, and menu keys as aliases and restores pre
 
 test("capture can bind Enter and arrows, and Escape cancels the entire editor", () => {
   const editor = createSettingsEditor({});
-  click(editor, "Help:");
+  click(editor, "Help  ");
   const picker = frameLines(editor);
-  expect(picker[0]).toMatch(/^╭─ Keys for Help ─+ SHORTCUT ─╮$/u);
-  expect(picker.some((line) => line.startsWith("├─ Current keys"))).toBe(true);
+  expect(picker[0]).toMatch(/^╭─ Keys for Help ─+╮$/u);
+  expect(picker.some((line) => line.startsWith("│ Current keys  1  ─"))).toBe(
+    true,
+  );
   click(editor, "Replace all keys");
   const capture = frameLines(editor);
   expect(capture[0]).toMatch(/^╭─ Press a key for Help ─+ REPLACE KEYS ─╮$/u);
@@ -175,18 +177,18 @@ test("capture can bind Enter and arrows, and Escape cancels the entire editor", 
 
 test("invalid drafts stay editable and can be corrected after a failed save", () => {
   const editor = createSettingsEditor({});
-  click(editor, "Help:");
+  click(editor, "Help  ");
   click(editor, "Replace all keys");
   editor.key("q");
   click(editor, "Back to settings");
   expect(click(editor, "Save settings")).toBeUndefined();
   expect(editor.render(24, 5)).toContain('Duplicate key "q"');
-  click(editor, "Help:");
+  click(editor, "Help  ");
   click(editor, "Remove q");
   click(editor, "Back to settings");
   expect(click(editor, "Save settings")).toBeUndefined();
   expect(editor.render(72, 50)).toContain("Add a key for Help");
-  click(editor, "Help:");
+  click(editor, "Help  ");
   click(editor, "Restore preset keys");
   editor.key("Left");
 
@@ -208,9 +210,10 @@ test("render keeps selection visible and clips terminal cells even after a save 
     delete process.env.NO_COLOR;
     const colored = editor.render(72, 10);
     expect(colored).toContain("\x1b[1mTAUBE MONITOR settings");
-    expect(colored).toContain("\x1b[7m› Save settings");
+    expect(colored).toContain("\x1b[1;4mSave settings\x1b[0m");
+    expect(colored).not.toContain("\x1b[7m");
     expect(colored).toContain(
-      "\x1b[31mError · Could not save 録音 settings Try again.",
+      "\x1b[1mError · Could not save 録音 settings Try again.",
     );
     expect(colored).toContain("\x1b[2m");
 

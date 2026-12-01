@@ -2,7 +2,8 @@
 const tones = {
   edge: "2",
   title: "1",
-  selected: "7",
+  label: "3",
+  focus: "1;4",
   running: "36",
   completed: "32",
   failed: "31",
@@ -85,16 +86,40 @@ export function terminalFrame(width: number, height: number) {
   };
 }
 
+// Keep counts beside their section even when there is no room for the breakdown.
+export function sectionRule(
+  title: string,
+  count: string,
+  width: number,
+  aside = "",
+) {
+  const countWidth = widthOf(count);
+  if (count && countWidth + 2 >= width)
+    return paint(clip(count, width), "title");
+  const label = clip(title, width - (count ? countWidth + 2 : 0));
+  const lead = paint(label, "title") + (count ? `  ${count}` : "");
+  const room = width - widthOf(lead);
+  if (room < 3) return lead;
+  const tail = aside && widthOf(aside) + 5 <= room ? `  ${aside}` : "";
+  return (
+    lead + paint(`  ${"─".repeat(room - 2 - widthOf(tail))}`, "edge") + tail
+  );
+}
+
 export function selectionMarker(selected: boolean) {
   return selected ? "› " : "  ";
 }
 
-export function selectedRow(text: string, selected: boolean) {
-  return selected ? paint(text, "selected") : text;
-}
-
+// Hints are measured as plain text, then the keys get their own weight.
 export function footerLine(text: string, width: number) {
-  return pad(clip(text, width), width);
+  const line = clip(text, width);
+  return pad(
+    line.replace(
+      /(^| {2,})([^\s│]+)(?= \S)/gu,
+      (_, space: string, key: string) => space + paint(key, "title"),
+    ),
+    width,
+  );
 }
 
 // Preserve whitespace, including empty paragraphs and indentation. Prefer a

@@ -13,10 +13,15 @@ import {
 
 const first: MonitorSession = {
   id: "sample-01",
+  acpSessionId: "shared-acp",
   target: "test",
   status: "running",
 };
-const second: MonitorSession = { ...first, id: "sample-02" };
+const second: MonitorSession = {
+  ...first,
+  id: "sample-02",
+  target: "other-harness",
+};
 const turn: Turn = {
   number: 1,
   startedAt: "2026-01-01T10:00:00Z",
@@ -301,8 +306,10 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   expect(render()).toContain("Loading turns");
   dashboard.key("m");
   expect(render(transcript, 40, 35)).toMatch(
-    /Position *│\n│ +│\n│ +four spaces/,
+    /┃ Position *│\n│ ┃ +│\n│ ┃ {5}four spaces/,
   );
+  expect(render(transcript, 40, 35)).toContain("Prompt ━");
+  expect(render(transcript, 40, 35)).toContain("Answer ┄");
   const frames: string[] = [];
   for (let i = 0; i < 22; i++) {
     frames.push(render(transcript));
@@ -381,7 +388,7 @@ test("switches transcript presentation within details using the same snapshot", 
   expect(render(8)).toContain("Prompt");
   dashboard.key("m");
   expect(render(8)).toContain("Prompt");
-  expect(render(8)).not.toContain(`Session ${first.id}`);
+  expect(render(8)).not.toContain(first.id);
   dashboard.key("?");
   expect(render()).toContain("Switch between Formatted and Plain");
 });
@@ -527,17 +534,19 @@ test("keeps Unicode graphemes intact when a Markdown row wraps", () => {
   const body = frame
     .split("\n")
     .filter((line) => /界|👩|💻|\u200d|\u0301/u.test(line));
-  expect(body.map((line) => line.slice(1, -1).trim()).join("")).toBe(sample);
+  expect(
+    body.map((line) => line.slice(1, -1).trim().replace(/^┆ /u, "")).join(""),
+  ).toBe(sample);
   expect(body.every((line) => Bun.stringWidth(line) <= 25)).toBe(true);
 });
 
 test("offline transcripts follow the three synthetic session records", () => {
-  for (const [id, topic] of [
-    ["sample-01", "Review"],
-    ["sample-02", "test suite"],
-    ["sample-03", "README"],
+  for (const [id, acpSessionId, topic] of [
+    ["sample-01", "acp-cat-01", "Review"],
+    ["sample-02", "acp-qa-02", "test suite"],
+    ["sample-03", "acp-doc-03", "README"],
   ]) {
-    const session = { ...first, id, startedAt: turn.startedAt };
+    const session = { ...first, id, acpSessionId, startedAt: turn.startedAt };
     const view = sampleTranscript(session);
     expect(view?.kind).toBe("ready");
     if (view?.kind !== "ready") throw new Error();
@@ -568,10 +577,17 @@ test("offline transcripts follow the three synthetic session records", () => {
 test("puts all session metadata before the first turn and preserves long working paths", () => {
   const ui = createDashboard();
   const cwd = "/work/projects/checkouts/session-monitor/parser";
+  const id = "taube-dispatch-review-0123456789abcdef";
+  const callerProject = "/caller/projects/checkouts/session-monitor/planner";
+  const callerCwd = `${callerProject}/commands`;
   const sessions = [
     {
       ...first,
+      id,
       cwd,
+      acpSessionId: "acp-review",
+      dispatcherProject: callerProject,
+      dispatcherCwd: callerCwd,
       requestId: "review",
       model: "example",
       effort: "medium",
@@ -584,7 +600,7 @@ test("puts all session metadata before the first turn and preserves long working
   ];
   const view: Transcript = {
     kind: "ready",
-    sessionId: first.id,
+    sessionId: id,
     turns: [
       {
         ...turn,
@@ -599,11 +615,17 @@ test("puts all session metadata before the first turn and preserves long working
   const frame = draw(90);
   const firstTurn = frame.indexOf("Turn 1");
   for (const label of [
-    `Session ${first.id}`,
-    `Working directory ${cwd}`,
+    id,
+    "acp-review",
+    cwd,
+    "Target cwd",
+    "ACP session",
+    "Taube ID",
+    callerProject,
+    callerCwd,
     "Harness",
     "Status",
-    "Request ID",
+    "Alias",
     "Model",
     "Effort",
     "Dispatcher",
@@ -616,6 +638,22 @@ test("puts all session metadata before the first turn and preserves long working
     expect(frame.indexOf(label)).toBeGreaterThanOrEqual(0);
     expect(frame.indexOf(label)).toBeLessThan(firstTurn);
   }
+  expect(frame.slice(0, firstTurn)).toContain("Turns  1  ─");
+  const identityRows = frame
+    .split("\n")
+    .filter((row) =>
+      /│ (ACP session |Taube ID |Alias |Dispatcher |Project |Caller cwd |Target cwd )/.test(
+        row,
+      ),
+    );
+  const valueColumns = identityRows.map(
+    (row) =>
+      row.match(
+        /^│ (?:ACP session|Taube ID|Alias|Dispatcher|Project|Caller cwd|Target cwd) +/,
+      )?.[0].length,
+  );
+  expect(identityRows).toHaveLength(7);
+  expect(new Set(valueColumns).size).toBe(1);
   expect(frame.indexOf("Prompt")).toBeGreaterThan(firstTurn);
   expect(frame.indexOf("Answer")).toBeGreaterThan(frame.indexOf("Prompt"));
   for (const width of [80, 100, 120]) {
@@ -635,7 +673,9 @@ test("puts all session metadata before the first turn and preserves long working
     .split("\n")
     .map((row) => row.slice(2, -2).trim())
     .join("");
-  expect(rows).toContain(cwd);
+  for (const value of [id, cwd, callerProject, callerCwd]) {
+    expect(rows).toContain(value);
+  }
 });
 
 test("rewraps Unicode detail values in terminal cells and strips controls on resize", () => {
@@ -643,6 +683,8 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
   const unit = "界e\u0301👩🏽‍💻";
   const id = `sample-${unit.repeat(20)}-session`;
   const cwd = `/work/${unit.repeat(24)}/workspace`;
+  const dispatcherProject = `/caller/${unit.repeat(12)}/root`;
+  const dispatcherCwd = `${dispatcherProject}/tasks`;
   const requestId = `req-${unit.repeat(22)}-request`;
   const dispatcher = `router-${unit.repeat(21)}-dispatcher`;
   const model = `model-${unit.repeat(19)}-example`;
@@ -651,6 +693,8 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
       ...first,
       id,
       cwd,
+      dispatcherProject,
+      dispatcherCwd,
       requestId: `\x1b[2J${requestId}`,
       dispatcher,
       target: `\x1b]0;injected-title\x07${unit}`,
@@ -669,7 +713,14 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
     expect(rows.every((row) => Bun.stringWidth(row) === width)).toBe(true);
     const body = rows.filter((row) => row.startsWith("│ "));
     const text = body.map((row) => row.slice(2, -2).trim()).join("");
-    for (const value of [id, cwd, requestId, dispatcher]) {
+    for (const value of [
+      id,
+      cwd,
+      dispatcherProject,
+      dispatcherCwd,
+      requestId,
+      dispatcher,
+    ]) {
       expect(text).toContain(value);
     }
     expect(plain).not.toMatch(/Effort|Started|Finished|Exit code/);
