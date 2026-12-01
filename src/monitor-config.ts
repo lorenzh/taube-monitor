@@ -16,6 +16,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Key } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import { isObject } from "./events.ts";
+import { taubeHome } from "./themes.ts";
 
 export const presetNames = ["default", "vim", "emacs"] as const;
 type Preset = (typeof presetNames)[number];
@@ -66,6 +67,8 @@ export const commands = {
 
 export type ShortcutAction = keyof typeof commands;
 export type SettingsDraft = {
+  theme?: string;
+  mouseEnabled?: boolean;
   preset?: Preset;
   bindings?: Partial<Record<ShortcutAction, string | string[]>>;
   columns?: ColumnName[];
@@ -80,6 +83,7 @@ export type Keybindings = {
 };
 
 export type DashboardOptions = {
+  mouseEnabled?: boolean;
   bindings?: Keybindings;
   columns?: readonly ColumnName[];
 };
@@ -242,6 +246,8 @@ export function resolveMonitorConfig(value: unknown, presetOverride?: string) {
     throw new MonitorConfigError("Monitor config must be a JSON object.");
   for (const property of Object.keys(value)) {
     if (
+      property !== "theme" &&
+      property !== "mouseEnabled" &&
       property !== "preset" &&
       property !== "bindings" &&
       property !== "columns"
@@ -250,21 +256,39 @@ export function resolveMonitorConfig(value: unknown, presetOverride?: string) {
         "Monitor config contains an unknown property.",
       );
   }
+  if (
+    value.theme !== undefined &&
+    (typeof value.theme !== "string" ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value.theme))
+  )
+    throw new MonitorConfigError("Config theme must be a theme name.");
   const filePreset =
     value.preset === undefined ? "default" : resolvePreset(value.preset);
   const preset =
     presetOverride === undefined ? filePreset : resolvePreset(presetOverride);
   const columns =
     value.columns === undefined ? undefined : resolveColumns(value.columns);
-  return { bindings: resolveBindings(preset, value.bindings), columns };
+  if (
+    value.mouseEnabled !== undefined &&
+    typeof value.mouseEnabled !== "boolean"
+  )
+    throw new MonitorConfigError("Config mouseEnabled must be a boolean.");
+  return {
+    bindings: resolveBindings(preset, value.bindings),
+    columns,
+    mouseEnabled: value.mouseEnabled ?? true,
+  };
 }
 
 function configPaths() {
   const xdg = process.env.XDG_CONFIG_HOME;
   const base = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".config");
   return {
-    path: join(base, "taube-monitor", "config.json"),
-    legacyPath: join(base, "flugbuch", "config.json"),
+    path: join(taubeHome(), "monitor", "config.json"),
+    legacyPaths: [
+      join(base, "taube-monitor", "config.json"),
+      join(base, "flugbuch", "config.json"),
+    ],
   };
 }
 
@@ -282,10 +306,10 @@ function parseConfig(source: Buffer | undefined): unknown {
 }
 
 export async function readMonitorConfig(presetOverride?: string) {
-  const { path, legacyPath } = configPaths();
+  const { path, legacyPaths } = configPaths();
   const snapshot =
     (await readSettingsSnapshot(path)) ??
-    (await readSettingsSnapshot(legacyPath));
+    (await readLegacySettings(legacyPaths))?.snapshot;
   return resolveMonitorConfig(parseConfig(snapshot?.source), presetOverride);
 }
 
@@ -317,6 +341,13 @@ async function readSettingsSnapshot(path: string) {
 type SettingsSnapshot = ReturnType<typeof snapshotConfig>;
 type SavedSettings = { draft: SettingsDraft; options: DashboardOptions };
 
+async function readLegacySettings(paths: readonly string[]) {
+  for (const path of paths) {
+    const snapshot = await readSettingsSnapshot(path);
+    if (snapshot) return { path, snapshot };
+  }
+}
+
 function changedConfig() {
   return new MonitorConfigError(
     "Monitor config.json changed outside the editor. Reopen settings before saving.",
@@ -327,11 +358,9 @@ async function writeSettings(
   paths: ReturnType<typeof configPaths>,
   source: Buffer,
   expected: SettingsSnapshot | undefined,
-  fallback:
-    | { path: string; snapshot: SettingsSnapshot | undefined }
-    | undefined,
+  fallback: Awaited<ReturnType<typeof readLegacySettings>>,
 ) {
-  const { path, legacyPath } = paths;
+  const { path, legacyPaths } = paths;
   const target = expected?.target ?? path;
   const directory = dirname(target);
   const temporary = join(directory, `.config-${randomUUID()}.tmp`);
@@ -339,20 +368,22 @@ async function writeSettings(
   let cleanup = false;
   try {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    const [targetDirectory, legacyTarget, legacyDirectory] = await Promise.all([
-      realpath(directory),
-      realpath(legacyPath).catch(() => undefined),
-      realpath(dirname(legacyPath)).catch(() => undefined),
-    ]);
+    const targetDirectory = await realpath(directory);
     const destination = join(targetDirectory, basename(target));
-    if (
-      destination === legacyTarget ||
-      (legacyDirectory &&
-        destination === join(legacyDirectory, basename(legacyPath)))
-    )
-      throw new MonitorConfigError(
-        "Monitor config.json and the legacy config share a path. Choose a separate location before saving.",
-      );
+    for (const legacyPath of legacyPaths) {
+      const [legacyTarget, legacyDirectory] = await Promise.all([
+        realpath(legacyPath).catch(() => undefined),
+        realpath(dirname(legacyPath)).catch(() => undefined),
+      ]);
+      if (
+        destination === legacyTarget ||
+        (legacyDirectory &&
+          destination === join(legacyDirectory, basename(legacyPath)))
+      )
+        throw new MonitorConfigError(
+          "Monitor config.json and the legacy config share a path. Choose a separate location before saving.",
+        );
+    }
     const file = await open(temporary, "wx", 0o600);
     cleanup = true;
     let saved: SettingsSnapshot;
@@ -374,12 +405,9 @@ async function writeSettings(
     });
     try {
       if (
-        (fallback &&
-          !isDeepStrictEqual(
-            await readSettingsSnapshot(fallback.path),
-            fallback.snapshot,
-          )) ||
-        !isDeepStrictEqual(await readSettingsSnapshot(path), expected)
+        !isDeepStrictEqual(await readSettingsSnapshot(path), expected) ||
+        (!expected &&
+          !isDeepStrictEqual(await readLegacySettings(legacyPaths), fallback))
       )
         throw changedConfig();
 
@@ -412,11 +440,9 @@ export async function loadSettingsDocument(
   SavedSettings & { save(next: SettingsDraft): Promise<SavedSettings> }
 > {
   const paths = configPaths();
-  const { path, legacyPath } = paths;
+  const { path, legacyPaths } = paths;
   let snapshot = await readSettingsSnapshot(path);
-  let fallback = snapshot
-    ? undefined
-    : { path: legacyPath, snapshot: await readSettingsSnapshot(legacyPath) };
+  let fallback = snapshot ? undefined : await readLegacySettings(legacyPaths);
   const value = parseConfig((snapshot ?? fallback?.snapshot)?.source);
   const options = resolveMonitorConfig(value, presetOverride);
   let persisted = value as SettingsDraft;

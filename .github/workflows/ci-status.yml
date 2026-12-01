@@ -6,6 +6,8 @@ on:
     types: [completed]
 
 permissions:
+  contents: read
+  pull-requests: read
   statuses: write
 
 jobs:
@@ -16,14 +18,19 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/ci.yml'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
       - name: Publish CI guard from the read-only pull request run
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           RESULT: ${{ github.event.workflow_run.conclusion }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
-        run: |
-          state=failure
-          if [[ "$RESULT" == success ]]; then state=success; fi
-          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
-            -f context="CI guard" -f state="$state" -f target_url="$RUN_URL" --silent
+        run: bun .github/scripts/report-ci.ts

@@ -3,6 +3,7 @@ import type { Key } from "node:readline";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import type { MonitorSession } from "./dashboard.ts";
+import { dialogBounds, dialogMouse, overlayDialog } from "./dialog.ts";
 import {
   applyEvent,
   InvalidEventError,
@@ -18,6 +19,7 @@ import {
 } from "./monitor-config.ts";
 import { createMonitorInput } from "./monitor-input.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
+import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
 import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
 
 export type MonitorScope = WatchScope | { kind: "demo" };
@@ -158,8 +160,10 @@ async function* sampleEvents(signal: AbortSignal) {
   );
 }
 
-const enterScreen = "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h";
-const leaveScreen = "\x1b[?1006l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l";
+const enableMouse = "\x1b[?1000h\x1b[?1006h";
+const disableMouse = "\x1b[?1006l\x1b[?1000l";
+const enterScreen = "\x1b[?1049h\x1b[?25l";
+const leaveScreen = "\x1b[0m\x1b[?25h\x1b[?1049l";
 export function monitorKey(
   text: string | undefined,
   key: Key,
@@ -192,11 +196,32 @@ export async function runMonitor(
 ) {
   const { createDashboard } = await import("./dashboard.ts");
   const { stdin, stdout } = process;
+  let themes = await loadThemes();
+  let activeTheme = themeRenderer(themes.get());
+  let themeProblem: string | undefined;
+  if (document.draft.theme) {
+    try {
+      activeTheme = themeRenderer(themes.get(document.draft.theme));
+    } catch (error) {
+      if (!(error instanceof ThemeError)) throw error;
+      themeProblem = error.message;
+    }
+  }
+  let drawTheme = activeTheme;
+  const previewTheme = (name?: string) => {
+    drawTheme = themeRenderer(themes.get(name));
+  };
   const dashboard = createDashboard(document.options);
   let current = { options: document.options, draft: document.draft };
   let editor: ReturnType<typeof createSettingsEditor> | undefined;
   let editDocument: SettingsDocument | undefined;
   let settingsIO: Promise<void> | undefined;
+  let editorBounds: ReturnType<typeof dialogBounds> | undefined;
+  if (themeProblem) {
+    editDocument = document;
+    editor = createSettingsEditor(document.draft, themes.names, previewTheme);
+    editor.error(themeProblem);
+  }
   const sessions = new Map<string, MonitorSession>();
   let snapshot: MonitorSession[] | undefined;
   const abort = new AbortController();
@@ -222,18 +247,26 @@ export async function runMonitor(
       drawPending = undefined;
       try {
         snapshot ??= [...sessions.values()];
-        const frame =
-          editor?.render(stdout.columns, stdout.rows) ??
-          dashboard.render(
-            snapshot,
-            source,
-            stdout.columns,
-            stdout.rows,
-            Date.now(),
-            turns.view,
-          );
+        let frame = dashboard.render(
+          snapshot,
+          source,
+          stdout.columns,
+          stdout.rows,
+          Date.now(),
+          turns.view,
+          !editor,
+        );
+        if (editor) {
+          editorBounds = dialogBounds(stdout.columns, stdout.rows, 68, 15);
+          const dialog = editor.render(editorBounds.width, editorBounds.height);
+          frame = overlayDialog(frame, dialog, editorBounds);
+        } else {
+          editorBounds = undefined;
+        }
         syncInspector();
-        stdout.write(`\x1b[H${frame.replace(/\r?\n/g, "\r\n")}\x1b[J`);
+        stdout.write(
+          `\x1b[H${drawTheme(frame).replace(/\r?\n/g, "\r\n")}\x1b[J`,
+        );
       } catch {
         failure = "Unable to render monitor.";
         stop();
@@ -242,16 +275,21 @@ export async function runMonitor(
   }
 
   function openSettings() {
-    editor = createSettingsEditor(current.draft);
+    editor = createSettingsEditor(current.draft, themes.names, previewTheme);
     editDocument = undefined;
-    settingsIO = loadSettingsDocument(presetOverride)
-      .then((loaded) => {
+    settingsIO = Promise.all([
+      loadSettingsDocument(presetOverride),
+      loadThemes(),
+    ])
+      .then(([loaded, catalog]) => {
+        themes = catalog;
         editDocument = loaded;
-        editor = createSettingsEditor(loaded.draft);
+        editor = createSettingsEditor(loaded.draft, themes.names, previewTheme);
+        previewTheme(loaded.draft.theme);
       })
       .catch((error) => {
         editor?.error(
-          error instanceof MonitorConfigError
+          error instanceof MonitorConfigError || error instanceof ThemeError
             ? error.message
             : "Unable to load settings.",
         );
@@ -264,17 +302,33 @@ export async function runMonitor(
 
   function edit(action: "save" | "cancel" | undefined) {
     if (action === "cancel") {
+      drawTheme = activeTheme;
       editor = undefined;
       editDocument = undefined;
     } else if (action === "save" && editor && !editDocument) {
       editor.error("Unable to load settings. Reopen settings before saving.");
     } else if (action === "save" && editor && editDocument) {
       const draft = editor.draft();
+      try {
+        previewTheme(draft.theme);
+      } catch (error) {
+        editor.error(
+          error instanceof Error ? error.message : "Unable to apply theme.",
+        );
+        redraw();
+        return;
+      }
       const changedPreset = draft.preset !== editDocument.draft.preset;
       settingsIO = editDocument
         .save(draft)
         .then((saved) => {
           if (changedPreset) presetOverride = undefined;
+          if (abort.signal.aborted) return;
+          if (current.options.mouseEnabled !== saved.options.mouseEnabled)
+            stdout.write(
+              saved.options.mouseEnabled === false ? disableMouse : enableMouse,
+            );
+          activeTheme = drawTheme;
           current = saved;
           dashboard.configure(saved.options);
           editor = undefined;
@@ -282,7 +336,7 @@ export async function runMonitor(
         })
         .catch((error) => {
           editor?.error(
-            error instanceof MonitorConfigError
+            error instanceof MonitorConfigError || error instanceof ThemeError
               ? error.message
               : "Unable to save settings.",
           );
@@ -319,7 +373,7 @@ export async function runMonitor(
         current.options.bindings,
       );
       if (action === "quit") {
-        stop();
+        if (!dashboard.isHelping()) stop();
       } else if (action) {
         dashboard.key(action);
         syncInspector();
@@ -333,9 +387,11 @@ export async function runMonitor(
 
   const input = createMonitorInput(onKey, (event) => {
     try {
-      if (settingsIO) return;
-      if (editor) edit(editor.mouse(event));
-      else if (dashboard.mouse(event) === "settings") openSettings();
+      if (settingsIO || current.options.mouseEnabled === false) return;
+      if (editor) {
+        const local = editorBounds && dialogMouse(event, editorBounds);
+        if (local) edit(editor.mouse(local));
+      } else if (dashboard.mouse(event) === "settings") openSettings();
       else {
         syncInspector();
         redraw();
@@ -394,7 +450,9 @@ export async function runMonitor(
     stdin.setRawMode(true);
     stdin.on("data", input.write);
     entered = true;
-    stdout.write(enterScreen);
+    stdout.write(
+      enterScreen + (current.options.mouseEnabled === false ? "" : enableMouse),
+    );
     stdin.resume();
 
     if (scope.kind === "demo") {
@@ -436,7 +494,11 @@ export async function runMonitor(
     try {
       stdin.setRawMode(wasRaw);
     } finally {
-      if (entered) stdout.write(leaveScreen);
+      if (entered)
+        stdout.write(
+          (current.options.mouseEnabled === false ? "" : disableMouse) +
+            leaveScreen,
+        );
       await Promise.all([turnsClosed, settingsIO]);
       if (child) {
         const watcher = child;

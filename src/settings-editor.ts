@@ -11,16 +11,15 @@ import type { MonitorMouseEvent } from "./monitor-input.ts";
 import {
   clean,
   clip,
-  footerLine,
   pad,
   paint,
   rule,
-  sectionRule,
   selectionMarker,
-  terminalFrame,
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
+
+import { builtinNames, initialTheme } from "./themes.ts";
 
 type Result = "save" | "cancel" | undefined;
 type Row = {
@@ -28,14 +27,15 @@ type Row = {
   value?: string;
   activate: () => Result;
   column?: ColumnName;
-  reorder?: string;
-  section?: string;
+  earlier?: boolean;
+  later?: boolean;
 };
 
 const actions = Object.keys(commands) as ShortcutAction[];
-function section(title: string, rows: Row[]): Row[] {
-  return rows.map((row) => ({ ...row, section: title }));
-}
+const tabs = ["General", "Columns", "Shortcuts"] as const;
+type Tab = (typeof tabs)[number];
+type Position = { selected: number; top: number };
+type Hit = { first: number; last: number; activate: () => Result };
 
 function actionLabel(action: ShortcutAction) {
   const words = action.replace(
@@ -45,18 +45,30 @@ function actionLabel(action: ShortcutAction) {
   return words[0].toUpperCase() + words.slice(1);
 }
 
-export function createSettingsEditor(initial: SettingsDraft) {
+export function createSettingsEditor(
+  initial: SettingsDraft,
+  themeNames = builtinNames,
+  preview?: (name: string) => void,
+) {
   const settings = structuredClone(initial);
+  let tab: Tab = "General";
+  const positions = new Map<Tab, Position>();
   let selected = 0;
   let top = 0;
   let binding: ShortcutAction | undefined;
   let mainPosition = { selected: 0, top: 0 };
   let capture: "add" | "replace" | undefined;
   let message = "";
-  const hits = new Map<
-    number,
-    { row: number; first: number; last: number; left?: number; right?: number }
-  >();
+  let pageSize = 1;
+  const hits = new Map<number, Hit[]>();
+
+  function selectTab(next: Tab) {
+    if (binding) closeBinding();
+    if (tab === next) return;
+    positions.set(tab, { selected, top });
+    tab = next;
+    ({ selected, top } = positions.get(next) ?? { selected: 0, top: 0 });
+  }
 
   function error(text: string) {
     message = clean(text);
@@ -145,7 +157,7 @@ export function createSettingsEditor(initial: SettingsDraft) {
   }
 
   function selectColumn(column: ColumnName) {
-    selected = 2 + orderedColumns().indexOf(column);
+    selected = columnRows().findIndex((row) => row.column === column);
   }
 
   function openBinding(action: ShortcutAction): undefined {
@@ -163,104 +175,120 @@ export function createSettingsEditor(initial: SettingsDraft) {
   function bindingRows(action: ShortcutAction): Row[] {
     const keys = keysFor(action);
     return [
-      ...section("Assign keys", [
-        {
-          label: "Add key",
-          activate: (): undefined => {
-            capture = "add";
-          },
+      {
+        label: "Add key",
+        activate: (): undefined => {
+          capture = "add";
         },
-        {
-          label: "Replace all keys",
-          activate: (): undefined => {
-            capture = "replace";
-          },
+      },
+      {
+        label: "Replace all keys",
+        activate: (): undefined => {
+          capture = "replace";
         },
-      ]),
-      ...section(
-        "Current keys",
-        keys.map((key, index) => ({
-          label: `Remove ${clean(key)}`,
-          activate: () =>
-            setKeys(
-              action,
-              keys.filter((_, i) => i !== index),
-            ),
-        })),
-      ),
-      ...section("Actions", [
-        {
-          label: "Restore preset keys",
-          activate: (): undefined => {
-            restoreKeys(action);
-            selected = 0;
-          },
+      },
+      ...keys.map((key, index) => ({
+        label: `Remove ${clean(key)}`,
+        activate: () =>
+          setKeys(
+            action,
+            keys.filter((_, i) => i !== index),
+          ),
+      })),
+      {
+        label: "Restore preset keys",
+        activate: (): undefined => {
+          restoreKeys(action);
+          selected = 0;
         },
-        { label: "Back to settings", activate: closeBinding },
-      ]),
+      },
+      { label: "Back to settings", activate: closeBinding },
     ];
   }
 
-  function mainRows(): Row[] {
+  function generalRows(): Row[] {
     const preset = settings.preset ?? "default";
+    return [
+      {
+        label: "Preset",
+        value: preset,
+        activate: (): undefined => {
+          settings.preset =
+            presetNames[(presetNames.indexOf(preset) + 1) % presetNames.length];
+          message = "";
+        },
+      },
+      {
+        label: "Mouse control",
+        value: settings.mouseEnabled === false ? "Off" : "On",
+        activate: (): undefined => {
+          settings.mouseEnabled = settings.mouseEnabled === false;
+          message = "";
+        },
+      },
+      {
+        label: "Theme",
+        value: settings.theme ?? initialTheme,
+        activate: (): undefined => {
+          const index = themeNames.indexOf(settings.theme ?? initialTheme);
+          settings.theme = themeNames[(index + 1) % themeNames.length];
+          message = "";
+          try {
+            preview?.(settings.theme);
+          } catch (failure) {
+            error(
+              failure instanceof Error
+                ? failure.message
+                : "Unable to preview theme.",
+            );
+          }
+        },
+      },
+    ];
+  }
+
+  function columnRows(): Row[] {
     const visible = settings.columns ?? columnNames;
+    return [
+      {
+        label: settings.columns ? "Restore automatic columns" : "Columns",
+        value: settings.columns ? undefined : "automatic",
+        activate: (): undefined => {
+          delete settings.columns;
+          message = "";
+        },
+      },
+      ...orderedColumns().map((column) => {
+        const index = visible.indexOf(column);
+        return {
+          label: `[${index >= 0 ? "x" : " "}] ${column}`,
+          earlier: index > 0,
+          later: index >= 0 && index < visible.length - 1,
+          column,
+          activate: () => toggleColumn(column),
+        };
+      }),
+    ];
+  }
+
+  function shortcutRows(): Row[] {
     const defaults = presetBindings();
     return [
-      ...section("Defaults", [
-        {
-          label: "Preset",
-          value: preset,
-          activate: (): undefined => {
-            settings.preset =
-              presetNames[
-                (presetNames.indexOf(preset) + 1) % presetNames.length
-              ];
-            message = "";
-          },
+      ...actions.map((action) => {
+        const keys = keysFor(action, defaults);
+        return {
+          label: actionLabel(action),
+          value: clean(keys.join(", ")) || "(no keys)",
+          activate: () => openBinding(action),
+        };
+      }),
+      {
+        label: "Restore all preset keys",
+        activate: (): undefined => {
+          delete settings.bindings;
+          message = "";
         },
-      ]),
-      ...section("Dashboard columns", [
-        {
-          label: settings.columns ? "Restore automatic columns" : "Columns",
-          value: settings.columns ? undefined : "automatic",
-          activate: (): undefined => {
-            delete settings.columns;
-            message = "";
-          },
-        },
-        ...orderedColumns().map((column) => {
-          const index = visible.indexOf(column);
-          const left = index > 0 ? "←" : " ";
-          const right = index >= 0 && index < visible.length - 1 ? "→" : " ";
-          return {
-            label: `[${index >= 0 ? "x" : " "}] ${column}`,
-            reorder: `${left} ${right} `,
-            column,
-            activate: () => toggleColumn(column),
-          };
-        }),
-      ]),
-      ...section("Keyboard shortcuts", [
-        ...actions.map((action) => {
-          const keys = keysFor(action, defaults);
-          return {
-            label: actionLabel(action),
-            value: clean(keys.join(", ")) || "(no keys)",
-            activate: () => openBinding(action),
-          };
-        }),
-        {
-          label: "Restore all preset keys",
-          activate: (): undefined => {
-            delete settings.bindings;
-            message = "";
-          },
-        },
-      ]),
-      ...section("Changes", [
-        { label: "Save settings", activate: save },
-        { label: "Cancel settings", activate: () => "cancel" },
-      ]),
+      },
     ];
   }
 
@@ -274,7 +302,10 @@ export function createSettingsEditor(initial: SettingsDraft) {
           },
         },
       ];
-    return binding ? bindingRows(binding) : mainRows();
+    if (binding) return bindingRows(binding);
+    if (tab === "Columns") return columnRows();
+    if (tab === "Shortcuts") return shortcutRows();
+    return generalRows();
   }
 
   function render(width: number, height: number) {
@@ -289,7 +320,10 @@ export function createSettingsEditor(initial: SettingsDraft) {
     )
       return "";
 
-    const frame = terminalFrame(width, height);
+    const framed = width >= 20 && height >= 5;
+    const inset = framed ? 2 : 0;
+    const inside = width - 2 * inset;
+    const lines: string[] = [];
     const menu = rows();
     const focus = capture ? 0 : Math.min(selected, menu.length - 1);
     const title =
@@ -297,138 +331,213 @@ export function createSettingsEditor(initial: SettingsDraft) {
         ? `Press a key for ${actionLabel(binding)}`
         : binding
           ? `Keys for ${actionLabel(binding)}`
-          : "TAUBE MONITOR settings";
-    const badge = capture === "add" ? "ADD KEY" : capture ? "REPLACE KEYS" : "";
-    const lines: string[] = [];
-    if (capture || height >= 3) {
-      const titleBar = frame.framed
-        ? rule(
-            clip(title, width - 6),
-            widthOf(title + badge) + 10 <= width ? badge : "",
-            width,
-          )
-        : paint(clip(title, width), "title");
-      lines.push(titleBar);
-    }
-
-    // Reserve a row for the current choice whenever the key prompt leaves room.
-    let page = height - lines.length - Number(frame.framed);
+          : "Settings";
     const feedback = message
-      ? wrapText(
-          frame.inside >= 32 ? `Error · ${message}` : message,
-          frame.inside,
-        ).slice(0, Math.max(0, page - 1))
+      ? wrapText(inside >= 32 ? `Error · ${message}` : message, inside)
       : [];
-    page -= feedback.length;
 
-    const hints: string[] = [];
-    if (page > 1) {
-      const editKeys = "Ctrl+S save  Esc cancel";
-      const moveKeys = "↑/↓ move  Enter choose";
-      const reorder = "←/→ reorder columns";
-      const controls = capture
-        ? "Esc cancels settings"
-        : ([
-            `${moveKeys}  │  ${editKeys}`,
-            `↵ choose  ${editKeys}`,
-            editKeys,
-          ].find((hint) => widthOf(hint) <= width) ?? editKeys);
-      hints.push(controls);
-      if (!binding && page >= 5) {
-        const extra = width >= 36 ? `${reorder}  Home/End jump` : reorder;
-        if (widthOf(`${controls}  │  ${extra}`) <= width)
-          hints[0] = `${controls}  │  ${extra}`;
-        else hints.unshift(extra);
-      }
-      page -= hints.length;
+    function row(line: string) {
+      lines.push(
+        framed
+          ? paint("│ ", "edge") + pad(line, inside) + paint(" │", "edge")
+          : line,
+      );
     }
 
-    function visibleRows(start: number) {
-      const visible: { index: number; heading?: string; space: boolean }[] = [];
-      let room = page;
-      let previousSection: string | undefined;
-      for (let index = start; index < menu.length && room > 0; index++) {
-        const { section } = menu[index];
-        if (page >= 4 && section !== previousSection && room === 1) break;
-        const heading =
-          page >= 4 && room > 1 && section !== previousSection
-            ? section
-            : undefined;
-        const space = Boolean(
-          heading && index > start && room >= 3 && page >= 12,
-        );
-        visible.push({ index, heading, space });
-        room -= 1 + Number(Boolean(heading)) + Number(space);
-        previousSection = section;
-      }
-      return visible;
+    function hit(
+      offset: number,
+      cells: number,
+      activate: Hit["activate"],
+      y = lines.length,
+    ) {
+      if (cells <= 0) return;
+      const first = inset + offset + 1;
+      const target = { first, last: first + cells - 1, activate };
+      const targets = hits.get(y) ?? [];
+      targets.push(target);
+      hits.set(y, targets);
     }
 
-    let start = capture
-      ? 0
-      : Math.max(
-          focus - page + 1,
-          Math.min(top, focus, Math.max(0, menu.length - page)),
-        );
-    let visible = visibleRows(start);
-    while (page > 0 && (visible.at(-1)?.index ?? -1) < focus) {
-      visible = visibleRows(++start);
+    function buttons(
+      items: {
+        text: string;
+        tone?: "focus" | "shortcut";
+        activate: Hit["activate"];
+      }[],
+      suffix = "",
+      gap = " ",
+    ) {
+      let offset = 0;
+      const buttons = items.map(({ text, tone, activate }) => {
+        const cells = widthOf(text);
+        hit(offset, cells, activate, lines.length + 1);
+        offset += cells + gap.length;
+        return tone ? paint(text, tone) : text;
+      });
+      row(buttons.join(gap) + suffix);
     }
+
+    const footer = [
+      [capture ? "[Save]" : "[Save Ctrl+S]", "[Cancel Esc]"],
+      ["[Save]", "[Cancel]"],
+      ["Save", "Cancel"],
+      ["Save", "Esc"],
+      ["S", "×"],
+    ].find(([save, cancel]) => widthOf(`${save} ${cancel}`) <= inside);
+    const showFooter = Boolean(footer && height > 1);
+    const tabLabels =
+      !binding && height >= (framed ? 5 : 3)
+        ? [tabs, ["Gen", "Col", "Keys"], ["G", "C", "S"]].find(
+            (labels) => widthOf(labels.join(" ")) + 2 <= inside,
+          )
+        : undefined;
+    const showTitle = framed || Boolean(binding && height >= (capture ? 1 : 3));
+    const remaining =
+      height -
+      Number(framed) -
+      Number(showTitle) -
+      Number(Boolean(tabLabels)) -
+      Number(showFooter);
+    const titleError = framed && remaining === 1 && feedback.length > 0;
+    const visibleFeedback = titleError
+      ? []
+      : feedback.slice(0, Math.max(0, remaining - 1));
+    pageSize = Math.max(1, remaining - visibleFeedback.length);
+    const start = Math.max(
+      focus - pageSize + 1,
+      Math.min(top, focus, Math.max(0, menu.length - pageSize)),
+    );
     if (!capture) {
       selected = focus;
       top = start;
     }
-    for (const { index, heading, space } of visible) {
-      if (heading) {
-        if (space) lines.push(frame.row(""));
-        const count =
-          heading === "Dashboard columns"
-            ? `${(settings.columns ?? columnNames).length}/${columnNames.length}${frame.inside >= 36 ? " enabled" : ""}`
-            : heading === "Current keys" && binding
-              ? String(keysFor(binding).length)
+    const labelWidth = Math.min(
+      Math.floor((inside - 3) * 0.6),
+      Math.max(
+        tab === "General" && inside >= 36 ? Math.floor(inside / 3) : 0,
+        ...menu
+          .filter((entry) => entry.value !== undefined)
+          .map((entry) => widthOf(entry.label)),
+      ),
+    );
+    const end = Math.min(
+      start + Math.max(0, remaining - visibleFeedback.length),
+      menu.length,
+    );
+    if (framed) {
+      const badge =
+        capture === "add"
+          ? "ADD KEY"
+          : capture
+            ? "REPLACE KEYS"
+            : end - start < menu.length
+              ? `${start + 1}–${end}/${menu.length}`
               : "";
-        lines.push(frame.row(sectionRule(heading, count, frame.inside)));
-      }
+      const heading = titleError ? message : title;
+      lines.push(
+        rule(
+          clip(heading, width - 6),
+          widthOf(heading + badge) + 10 <= width ? badge : "",
+          width,
+        ),
+      );
+    } else if (showTitle) {
+      row(paint(clip(title, inside), "title"));
+    }
+    if (tabLabels) {
+      buttons(
+        tabs.map((name, index) => ({
+          text: name === tab ? `[${tabLabels[index]}]` : tabLabels[index],
+          tone: name === tab ? "focus" : undefined,
+          activate: () => selectTab(name),
+        })),
+        "",
+        inside >= 36 ? "   " : " ",
+      );
+    }
+
+    const spaceGeneralRows =
+      tab === "General" && !binding && pageSize > 2 * menu.length;
+    for (let index = start; index < end; index++) {
+      if (spaceGeneralRows) row("");
       const entry = menu[index];
       const isSelected = index === focus;
       const marker = selectionMarker(isSelected);
-      const prefix = marker + (entry.reorder ?? "");
-      const lead = clip(prefix, frame.inside, "");
-      const available = frame.inside - widthOf(lead);
-      const name = clip(entry.label, available, "");
-      const labelWidth = entry.value !== undefined && available >= 28 ? 20 : 0;
-      const styled = isSelected
-        ? paint(name, "focus")
-        : entry.value !== undefined
-          ? paint(name, "label")
-          : name;
-      const label = pad(styled, labelWidth);
-      const value =
-        entry.value === undefined
-          ? ""
-          : clip(` ${entry.value}`, available - widthOf(label));
-      const line = (isSelected ? paint(lead, "title") : lead) + label + value;
-      const first = frame.inset + 1;
-      const last = frame.inset + widthOf(line);
-      const left = first + widthOf(marker);
-      lines.push(frame.row(line));
-      hits.set(lines.length, {
-        row: index,
-        first,
-        last,
-        left: entry.reorder ? left : undefined,
-        right: entry.reorder ? left + 2 : undefined,
-      });
+      const arrows = entry.column
+        ? `${entry.earlier ? "←" : " "} ${entry.later ? "→" : " "} `
+        : "";
+      const lead = clip(marker + arrows, inside, "");
+      const available = inside - widthOf(lead);
+      const aligned = entry.value !== undefined && labelWidth > 0;
+      const name = clip(entry.label, aligned ? labelWidth : available);
+      const label = paint(name, isSelected ? "focus" : "label");
+      const value = aligned
+        ? clip(` ${entry.value}`, available - labelWidth)
+        : "";
+      row(
+        (isSelected ? paint(lead, "title") : lead) +
+          (aligned
+            ? pad(label, labelWidth) +
+              paint(value, tab === "Shortcuts" ? "shortcut" : "value")
+            : label),
+      );
+      const activate = () => {
+        if (!capture) selected = index;
+        return entry.activate();
+      };
+      hit(0, Math.min(inside, widthOf(marker)), activate);
+      hit(
+        widthOf(lead),
+        widthOf(aligned ? pad(name, labelWidth) + value : name),
+        activate,
+      );
+      if (entry.column) {
+        const column = entry.column;
+        if (entry.earlier && inside > 2)
+          hit(2, 1, () => moveColumn(column, -1));
+        if (entry.later && inside > 4) hit(4, 1, () => moveColumn(column, 1));
+      }
     }
+
+    const footerHints = capture
+      ? []
+      : [
+          !binding ? "Tab sections" : "← back",
+          "↑/↓ move",
+          "Enter choose",
+          tab === "Columns" && !binding ? "←/→ reorder" : "",
+        ].filter(Boolean);
+    let footerSuffix = "";
+    let extraHints = "";
+    if (showFooter && footer && footerHints.length) {
+      const hint = `  ${footerHints.join("  ")}`;
+      if (widthOf(footer.join(" ") + hint) <= inside)
+        footerSuffix = paint(hint, "edge");
+      else if (end - start + visibleFeedback.length < remaining)
+        extraHints = clip(hint.trimStart(), inside);
+    }
+
     while (
       lines.length <
-      height - feedback.length - hints.length - Number(frame.framed)
+      height -
+        visibleFeedback.length -
+        Number(showFooter) -
+        Number(framed) -
+        Number(Boolean(extraHints))
     )
-      lines.push(frame.row(""));
-    for (const line of feedback)
-      lines.push(frame.row(paint(clip(line, frame.inside, ""), "title")));
-    if (frame.framed) lines.push(frame.bottom());
-    lines.push(...hints.map((hint) => footerLine(hint, width)));
+      row("");
+    if (extraHints) row(paint(extraHints, "edge"));
+    for (const line of visibleFeedback) row(paint(line, "title"));
+    if (showFooter && footer) {
+      buttons(
+        [
+          { text: footer[0], tone: "shortcut", activate: save },
+          { text: footer[1], tone: "shortcut", activate: () => "cancel" },
+        ],
+        footerSuffix,
+      );
+    }
+    if (framed) lines.push(paint(`╰${"─".repeat(width - 2)}╯`, "edge"));
     return lines.map((line) => pad(line, width)).join("\n");
   }
 
@@ -450,6 +559,15 @@ export function createSettingsEditor(initial: SettingsDraft) {
         break;
       case "Down":
         selected = Math.min(menu.length - 1, selected + 1);
+        break;
+      case "PageUp":
+        selected = Math.max(0, selected - pageSize);
+        break;
+      case "PageDown":
+        selected = Math.min(menu.length - 1, selected + pageSize);
+        break;
+      case "Tab":
+        selectTab(tabs[(tabs.indexOf(tab) + 1) % tabs.length]);
         break;
       case "Home":
         selected = 0;
@@ -477,16 +595,12 @@ export function createSettingsEditor(initial: SettingsDraft) {
       if (!capture) key(event.kind === "wheelUp" ? "Up" : "Down");
       return;
     }
-    const hit = hits.get(event.y);
-    if (!hit || event.x < hit.first || event.x > hit.last) return;
-    const row = rows()[hit.row];
+    const hit = hits
+      .get(event.y)
+      ?.find(({ first, last }) => event.x >= first && event.x <= last);
+    if (!hit) return;
     hits.clear();
-    if (!capture) selected = hit.row;
-    if (row.column && (event.x === hit.left || event.x === hit.right)) {
-      moveColumn(row.column, event.x === hit.left ? -1 : 1);
-      return;
-    }
-    return row.activate();
+    return hit.activate();
   }
 
   return { render, key, mouse, draft: () => structuredClone(settings), error };

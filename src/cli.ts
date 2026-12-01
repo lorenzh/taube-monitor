@@ -16,6 +16,7 @@ import {
   MonitorConfigError,
   presetNames,
 } from "./monitor-config.ts";
+import { ThemeError } from "./themes.ts";
 
 function reportFor(sessions: Map<string, Session>) {
   const counts = { running: 0, completed: 0, failed: 0, interrupted: 0 };
@@ -73,9 +74,9 @@ Use --preset NAME to select ${presetNames.join(", ")}. It overrides the file pre
   vim      h/j/k/l, Ctrl+U/Ctrl+D to page, g/G to jump
   emacs    Ctrl+P/N/B/F, Alt+V/Ctrl+V to page, Ctrl+S to search
 
-Press F2 in the monitor to edit and save settings.
-Optional config file at ~/.config/taube-monitor/config.json.
-An absolute XDG_CONFIG_HOME overrides ~/.config.
+Press F2 in the monitor to edit settings, including Mouse control (on by default).
+Monitor settings: ~/.taube/monitor/config.json. Themes: ~/.taube/themes/.
+LOSOFT_TABE_HOME overrides ~/.taube for both Taube and the monitor.
 Example: {"preset":"vim","bindings":{"help":["?","F"]},"columns":["session","status"]}
 Bindings replace an action's keys. Use a single key or a nonempty array.
 Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,
@@ -182,7 +183,8 @@ main().catch((error: unknown) => {
   console.error(
     error instanceof CliError ||
       error instanceof InvalidEventError ||
-      error instanceof MonitorConfigError
+      error instanceof MonitorConfigError ||
+      error instanceof ThemeError
       ? error.message
       : monitorMode
         ? "Unable to run monitor."

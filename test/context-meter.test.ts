@@ -29,20 +29,27 @@ test("draws reported context occupancy with visible capacity and exact values", 
   for (const width of [32, 80, 120]) {
     for (const used of [0, 25, 100, 120]) {
       const frame = inspect(used, width);
-      const chart = /[█░]{4,}/u.exec(frame)?.[0];
-      expect(chart).toBeDefined();
-      if (!chart) throw new Error("Missing context chart");
-      expect([...chart].filter((c) => c === "█").length).toBe(
-        Math.round(Math.min(1, used / 100) * chart.length),
-      );
+      const line = frame.split("\n").find((row) => row.includes("Context"));
+      expect(line).toContain(`Context  ${used}%`);
+      const chart = /[━┄]{8,}/u.exec(line ?? "")?.[0];
+      if (width >= 80) {
+        expect(chart).toBeDefined();
+        if (!chart) throw new Error("Missing context gauge");
+        expect(chart.split("━").length - 1).toBe(
+          Math.round(Math.min(1, used / 100) * chart.length),
+        );
+        expect(line).toContain(`${used} / 100 tokens`);
+      } else {
+        expect(chart).toBeUndefined();
+      }
       const text = frame.replace(/│|\s+/gu, " ").replace(/ +/g, " ");
-      expect(text).toContain(`Context ${used} / 100 tokens (${used}%)`);
+      expect(text).toContain(`${used} / 100 tokens`);
       expect(
         frame.split("\n").every((line) => Bun.stringWidth(line) <= width),
       ).toBe(true);
     }
     const missing = inspect(undefined, width);
     expect(missing).toMatch(/Context +—/);
-    expect(missing).not.toMatch(/[█░]{4,}/u);
+    expect(missing).not.toMatch(/[━┄]{8,}/u);
   }
 });

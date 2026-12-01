@@ -1,15 +1,23 @@
 // Use terminal palette roles so text and focus follow the user's theme.
 const tones = {
   edge: "2",
+  backdrop: "2;39",
   title: "1",
   label: "3",
-  focus: "1;4",
-  running: "36",
-  completed: "32",
-  failed: "31",
-  interrupted: "33",
+  accent: "1;96",
+  project: "94",
+  harness: "95",
+  prompt: "1;95",
+  answer: "1;36",
+  shortcut: "1;33",
+  value: "1;94",
+  focus: "1;4;96",
+  running: "96",
+  completed: "92",
+  failed: "91",
+  interrupted: "93",
 };
-type Tone = keyof typeof tones;
+export type Tone = keyof typeof tones;
 
 export function paint(text: string, tone: Tone) {
   return process.env.NO_COLOR === undefined && text
@@ -60,10 +68,10 @@ export function rule(
   const corner = badge ? `─${end}` : end;
   const cells = width - widthOf(`${left}${title} ${right}${corner}`);
   if (cells < 0)
-    return paint(clip(badge ? `${title} · ${badge}` : title, width), "title");
+    return paint(clip(badge ? `${title} · ${badge}` : title, width), "accent");
   return (
     paint(left, "edge") +
-    paint(title, "title") +
+    paint(title, "accent") +
     paint(` ${"─".repeat(cells)}`, "edge") +
     right +
     paint(corner, "edge")
@@ -97,7 +105,7 @@ export function sectionRule(
   if (count && countWidth + 2 >= width)
     return paint(clip(count, width), "title");
   const label = clip(title, width - (count ? countWidth + 2 : 0));
-  const lead = paint(label, "title") + (count ? `  ${count}` : "");
+  const lead = paint(label, "accent") + (count ? `  ${count}` : "");
   const room = width - widthOf(lead);
   if (room < 3) return lead;
   const tail = aside && widthOf(aside) + 5 <= room ? `  ${aside}` : "";
@@ -116,7 +124,7 @@ export function footerLine(text: string, width: number) {
   return pad(
     line.replace(
       /(^| {2,})([^\s│]+)(?= \S)/gu,
-      (_, space: string, key: string) => space + paint(key, "title"),
+      (_, space: string, key: string) => space + paint(key, "shortcut"),
     ),
     width,
   );

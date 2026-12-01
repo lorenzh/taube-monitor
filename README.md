@@ -34,21 +34,27 @@ To run the current GitHub version directly, use `npx --yes github:lorenzh/taube-
 | / | Search by Taube ID, ACP ID, alias, dispatcher, or harness |
 | c | Clear the filters |
 | m | Toggle formatted and plain prompts and answers |
-| F2 | Configure the monitor |
-| ? | Show the active shortcuts |
+| F2 | Open the settings dialog |
+| ? | Open keyboard help for the active shortcuts |
 | q | Quit |
 
-The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** identifies the caller’s project and **Harness** identifies the target agent. Details show the full paths of the caller and target workspaces, plus the Taube ID used by `taube sessions` commands. Older records can show an unknown caller project. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. The context meter shows occupied tokens as a share of the reported capacity. Each numbered turn separates the prompt and answer with labeled dividers and distinct guides alongside the text. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
+The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** identifies the caller’s project and **Harness** identifies the target agent. Details show the full paths of the caller and target workspaces, plus the Taube ID used by `taube sessions` commands. Older records can show an unknown caller project. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each numbered turn labels the prompt and answer. Prompts are indented, and answers use the full text width. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
 
 ![Session details at 100 × 38, including context occupancy, the caller project, and distinct prompt and answer sections](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
 ## Settings
 
-Press F2 to choose a keyboard preset, change shortcuts, or show, hide and reorder columns. Ctrl-S saves the draft and applies it immediately. Esc discards it. You can also edit `~/.config/taube-monitor/config.json` or the corresponding file under an absolute `XDG_CONFIG_HOME`.
+Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (theme, mouse and keyboard preset), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes. Esc cancels and returns to the previous view.
+
+Press ? for keyboard help. Scroll the shortcut list with ↑/↓ or Page Up/Page Down. Esc returns to the same session and scroll position.
+
+The monitor uses the same home as Taube, `~/.taube` by default. Set `LOSOFT_TABE_HOME` to change it for both tools. The monitor saves settings to `monitor/config.json` inside that directory.
 
 ```json
 {
   "preset": "vim",
+  "mouseEnabled": true,
+  "theme": "dark",
   "bindings": { "transcriptMode": ["m", "v"] },
   "columns": ["project", "harness", "alias", "session", "status", "duration", "directory"]
 }
@@ -56,7 +62,25 @@ Press F2 to choose a keyboard preset, change shortcuts, or show, hide and reorde
 
 List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
 
-Users of the Flugbuch prototype can keep their existing settings. On first use, Taube Monitor reads the old config if the new one is absent. An explicit save writes the settings to the new location and preserves the original file.
+If there is no config in Taube home, the monitor reads the old `taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME` (normally `~/.config`). Saving in F2 migrates your settings to Taube home.
+
+### Themes
+
+In **F2 → General → Theme**, press Enter or Space to preview the next palette. Ctrl-S saves the selection and Esc restores the previous one. The live monitor and demo both start with **dark** unless you have saved a theme. Choose **default** to use your terminal's colors and background. **light** and **dark** set both the text and the background. Projects and harnesses have matching colors in the table and session details. Prompt and answer headings have separate colors, and keyboard shortcuts are highlighted in gold in the light and dark themes. The monitor respects `NO_COLOR`.
+
+To add a theme, create a JSON, YAML or YML file in `~/.taube/themes/` (or `$LOSOFT_TABE_HOME/themes/`). Reopen F2 to discover it. The filename without its extension is the name in the picker. Use letters, digits, underscores or hyphens and choose a unique name. The three built-in names are reserved.
+
+For example, save this as `themes/lagoon.yaml`:
+
+```yaml
+extends: dark
+colors:
+  accent: "#79dcc8"
+  prompt: "#d8afff"
+  running: "#79dcc8"
+```
+
+JSON uses the same fields. `extends` accepts a built-in name and defaults to `default`. The available colors are `background`, `foreground`, `muted`, `accent`, `project`, `harness`, `prompt`, `answer`, `shortcut`, `value` (settings values), `running`, `completed`, `failed` and `interrupted`. Use a quoted `#RRGGBB` value for each override.
 
 ## Export a report
 
