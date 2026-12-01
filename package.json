@@ -1,0 +1,32 @@
+{
+  "name": "@losoft/taube-monitor",
+  "version": "0.1.0",
+  "description": "Live terminal monitor and reports for Taube sessions",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lorenzh/taube-monitor.git"
+  },
+  "homepage": "https://github.com/lorenzh/taube-monitor#readme",
+  "bugs": {
+    "url": "https://github.com/lorenzh/taube-monitor/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "taube-monitor": "src/cli.ts"
+  },
+  "files": ["src/*.ts"],
+  "packageManager": "bun@1.4.2",
+  "scripts": {
+    "demo": "bun src/cli.ts report examples/watch.ndjson",
+    "monitor": "bun src/cli.ts --monitor",
+    "check": "biome check src test",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9"
+  }
+}

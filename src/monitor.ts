@@ -1,0 +1,459 @@
+import { constants } from "node:os";
+import type { Key } from "node:readline";
+import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
+import type { MonitorSession } from "./dashboard.ts";
+import {
+  applyEvent,
+  InvalidEventError,
+  isObject,
+  readEvents,
+  type Session,
+} from "./events.ts";
+import {
+  defaultBindings,
+  keyId,
+  loadSettingsDocument,
+  MonitorConfigError,
+} from "./monitor-config.ts";
+import { createMonitorInput } from "./monitor-input.ts";
+import { createSettingsEditor } from "./settings-editor.ts";
+import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
+
+export type MonitorScope = WatchScope | { kind: "demo" };
+
+export function watchCommand(scope: WatchScope) {
+  return ["taube", "sessions", "watch", ...scopeArgs(scope)];
+}
+
+function terminalText(value: unknown) {
+  if (typeof value !== "string") return;
+  // Strip terminal controls and directional overrides from session fields.
+  const text = Bun.stripANSI(value)
+    .replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, "")
+    .trim();
+  return text || undefined;
+}
+
+function timestamp(value: unknown) {
+  const text = terminalText(value);
+  return text !== undefined && Number.isFinite(Date.parse(text))
+    ? text
+    : undefined;
+}
+
+function contextWindow(value: unknown): MonitorSession["contextWindow"] {
+  if (!isObject(value)) return;
+  const { used, size } = value;
+  if (
+    typeof used === "number" &&
+    Number.isSafeInteger(used) &&
+    used >= 0 &&
+    typeof size === "number" &&
+    Number.isSafeInteger(size) &&
+    size > 0
+  )
+    return { used, size };
+}
+
+export function projectSession(
+  session: Session,
+  record: Record<string, unknown>,
+): MonitorSession {
+  const selection = isObject(record.selection) ? record.selection : {};
+  const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
+  const details = {
+    requestId: terminalText(record.requestId),
+    dispatcher: terminalText(record.dispatcher),
+    cwd: terminalText(record.cwd),
+    contextWindow: contextWindow(record.contextWindow),
+    startedAt: timestamp(record.startedAt),
+    finishedAt: timestamp(record.finishedAt),
+    exitCode:
+      typeof record.exitCode === "number" && Number.isInteger(record.exitCode)
+        ? record.exitCode
+        : undefined,
+    model: terminalText(confirmed.model),
+    effort: terminalText(confirmed.effort),
+  };
+  return {
+    ...session,
+    ...Object.fromEntries(
+      Object.entries(details).filter(([, value]) => value !== undefined),
+    ),
+  };
+}
+
+async function* sampleEvents(signal: AbortSignal) {
+  const now = Date.now();
+  const first = {
+    id: "sample-01",
+    requestId: "review-parser",
+    cwd: "/work/catalog",
+    contextWindow: { used: 14336, size: 131072 },
+    dispatcher: "local",
+    target: "codex",
+    status: "running",
+    startedAt: new Date(now - 9_000).toISOString(),
+    selection: { confirmed: { model: "example-model", effort: "medium" } },
+  };
+  const second = {
+    id: "sample-02",
+    requestId: "test-suite",
+    cwd: "/work/catalog-tests",
+    dispatcher: "local",
+    target: "claude",
+    status: "running",
+    startedAt: new Date(now - 4_000).toISOString(),
+  };
+  const previous = {
+    id: "sample-03",
+    requestId: "readme-check",
+    cwd: "/work/catalog-docs",
+    dispatcher: "docs",
+    target: "grok",
+    status: "completed",
+    startedAt: new Date(now - 90_000).toISOString(),
+    finishedAt: new Date(now - 30_000).toISOString(),
+    exitCode: 0,
+  };
+  yield Buffer.from(
+    `${JSON.stringify({ type: "snapshot", sessions: [first, second, previous] })}\n`,
+  );
+  await delay(2_500, undefined, { signal });
+  yield Buffer.from(
+    `${JSON.stringify({
+      type: "status",
+      session: {
+        ...first,
+        status: "completed",
+        finishedAt: new Date().toISOString(),
+        exitCode: 0,
+      },
+    })}\n`,
+  );
+  await delay(2_500, undefined, { signal });
+  yield Buffer.from(
+    `${JSON.stringify({
+      type: "status",
+      session: {
+        ...second,
+        status: "failed",
+        finishedAt: new Date().toISOString(),
+        exitCode: 1,
+      },
+    })}\n`,
+  );
+}
+
+const enterScreen = "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h";
+const leaveScreen = "\x1b[?1006l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l";
+export function monitorKey(
+  text: string | undefined,
+  key: Key,
+  searching: boolean,
+  bindings = defaultBindings,
+) {
+  if (key.ctrl && key.name === "c") return "interrupt";
+  // Readline marks a standalone Escape as a meta key.
+  if (key.name === "escape") return "escape";
+
+  if (searching) {
+    if (key.ctrl || key.meta) return;
+    if (key.name === "return" || key.name === "enter") return "enter";
+    if (key.name === "backspace") return "backspace";
+    if (text && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)) {
+      return `text:${text}`;
+    }
+    return;
+  }
+  const id = keyId(text, key);
+  if (id) return bindings.byKey.get(id);
+}
+
+type SettingsDocument = Awaited<ReturnType<typeof loadSettingsDocument>>;
+
+export async function runMonitor(
+  scope: MonitorScope,
+  document: SettingsDocument,
+  presetOverride?: string,
+) {
+  const { createDashboard } = await import("./dashboard.ts");
+  const { stdin, stdout } = process;
+  const dashboard = createDashboard(document.options);
+  let current = { options: document.options, draft: document.draft };
+  let editor: ReturnType<typeof createSettingsEditor> | undefined;
+  let editDocument: SettingsDocument | undefined;
+  let settingsIO: Promise<void> | undefined;
+  const sessions = new Map<string, MonitorSession>();
+  let snapshot: MonitorSession[] | undefined;
+  const abort = new AbortController();
+  const wasRaw = stdin.isRaw;
+  let entered = false;
+  let source = "Connecting to Taube";
+  let watchFailed = false;
+  let child: ReturnType<typeof spawnWatch> | undefined;
+  let stream: Readable | undefined;
+  let drawPending: ReturnType<typeof setImmediate> | undefined;
+  let exitStatus = 0;
+  let failure: string | undefined;
+  const { promise: quit, resolve: stop } = Promise.withResolvers<void>();
+  const turns = createTurnReader(scope, redraw);
+  function syncInspector() {
+    const id = dashboard.inspectedSessionId();
+    turns.inspect(id === undefined ? undefined : sessions.get(id));
+  }
+
+  function redraw() {
+    if (abort.signal.aborted || drawPending !== undefined) return;
+    drawPending = setImmediate(() => {
+      drawPending = undefined;
+      try {
+        snapshot ??= [...sessions.values()];
+        const frame =
+          editor?.render(stdout.columns, stdout.rows) ??
+          dashboard.render(
+            snapshot,
+            source,
+            stdout.columns,
+            stdout.rows,
+            Date.now(),
+            turns.view,
+          );
+        syncInspector();
+        stdout.write(`\x1b[H${frame.replace(/\r?\n/g, "\r\n")}\x1b[J`);
+      } catch {
+        failure = "Unable to render monitor.";
+        stop();
+      }
+    });
+  }
+
+  function openSettings() {
+    editor = createSettingsEditor(current.draft);
+    editDocument = undefined;
+    settingsIO = loadSettingsDocument(presetOverride)
+      .then((loaded) => {
+        editDocument = loaded;
+        editor = createSettingsEditor(loaded.draft);
+      })
+      .catch((error) => {
+        editor?.error(
+          error instanceof MonitorConfigError
+            ? error.message
+            : "Unable to load settings.",
+        );
+      })
+      .finally(() => {
+        settingsIO = undefined;
+        redraw();
+      });
+  }
+
+  function edit(action: "save" | "cancel" | undefined) {
+    if (action === "cancel") {
+      editor = undefined;
+      editDocument = undefined;
+    } else if (action === "save" && editor && !editDocument) {
+      editor.error("Unable to load settings. Reopen settings before saving.");
+    } else if (action === "save" && editor && editDocument) {
+      const draft = editor.draft();
+      const changedPreset = draft.preset !== editDocument.draft.preset;
+      settingsIO = editDocument
+        .save(draft)
+        .then((saved) => {
+          if (changedPreset) presetOverride = undefined;
+          current = saved;
+          dashboard.configure(saved.options);
+          editor = undefined;
+          editDocument = undefined;
+        })
+        .catch((error) => {
+          editor?.error(
+            error instanceof MonitorConfigError
+              ? error.message
+              : "Unable to save settings.",
+          );
+        })
+        .finally(() => {
+          settingsIO = undefined;
+          redraw();
+        });
+    }
+    redraw();
+  }
+
+  function onKey(text: string | undefined, key: Key) {
+    try {
+      if (key.ctrl && key.name === "c") {
+        exitStatus = 130;
+        stop();
+        return;
+      }
+      if (settingsIO) return;
+      if (editor) {
+        const id = key.name === "escape" ? "Escape" : keyId(text, key);
+        if (id) edit(editor.key(id));
+        return;
+      }
+      if (key.name === "f2" && !key.ctrl && !key.meta && !key.shift) {
+        openSettings();
+        return;
+      }
+      const action = monitorKey(
+        text,
+        key,
+        dashboard.isSearching(),
+        current.options.bindings,
+      );
+      if (action === "quit") {
+        stop();
+      } else if (action) {
+        dashboard.key(action);
+        syncInspector();
+        redraw();
+      }
+    } catch {
+      failure = "Unable to update monitor.";
+      stop();
+    }
+  }
+
+  const input = createMonitorInput(onKey, (event) => {
+    try {
+      if (settingsIO) return;
+      if (editor) edit(editor.mouse(event));
+      else if (dashboard.mouse(event) === "settings") openSettings();
+      else {
+        syncInspector();
+        redraw();
+      }
+    } catch {
+      failure = "Unable to update monitor.";
+      stop();
+    }
+  });
+
+  function onSignal(signal: "SIGINT" | "SIGTERM" | "SIGHUP" | "SIGQUIT") {
+    exitStatus = 128 + constants.signals[signal];
+    stop();
+  }
+
+  function onTerminalError() {
+    failure = "Monitor terminal disconnected.";
+    stop();
+  }
+
+  async function consume(input: AsyncIterable<Uint8Array>, liveLabel?: string) {
+    try {
+      for await (const event of readEvents(input, projectSession)) {
+        if (abort.signal.aborted) return;
+        applyEvent(sessions, event);
+        snapshot = undefined;
+        if (liveLabel && !watchFailed) source = liveLabel;
+        redraw();
+      }
+      if (abort.signal.aborted) return;
+      if (liveLabel) {
+        source = "Taube watch ended";
+        watchFailed = true;
+      } else {
+        source = "Offline · playback finished";
+      }
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      source =
+        error instanceof InvalidEventError
+          ? `Taube watch stopped (invalid event on line ${error.lineNumber})`
+          : "Unable to read Taube watch";
+      watchFailed = true;
+      child?.kill();
+    }
+    redraw();
+  }
+
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
+  for (const signal of signals) process.on(signal, onSignal);
+  stdin.on("error", onTerminalError);
+  stdout.on("error", onTerminalError);
+  stdout.on("resize", redraw);
+  const ticker = setInterval(redraw, 1_000);
+  try {
+    stdin.setRawMode(true);
+    stdin.on("data", input.write);
+    entered = true;
+    stdout.write(enterScreen);
+    stdin.resume();
+
+    if (scope.kind === "demo") {
+      source = "Offline · sample sessions";
+      void consume(sampleEvents(abort.signal));
+    } else {
+      try {
+        child = spawnWatch(scope);
+        stream = Readable.fromWeb(child.stdout);
+        const liveLabel =
+          scope.kind === "all"
+            ? "Live · all dispatchers"
+            : scope.kind === "mine"
+              ? "Live · my sessions"
+              : "Live · selected dispatcher";
+        void child.exited.then(() => {
+          if (abort.signal.aborted || watchFailed) return;
+          source = "Taube watch ended";
+          watchFailed = true;
+          redraw();
+        });
+        void consume(stream, liveLabel);
+      } catch {
+        failure = "Unable to start Taube watch. Check that taube is installed.";
+        stop();
+      }
+    }
+    redraw();
+    await quit;
+  } finally {
+    abort.abort();
+    const turnsClosed = turns.close();
+    clearInterval(ticker);
+    if (drawPending !== undefined) clearImmediate(drawPending);
+    stdout.off("resize", redraw);
+    stdin.off("data", input.write);
+    input.close();
+    stdin.pause();
+    try {
+      stdin.setRawMode(wasRaw);
+    } finally {
+      if (entered) stdout.write(leaveScreen);
+      await Promise.all([turnsClosed, settingsIO]);
+      if (child) {
+        const watcher = child;
+        stream?.destroy();
+        if (watcher.exitCode === null && watcher.signalCode === null) {
+          watcher.kill();
+          // Bound shutdown if the watcher ignores SIGTERM.
+          const escalation = setTimeout(() => watcher.kill("SIGKILL"), 250);
+          try {
+            await watcher.exited;
+          } finally {
+            clearTimeout(escalation);
+          }
+        }
+      }
+      for (const signal of signals) process.off(signal, onSignal);
+      stdin.off("error", onTerminalError);
+      stdout.off("error", onTerminalError);
+    }
+  }
+
+  if (failure) console.error(failure);
+  return exitStatus || (failure || watchFailed ? 1 : 0);
+}
+
+function spawnWatch(scope: WatchScope) {
+  return Bun.spawn(watchCommand(scope), {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+}

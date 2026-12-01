@@ -1,0 +1,190 @@
+#!/usr/bin/env bun
+import { createReadStream } from "node:fs";
+import { version } from "../package.json";
+import {
+  applyEvent,
+  InvalidEventError,
+  readEvents,
+  type Session,
+  statuses,
+} from "./events.ts";
+import type { MonitorScope } from "./monitor.ts";
+import {
+  commands,
+  loadSettingsDocument,
+  MonitorConfigError,
+  presetNames,
+} from "./monitor-config.ts";
+
+function reportFor(sessions: Map<string, Session>) {
+  const counts = { running: 0, completed: 0, failed: 0, interrupted: 0 };
+  const sorted = Array.from(sessions.values()).sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+  for (const session of sorted) counts[session.status]++;
+  return { total: sorted.length, counts, sessions: sorted };
+}
+
+function cell(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/[\\|`*_[\]~]/g, "\\$&")
+    .replace(/\r\n|[\r\n\u2028\u2029]/g, "<br>");
+}
+
+function markdown(report: ReturnType<typeof reportFor>) {
+  return [
+    "# Taube session report",
+    "",
+    "## Summary",
+    "",
+    `Total: ${report.total}`,
+    "",
+    ...statuses.map((status) => `- ${status}: ${report.counts[status]}`),
+    "",
+    "## Sessions",
+    "",
+    "| Session | Harness | Status |",
+    "| --- | --- | --- |",
+    ...report.sessions.map(
+      ({ id, target, status }) =>
+        `| ${cell(id)} | ${cell(target)} | ${status} |`,
+    ),
+  ].join("\n");
+}
+
+const reportUsage = "Usage: taube-monitor report [--json] [FILE]";
+const monitorOptions = "[--dispatcher ID | --mine | --demo] [--preset NAME]";
+const monitorUsage = `Usage: taube-monitor ${monitorOptions}`;
+const reportHelp = `${reportUsage}
+Read Taube watch events as UTF-8 NDJSON from FILE or stdin.
+On EOF, print a Markdown summary, or use --json for JSON output.
+The report command is optional when passing a file, --json or piped input.`;
+const monitorHelp = `${monitorUsage}
+With a terminal on stdin and stdout, watch all Taube sessions by default.
+Use --dispatcher ID or --mine to restrict the scope.
+Use --demo to play synthetic events offline.
+The legacy --monitor flag also starts the monitor.
+Use --preset NAME to select ${presetNames.join(", ")}. It overrides the file preset.
+  default  Arrow keys or j/k to move
+  vim      h/j/k/l, Ctrl+U/Ctrl+D to page, g/G to jump
+  emacs    Ctrl+P/N/B/F, Alt+V/Ctrl+V to page, Ctrl+S to search
+
+Press F2 in the monitor to edit and save settings.
+Optional config file at ~/.config/taube-monitor/config.json.
+An absolute XDG_CONFIG_HOME overrides ~/.config.
+Example: {"preset":"vim","bindings":{"help":["?","F"]},"columns":["session","status"]}
+Bindings replace an action's keys. Use a single key or a nonempty array.
+Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,
+PageDown, Home, End, Enter, Space, Tab, Backspace, Delete, Ctrl+letter and Alt+letter.
+Esc and Ctrl+C are fixed. Use Backspace, Tab and Enter for Ctrl+H/I/J/M.
+During search, type to filter, Backspace to erase,
+Enter to accept or Esc to cancel.
+Actions: ${Object.keys(commands).join(", ")}.
+Columns (in any order): started, finished, duration, session, dispatcher, harness, status, directory.
+With default bindings, press ? to see shortcuts and q to quit.`;
+
+// Only these diagnostics are safe to print. I/O errors can include the path.
+class CliError extends Error {}
+
+function isHelp(args: string[]) {
+  return args.length === 1 && (args[0] === "--help" || args[0] === "-h");
+}
+
+const terminal = process.stdin.isTTY && process.stdout.isTTY;
+
+async function monitor(args: string[], usage: string) {
+  if (isHelp(args)) {
+    console.log(monitorHelp);
+    return;
+  }
+  let scope: MonitorScope = { kind: "all" };
+  let preset: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === "--preset" && preset === undefined) {
+      preset = args[++i];
+      if (!preset?.trim() || preset.startsWith("-")) throw new CliError(usage);
+    } else if (
+      scope.kind === "all" &&
+      (flag === "--mine" || flag === "--demo")
+    ) {
+      scope = { kind: flag === "--mine" ? "mine" : "demo" };
+    } else if (scope.kind === "all" && flag === "--dispatcher") {
+      const id = args[++i];
+      if (!id?.trim() || id.startsWith("-") || id.includes("\0"))
+        throw new CliError(usage);
+      scope = { kind: "dispatcher", id };
+    } else {
+      throw new CliError(usage);
+    }
+  }
+  const document = await loadSettingsDocument(preset);
+  if (!terminal) {
+    throw new CliError("Monitor requires a terminal on stdin and stdout.");
+  }
+  const { runMonitor } = await import("./monitor.ts");
+  process.exitCode = await runMonitor(scope, document, preset);
+}
+
+async function report(args: string[]) {
+  if (isHelp(args)) {
+    console.log(reportHelp);
+    return;
+  }
+  let json = false;
+  let file: string | undefined;
+  for (const arg of args) {
+    if (arg === "--json" && !json) json = true;
+    else if (!arg.startsWith("-") && file === undefined) file = arg;
+    else throw new CliError(reportUsage);
+  }
+
+  const sessions = new Map<string, Session>();
+  const input = file === undefined ? process.stdin : createReadStream(file);
+  for await (const event of readEvents(input, (session) => session))
+    applyEvent(sessions, event);
+  const summary = reportFor(sessions);
+  console.log(json ? JSON.stringify(summary) : markdown(summary));
+}
+
+const args = process.argv.slice(2);
+const first = args[0];
+const monitorMode =
+  (args.length === 0 && terminal) ||
+  first === "--monitor" ||
+  first === "--mine" ||
+  first === "--dispatcher" ||
+  first === "--demo" ||
+  first === "--preset";
+
+async function main() {
+  if (isHelp(args)) {
+    console.log(
+      `${monitorHelp}\n\n${reportHelp}\n\nRequires Bun on PATH. Live monitoring also requires taube on PATH.\nOther options: --help, -h, --version`,
+    );
+  } else if (args.length === 1 && first === "--version") {
+    console.log(version);
+  } else if (first === "--monitor") {
+    await monitor(args.slice(1), `Usage: bun run monitor ${monitorOptions}`);
+  } else if (monitorMode) {
+    await monitor(args, monitorUsage);
+  } else {
+    await report(first === "report" ? args.slice(1) : args);
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(
+    error instanceof CliError ||
+      error instanceof InvalidEventError ||
+      error instanceof MonitorConfigError
+      ? error.message
+      : monitorMode
+        ? "Unable to run monitor."
+        : "Unable to read input.",
+  );
+  process.exitCode = 1;
+});

@@ -1,0 +1,4 @@
+{"type":"snapshot","sessions":[{"id":"demo-02","target":"claude","status":"running"},{"id":"demo-01","target":"codex","status":"running"},{"id":"demo-03","target":"grok","status":"running"}]}
+{"type":"status","session":{"id":"demo-01","target":"codex","status":"completed"}}
+{"type":"status","session":{"id":"demo-02","target":"claude","status":"failed"}}
+{"type":"status","session":{"id":"demo-03","target":"grok","status":"interrupted"}}

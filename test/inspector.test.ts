@@ -1,0 +1,692 @@
+import { expect, test } from "bun:test";
+import {
+  createDashboard,
+  type MonitorSession,
+  transcriptText,
+} from "../src/dashboard.ts";
+import {
+  createTurnReader,
+  sampleTranscript,
+  type Transcript,
+  type Turn,
+} from "../src/turns.ts";
+
+const first: MonitorSession = {
+  id: "sample-01",
+  target: "test",
+  status: "running",
+};
+const second: MonitorSession = { ...first, id: "sample-02" };
+const turn: Turn = {
+  number: 1,
+  startedAt: "2026-01-01T10:00:00Z",
+  finishedAt: null,
+  status: "running",
+  stopReason: null,
+  prompt: "Check the sample timestamps.",
+  response: "Partial café",
+};
+
+function childFor(script: string) {
+  return Bun.spawn([process.execPath, "-e", script], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+}
+
+async function until(predicate: () => boolean) {
+  const end = Date.now() + 3000;
+  while (!predicate()) {
+    if (Date.now() >= end)
+      throw new Error("Timed out waiting for inspector state.");
+    await Bun.sleep(5);
+  }
+}
+
+test("reads only the inspected ID with the watch scope and drains the final UTF-8 snapshot", async () => {
+  const snapshots = [
+    { sessionId: first.id, available: true, turns: [] },
+    { sessionId: first.id, available: true, turns: [turn] },
+    {
+      sessionId: first.id,
+      available: true,
+      messages: [
+        { messageId: "approach", status: "delivered", turnNumber: 2 },
+        { messageId: "alternate", status: "discarded", turnNumber: null },
+      ],
+      turns: [
+        { ...turn, status: "completed", response: "Final café" },
+        {
+          ...turn,
+          number: 2,
+          messageId: "approach",
+          status: "completed",
+          prompt: "And the results?",
+          response: "Also checked.",
+        },
+      ],
+    },
+  ];
+  const data = snapshots.map((s) => JSON.stringify(s)).join("\n");
+  const calls: string[][] = [];
+  const views: (Transcript | undefined)[] = [];
+  const reader = createTurnReader(
+    { kind: "dispatcher", id: "example & scope" },
+    () => views.push(reader.view),
+    (argv) => {
+      calls.push(argv);
+      return childFor(
+        `const bytes = Buffer.from(${JSON.stringify(data)}); const split = bytes.indexOf("é") + 1; process.stdout.write(bytes.subarray(0, split)); await Bun.sleep(20); process.stdout.write(bytes.subarray(split));`,
+      );
+    },
+  );
+  try {
+    reader.inspect(undefined);
+    expect(calls).toEqual([]);
+    reader.inspect(first);
+    expect(reader.view?.kind).toBe("loading");
+    await until(() => views.length === 3);
+    expect(views[1]).toEqual({
+      sessionId: first.id,
+      kind: "ready",
+      turns: [turn],
+    });
+    expect(reader.view).toEqual({
+      sessionId: first.id,
+      kind: "ready",
+      turns: snapshots[2].turns,
+      messages: snapshots[2].messages,
+    });
+    const dashboard = createDashboard();
+    dashboard.render([first], "local", 92, 40, Date.now());
+    dashboard.key("enter");
+    const detail = Bun.stripANSI(
+      dashboard.render([first], "local", 92, 40, Date.now(), reader.view),
+    );
+    expect(detail).toContain("Message approach");
+    expect(detail).toContain("Follow-up alternate · discarded");
+    for (let n = 0; n < 20; n++)
+      reader.inspect({ ...first, status: "completed" });
+    await Bun.sleep(10);
+    expect(calls).toEqual([
+      [
+        "taube",
+        "sessions",
+        "turns",
+        first.id,
+        "--watch",
+        "--dispatcher",
+        "example & scope",
+      ],
+    ]);
+  } finally {
+    await reader.close();
+  }
+});
+
+test("reaps each old watcher before a switch, ignores its late output, and closes on help", async () => {
+  const dashboard = createDashboard();
+  const data = [first, second];
+  const children: ReturnType<typeof childFor>[] = [];
+  const calls: string[] = [];
+  const previousExit: (number | null)[] = [];
+  const views: (Transcript | undefined)[] = [];
+  const reader = createTurnReader(
+    { kind: "mine" },
+    () => views.push(reader.view),
+    (argv) => {
+      expect(argv.at(-1)).toBe("--mine");
+      const id = argv[3];
+      calls.push(id);
+      if (children.length) previousExit.push(children.at(-1)?.exitCode ?? null);
+      const snapshot = JSON.stringify({
+        sessionId: id,
+        available: true,
+        turns: [turn],
+      });
+      const child = childFor(
+        `process.on("SIGTERM", () => { console.log(${JSON.stringify(snapshot)}); setTimeout(() => process.exit(0), 30); }); console.log(${JSON.stringify(snapshot)}); setInterval(() => {}, 5000);`,
+      );
+      children.push(child);
+      return child;
+    },
+  );
+  function sync(sessions: MonitorSession[]) {
+    dashboard.render(sessions, "test", 78, 20, 0, reader.view);
+    reader.inspect(
+      sessions.find((s) => s.id === dashboard.inspectedSessionId()),
+    );
+  }
+  try {
+    sync(data);
+    dashboard.key("enter");
+    sync(data);
+    await until(() => views.length === 1);
+    sync([second]);
+    expect(reader.view).toEqual({ sessionId: second.id, kind: "loading" });
+    await until(() => views.length === 2);
+    expect(views.map((view) => view?.sessionId)).toEqual([first.id, second.id]);
+    expect(previousExit).toEqual([0]);
+    dashboard.key("?");
+    sync([second]);
+    expect(dashboard.inspectedSessionId()).toBeUndefined();
+    await reader.close();
+    expect(children.map((child) => child.exitCode)).toEqual([0, 0]);
+    expect(reader.view).toBeUndefined();
+    dashboard.key("escape");
+    sync([second]);
+    await until(() => views.length === 3);
+    dashboard.key("escape");
+    sync([second]);
+    expect(dashboard.inspectedSessionId()).toBeUndefined();
+    expect(calls).toEqual([first.id, second.id, second.id]);
+  } finally {
+    await reader.close();
+  }
+});
+
+test("shows safe diagnostics and keeps empty, legacy, and unsupported states distinct", async () => {
+  for (const [script, kind, message] of [
+    [
+      `console.log(JSON.stringify({ sessionId: "sample-01", available: false, turns: [] }))`,
+      "unavailable",
+      "older session",
+    ],
+    [
+      `console.log(JSON.stringify({ sessionId: "sample-01", available: true, turns: [] }))`,
+      "ready",
+      "No turns yet",
+    ],
+    [
+      `console.error("Unknown subcommand 'turns' in /example-private"); process.exit(1)`,
+      "unsupported",
+      "does not support",
+    ],
+    [
+      `console.log("Usage: taube sessions [--mine|--all]")`,
+      "unsupported",
+      "does not support",
+    ],
+    [
+      `console.error("Could not read /example-private"); process.exit(1)`,
+      "error",
+      "Unable to read",
+    ],
+    [
+      `console.log('{"sessionId":"another","available":true,"turns":[]}')`,
+      "error",
+      "Unable to read",
+    ],
+    [`console.log('{"example-private":')`, "error", "Unable to read"],
+    [
+      `process.stdout.write(Buffer.from([0xff, 10]))`,
+      "error",
+      "Unable to read",
+    ],
+  ] as const) {
+    let calls = 0;
+    const reader = createTurnReader(
+      { kind: "all" },
+      () => {},
+      (argv) => {
+        expect(argv.at(-1)).toBe("--all");
+        calls++;
+        return childFor(script);
+      },
+    );
+    try {
+      reader.inspect(first);
+      await until(() => reader.view?.kind === kind);
+      const dashboard = createDashboard();
+      dashboard.render([first], "Offline", 80, 20, 0);
+      dashboard.key("enter");
+      const screen = dashboard.render(
+        [first],
+        "Offline",
+        80,
+        20,
+        0,
+        reader.view,
+      );
+      expect(screen).toContain(message);
+      expect(screen).not.toContain("example-private");
+      reader.inspect(first);
+      await Bun.sleep(10);
+      expect(calls).toBe(1);
+    } finally {
+      await reader.close();
+    }
+  }
+});
+
+test("renders numbered prompt and answer paragraphs, sanitizes controls and scrolls to the follow-up", () => {
+  const dashboard = createDashboard();
+  const marker = "Visible café 👩‍💻";
+  const lines = Array.from({ length: 80 }, (_, i) => `Sample line ${i + 1}`);
+  const transcript: Transcript = {
+    sessionId: first.id,
+    kind: "ready",
+    turns: [
+      {
+        ...turn,
+        status: "completed",
+        prompt: "Position\r\n\r\n    four spaces",
+        response: [
+          `${marker}\x1b]0;hidden-title\x07\x1b[2J\u202e`,
+          ...lines,
+        ].join("\n"),
+      },
+      {
+        ...turn,
+        number: 2,
+        prompt: "Check results",
+        response: `${"x".repeat(90)}TAIL`,
+      },
+    ],
+  };
+  const data = [first, second];
+  function render(view?: Transcript, w = 40, h = 16) {
+    const raw = dashboard.render(data, "Offline", w, h, 0, view);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Only dashboard SGR sequences are allowed.
+    const frame = raw.replace(/\x1b\[[0-9;]+m/g, "");
+    expect(frame.replaceAll("\n", "")).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
+    expect(frame.split("\n").every((s) => Bun.stringWidth(s) <= w)).toBe(true);
+    return frame;
+  }
+  expect(render(transcript)).not.toContain(marker);
+  expect(dashboard.inspectedSessionId()).toBeUndefined();
+  dashboard.key("enter");
+  expect(dashboard.inspectedSessionId()).toBe(first.id);
+  expect(render()).toContain("Loading turns");
+  dashboard.key("m");
+  expect(render(transcript, 40, 35)).toMatch(
+    /Position *│\n│ +│\n│ +four spaces/,
+  );
+  const frames: string[] = [];
+  for (let i = 0; i < 22; i++) {
+    frames.push(render(transcript));
+    dashboard.key("pagedown");
+  }
+  const visible = frames.join("\n");
+  for (const value of [
+    "Turn 1 · completed",
+    turn.startedAt,
+    "Prompt",
+    "Position",
+    "    four spaces",
+    "Answer",
+    marker,
+    ...lines,
+    "Turn 2 · running",
+    "Check results",
+    "TAIL",
+  ])
+    expect(visible).toContain(value);
+  expect(visible).not.toMatch(/hidden-title|\[2J|\u202e/);
+  dashboard.key("home");
+  expect(render(transcript)).toContain("Turn 1 · completed");
+  dashboard.key("end");
+  expect(render(transcript)).toContain("TAIL");
+  dashboard.key("?");
+  expect(render(transcript)).not.toContain("Prompt");
+  dashboard.key("escape");
+  expect(render({ ...transcript, sessionId: second.id })).toContain(
+    "Loading turns",
+  );
+  dashboard.key("escape");
+  expect(render(transcript)).not.toContain("Position");
+});
+
+test("switches transcript presentation within details using the same snapshot", () => {
+  const dashboard = createDashboard();
+  const prompt = '{"sample":[-0,1e+20]}';
+  const response = '[{"value":9007199254740993}]';
+  const transcript: Transcript = {
+    sessionId: first.id,
+    kind: "ready",
+    turns: [{ ...turn, prompt, response }],
+  };
+  const sessions = [first];
+  const render = (height = 25) =>
+    Bun.stripANSI(
+      dashboard.render(sessions, "Offline", 80, height, 0, transcript),
+    );
+
+  const board = render();
+  dashboard.key("m");
+  expect(render()).toBe(board);
+  dashboard.key("/");
+  dashboard.key("text:m");
+  expect(render()).toContain("Search / m");
+  dashboard.key("escape");
+  dashboard.key("enter");
+  const formatted = render();
+  for (const value of [
+    "Formatted",
+    "m mode",
+    '"sample": [',
+    '"value": 9007199254740993',
+  ])
+    expect(formatted).toContain(value);
+  dashboard.key("m");
+  const plain = render();
+  for (const value of ["Plain", prompt, response])
+    expect(plain).toContain(value);
+
+  dashboard.key("m");
+  expect(render()).toBe(formatted);
+  for (let i = 0; i < 10 && !render(8).includes("Prompt"); i++)
+    dashboard.key("down");
+  expect(render(8)).toContain("Prompt");
+  dashboard.key("m");
+  expect(render(8)).toContain("Prompt");
+  expect(render(8)).not.toContain(`Session ${first.id}`);
+  dashboard.key("?");
+  expect(render()).toContain("Switch between Formatted and Plain");
+});
+
+test("renders Markdown and JSON fences in both roles and restores their plain source", () => {
+  const dashboard = createDashboard();
+  const transcript: Transcript = {
+    sessionId: first.id,
+    kind: "ready",
+    turns: [
+      {
+        ...turn,
+        prompt: '**Confirm the sample**\n\n```json\n{"module":2}\n```',
+        response: '**Sample confirmed**\n\n```json\n{"sample":-0}\n```',
+      },
+    ],
+  };
+  const sessions = [first];
+  const render = () =>
+    Bun.stripANSI(dashboard.render(sessions, "Offline", 80, 45, 0, transcript));
+
+  render();
+  dashboard.key("enter");
+  const formatted = render();
+  expect(formatted).toContain("Confirm the sample");
+  expect(formatted).not.toContain("**Confirm the sample**");
+  expect(formatted).toContain('"module": 2');
+  expect(formatted).toContain("Sample confirmed");
+  expect(formatted).not.toContain("**Sample confirmed**");
+  expect(formatted).toContain('"sample": -0');
+
+  dashboard.key("m");
+  const plain = render();
+  for (const value of [
+    "**Confirm the sample**",
+    '{"module":2}',
+    "**Sample confirmed**",
+    "```json",
+    '{"sample":-0}',
+  ])
+    expect(plain).toContain(value);
+});
+
+test("hard wraps long Unicode text without losing words, indentation or graphemes", () => {
+  const prompt = "    sample text with    interior spaces   ";
+  const response = "界👩‍💻e\u0301".repeat(15);
+  expect(transcriptText(prompt, 18).join("")).toBe(prompt);
+  const text = transcriptText(response, 18);
+  expect(text.join("")).toBe(response);
+  for (const line of text) {
+    expect(Bun.stringWidth(line)).toBeLessThanOrEqual(18);
+    expect(line).not.toMatch(/^[\u200d\u0301]|\u200d$/u);
+  }
+});
+
+test("renders a live Markdown answer safely at narrow widths with and without color", () => {
+  const prompt = "## Literal **prompt**";
+  const response = [
+    "## Approach",
+    "",
+    "[Reference](javascript:example) and *emphasis*.",
+    "\x1b]8;;https://example.test\x1b\\Label\x1b]8;;\x1b\\",
+    "\x1b]52;c;hidden-clipboard\x07\x1b[2J\u202e",
+    "&#x1b;[31m &#x202e; &#x9b; &#x7f; &Tab;",
+    "",
+    "```ts",
+    `  const module = "${"界".repeat(24)}TAIL";`,
+  ].join("\n");
+  const transcript: Transcript = {
+    sessionId: first.id,
+    kind: "ready",
+    turns: [{ ...turn, prompt, response }],
+  };
+  const dashboard = createDashboard();
+  const sessions = [first];
+  dashboard.render(sessions, "Offline", 28, 42, 0);
+  dashboard.key("enter");
+
+  const saved = process.env.NO_COLOR;
+  try {
+    delete process.env.NO_COLOR;
+    for (const width of [28, 13, 1]) {
+      const raw = dashboard.render(
+        sessions,
+        "Offline",
+        width,
+        240,
+        0,
+        transcript,
+      );
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: Only SGR is allowed in the frame.
+      const plain = raw.replace(/\x1b\[[0-9;]+m/g, "");
+      expect(plain.replaceAll("\n", "")).not.toMatch(
+        /[\p{Cc}\p{Bidi_Control}]/u,
+      );
+      expect(
+        plain.split("\n").every((line) => Bun.stringWidth(line) <= width),
+      ).toBe(true);
+      expect(plain).not.toContain("hidden-clipboard");
+      if (width === 28) {
+        expect(plain).toContain("Literal prompt");
+        expect(plain).not.toContain(prompt);
+        expect(plain).toContain("javascript:example");
+        expect(plain).toContain("emphasis");
+        expect(plain).toContain("Label");
+        expect(plain).toContain('TAIL";');
+        expect(raw).toContain("\x1b[3memphasis\x1b[23m");
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: Check the reset before frame padding.
+        expect(raw).toMatch(/Approach[^\n]*\[0m +\x1b\[2m │/);
+      }
+    }
+
+    dashboard.render(sessions, "Offline", 28, 42, 0, transcript);
+    process.env.NO_COLOR = "1";
+    const plain = dashboard.render(sessions, "Offline", 28, 42, 0, transcript);
+    expect(plain.replaceAll("\n", "")).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
+    expect(plain).toContain("Approach");
+    expect(plain).toContain("--------");
+    expect(plain).toContain("Literal prompt");
+    expect(plain).not.toContain(prompt);
+    expect(plain).toContain('TAIL";');
+    expect(transcript.turns[0].response).toBe(response);
+  } finally {
+    if (saved === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = saved;
+  }
+});
+
+test("keeps Unicode graphemes intact when a Markdown row wraps", () => {
+  const dashboard = createDashboard();
+  const sessions = [first];
+  const sample = "界👩‍💻e\u0301".repeat(16);
+  const view: Transcript = {
+    sessionId: first.id,
+    kind: "ready",
+    turns: [{ ...turn, response: `**${sample}**` }],
+  };
+  dashboard.render(sessions, "Offline", 25, 30, 0);
+  dashboard.key("enter");
+  const frame = Bun.stripANSI(
+    dashboard.render(sessions, "Offline", 25, 30, 0, view),
+  );
+  const body = frame
+    .split("\n")
+    .filter((line) => /界|👩|💻|\u200d|\u0301/u.test(line));
+  expect(body.map((line) => line.slice(1, -1).trim()).join("")).toBe(sample);
+  expect(body.every((line) => Bun.stringWidth(line) <= 25)).toBe(true);
+});
+
+test("offline transcripts follow the three synthetic session records", () => {
+  for (const [id, topic] of [
+    ["sample-01", "Review"],
+    ["sample-02", "test suite"],
+    ["sample-03", "README"],
+  ]) {
+    const session = { ...first, id, startedAt: turn.startedAt };
+    const view = sampleTranscript(session);
+    expect(view?.kind).toBe("ready");
+    if (view?.kind !== "ready") throw new Error();
+    expect(view.turns[0].prompt).toContain(topic);
+    const partial = view.turns.at(-1)?.response ?? "";
+    const finished = sampleTranscript({ ...session, status: "completed" });
+    if (finished?.kind !== "ready") throw new Error();
+    expect(finished.turns.at(-1)?.status).toBe("completed");
+    expect(finished.turns.at(-1)?.response.startsWith(partial)).toBe(true);
+    if (id === "sample-01") {
+      const dashboard = createDashboard();
+      dashboard.render([session], "Offline", 56, 42, 0);
+      dashboard.key("enter");
+      const screen = Bun.stripANSI(
+        dashboard.render([session], "Offline", 56, 42, 0, finished),
+      );
+      expect(finished.turns[0].response).toStartWith("## Parser review");
+      expect(screen).toContain("Parser review");
+      expect(screen).toContain("Both cases match the catalog schema.");
+      expect(screen).toContain("Missing names are skipped.");
+      expect(screen).toMatch(/Index *[│|] Pass/);
+      expect(screen).toContain("  checked 2 records");
+      expect(screen).not.toMatch(/## Parser|\*\*catalog|```/);
+    }
+  }
+});
+
+test("puts all session metadata before the first turn and preserves long working paths", () => {
+  const ui = createDashboard();
+  const cwd = "/work/projects/checkouts/session-monitor/parser";
+  const sessions = [
+    {
+      ...first,
+      cwd,
+      requestId: "review",
+      model: "example",
+      effort: "medium",
+      dispatcher: "local",
+      startedAt: turn.startedAt,
+      finishedAt: turn.startedAt,
+      exitCode: 0,
+      contextWindow: { used: 0, size: 4096 },
+    },
+  ];
+  const view: Transcript = {
+    kind: "ready",
+    sessionId: first.id,
+    turns: [
+      {
+        ...turn,
+        prompt: "Check the sample timestamps against the event log.",
+      },
+    ],
+  };
+  const draw = (width: number) =>
+    Bun.stripANSI(ui.render(sessions, "Offline", width, 54, 0, view));
+  draw(90);
+  ui.key("right");
+  const frame = draw(90);
+  const firstTurn = frame.indexOf("Turn 1");
+  for (const label of [
+    `Session ${first.id}`,
+    `Working directory ${cwd}`,
+    "Harness",
+    "Status",
+    "Request ID",
+    "Model",
+    "Effort",
+    "Dispatcher",
+    "Duration",
+    "Started",
+    "Finished",
+    "Exit code",
+    "0 / 4,096 tokens (0%)",
+  ]) {
+    expect(frame.indexOf(label)).toBeGreaterThanOrEqual(0);
+    expect(frame.indexOf(label)).toBeLessThan(firstTurn);
+  }
+  expect(frame.indexOf("Prompt")).toBeGreaterThan(firstTurn);
+  expect(frame.indexOf("Answer")).toBeGreaterThan(frame.indexOf("Prompt"));
+  for (const width of [80, 100, 120]) {
+    const wide = draw(width);
+    expect(wide).toMatch(/Harness +test +Status +running/);
+    expect(wide).toMatch(/Model +example +Duration +—/);
+    expect(wide).toMatch(/Effort +medium +Started +2026-01-01T10:00:00Z/);
+    expect(wide).toMatch(/Context +0 \/ 4,096 tokens \(0%\) +Finished/);
+    expect(wide).toMatch(/Exit code +0/);
+    expect(wide).toContain(view.turns[0].prompt);
+  }
+  const narrow = draw(79);
+  expect(narrow).toMatch(/Harness +test +│\n/);
+  expect(narrow).toMatch(/│ Status +running/);
+  expect(draw(80)).toMatch(/Harness +test +Status +running/);
+  const rows = draw(27)
+    .split("\n")
+    .map((row) => row.slice(2, -2).trim())
+    .join("");
+  expect(rows).toContain(cwd);
+});
+
+test("rewraps Unicode detail values in terminal cells and strips controls on resize", () => {
+  const ui = createDashboard();
+  const unit = "界e\u0301👩🏽‍💻";
+  const id = `sample-${unit.repeat(20)}-session`;
+  const cwd = `/work/${unit.repeat(24)}/workspace`;
+  const requestId = `req-${unit.repeat(22)}-request`;
+  const dispatcher = `router-${unit.repeat(21)}-dispatcher`;
+  const model = `model-${unit.repeat(19)}-example`;
+  const sessions = [
+    {
+      ...first,
+      id,
+      cwd,
+      requestId: `\x1b[2J${requestId}`,
+      dispatcher,
+      target: `\x1b]0;injected-title\x07${unit}`,
+      model,
+    },
+  ];
+  const draw = (width: number) => ui.render(sessions, "Offline", width, 80, 0);
+  draw(80);
+  ui.key("right");
+  for (const width of [80, 27, 120, 79, 80]) {
+    const rendered = draw(width);
+    const plain = Bun.stripANSI(rendered);
+    expect(rendered).not.toContain("\x1b[2J");
+    expect(rendered).not.toContain("injected-title");
+    const rows = plain.split("\n");
+    expect(rows.every((row) => Bun.stringWidth(row) === width)).toBe(true);
+    const body = rows.filter((row) => row.startsWith("│ "));
+    const text = body.map((row) => row.slice(2, -2).trim()).join("");
+    for (const value of [id, cwd, requestId, dispatcher]) {
+      expect(text).toContain(value);
+    }
+    expect(plain).not.toMatch(/Effort|Started|Finished|Exit code/);
+    expect(plain).toMatch(/Context +—/);
+    const modelRows = body.slice(
+      body.findIndex((row) => row.includes("Model")),
+      body.findIndex((row) => row.includes("Context")),
+    );
+    const modelText = modelRows
+      .map((row) => row.slice(2, -2).split("   Duration")[0].trim())
+      .join("");
+    expect(modelText).toContain(model);
+    if (width >= 80) {
+      const harness = body.find((row) => row.includes("Harness")) ?? "";
+      expect(Bun.stringWidth(harness.split("Status")[0])).toBe(
+        2 + Math.ceil((width - 7) / 2) + 3,
+      );
+    }
+  }
+});

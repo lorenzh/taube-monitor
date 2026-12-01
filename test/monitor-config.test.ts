@@ -1,0 +1,632 @@
+import { expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { monitorKey } from "../src/monitor.ts";
+import {
+  columnNames,
+  loadSettingsDocument,
+  readMonitorConfig,
+  resolveMonitorConfig,
+  type SettingsDraft,
+} from "../src/monitor-config.ts";
+import { createMonitorInput } from "../src/monitor-input.ts";
+
+test.each([
+  [
+    "default",
+    "\x1b[Ak\x1b[Bj\x1b[C\x1b[D",
+    ["up", "up", "down", "down", "right", "left"],
+  ],
+  [
+    "vim",
+    "kjlh\x15\x04gGH",
+    ["up", "down", "right", "left", "pageup", "pagedown", "home", "end", "h"],
+  ],
+  [
+    "emacs",
+    "\x10\x0e\x06\x02\x1bv\x16\x1ba\x1be\x13",
+    ["up", "down", "right", "left", "pageup", "pagedown", "home", "end", "/"],
+  ],
+] as const)(
+  "%s preset maps terminal bytes to dashboard actions",
+  (preset, sequence, expected) => {
+    const { bindings } = resolveMonitorConfig({ preset });
+    const actions: string[] = [];
+    const input = createMonitorInput(
+      (text, key) => {
+        const action = monitorKey(text, key, false, bindings);
+        if (action) actions.push(action);
+      },
+      () => {},
+    );
+    try {
+      for (const byte of Buffer.from(sequence)) input.write(Buffer.of(byte));
+      expect(actions).toEqual(expected);
+    } finally {
+      input.close();
+    }
+  },
+);
+
+test("replaces an action's keys and keeps the configured column order across a CLI preset change", () => {
+  const value = {
+    preset: "vim",
+    bindings: { help: ["F", "Alt+H"], quit: "x" },
+    columns: ["destination", "flight", "status"],
+  };
+  const { bindings, columns } = resolveMonitorConfig(value, "emacs");
+  expect(columns).toEqual(["directory", "session", "status"]);
+  expect(bindings.byAction.help).toEqual(["F", "Alt+h"]);
+  expect(bindings.byAction.moveDown).toEqual(["Ctrl+n", "Down"]);
+  expect(bindings.byKey.get("?")).toBeUndefined();
+  expect(bindings.byKey.get("q")).toBeUndefined();
+  expect(bindings.byKey.get("F")).toBe("?");
+  expect(bindings.byKey.get("f")).toBe("f");
+  expect(bindings.byKey.get("x")).toBe("quit");
+  expect(resolveMonitorConfig({}).columns).toBeUndefined();
+});
+
+test("resolves every legacy column alias without changing its position", () => {
+  expect(
+    resolveMonitorConfig({
+      columns: [
+        "departure",
+        "arrival",
+        "duration",
+        "flight",
+        "origin",
+        "aircraft",
+        "status",
+        "destination",
+      ],
+    }).columns,
+  ).toEqual([...columnNames]);
+});
+
+test.each([
+  [null, /JSON object/],
+  [{ preset: "unknown" }, /Unknown keyboard preset/],
+  [{ bindings: [] }, /bindings must be an object/],
+  [{ bindings: { fake: "x" } }, /unknown action/],
+  [{ bindings: { quit: [] } }, /Unusable/],
+  [{ bindings: { quit: "Ctrl+c" } }, /Unusable/],
+  [{ bindings: { quit: "Ctrl+M" } }, /Unusable/],
+  [{ bindings: { quit: "Escape" } }, /Unusable/],
+  [{ bindings: { quit: "\x1b[31m" } }, /Unusable/],
+  [{ bindings: { quit: "jj" } }, /Unusable/],
+  [{ bindings: { quit: "up" } }, /Duplicate.*Up/],
+  [{ bindings: { quit: ["Ctrl+x", "CTRL+X"] } }, /Duplicate.*Ctrl\+x/],
+  [{ bindings: { quit: "return" } }, /Duplicate.*Enter/],
+  [{ columns: "flight" }, /nonempty array/],
+  [{ columns: [] }, /nonempty array/],
+  [{ columns: ["flight", "flight"] }, /duplicate column/],
+  [{ columns: ["flight", "session"] }, /duplicate column/],
+  [{ columns: ["directory", "destination"] }, /duplicate column/],
+  [{ columns: ["flight", {}] }, /unknown column/],
+  [{ columns: ["unknown"] }, /unknown column/],
+] as const)("rejects an invalid monitor config %#", (value, error) => {
+  expect(() => resolveMonitorConfig(value)).toThrow(error);
+});
+
+test("updates help and footers while mouse and Unicode search keep working", () => {
+  const options = resolveMonitorConfig({
+    preset: "emacs",
+    bindings: {
+      help: "F",
+      moveDown: "n",
+      openDetails: "o",
+      back: "b",
+      search: "s",
+      transcriptMode: "t",
+      quit: "x",
+    },
+  });
+  const dashboard = createDashboard(options);
+  const sessions: MonitorSession[] = [
+    { id: "demo-01", target: "test", status: "running" },
+    { id: "demo-02", target: "test", status: "running" },
+  ];
+  const draw = (width = 120) =>
+    Bun.stripANSI(dashboard.render(sessions, "Demo", width, 28, 0));
+  const send = (text: string | undefined, key = {}) => {
+    const action = monitorKey(
+      text,
+      key,
+      dashboard.isSearching(),
+      options.bindings,
+    );
+    if (action && action !== "interrupt") dashboard.key(action);
+    return action;
+  };
+
+  const board = draw();
+  const footer = board.split("\n").at(-1);
+  expect(footer).toContain("Ctrl+p/n move");
+  expect(footer).toContain("o details");
+  expect(footer).toContain("x quit");
+  expect(footer).not.toContain("? help");
+  expect(draw(12).split("\n").at(-1)).toContain("F help");
+  expect(send("?")).toBeUndefined();
+  send("F");
+  expect(draw()).toContain("F  Toggle keyboard help");
+  expect(draw()).toContain("b  Return to the previous view");
+  expect(draw()).toContain("Ctrl+C  Quit anytime");
+  send(undefined, { name: "escape", meta: true });
+
+  const row =
+    draw()
+      .split("\n")
+      .findIndex((line) => line.includes("demo-02")) + 1;
+  expect(row).toBeGreaterThan(0);
+  dashboard.mouse({ kind: "click", x: 3, y: row });
+  expect(dashboard.inspectedSessionId()).toBe("demo-02");
+  expect(draw().split("\n").at(-1)).toContain("t mode");
+  dashboard.mouse({ kind: "click", x: 1, y: 28 });
+  expect(dashboard.inspectedSessionId()).toBeUndefined();
+  dashboard.mouse({ kind: "wheelUp", x: 3, y: row });
+  send("o");
+  expect(dashboard.inspectedSessionId()).toBe("demo-01");
+
+  send("s");
+  expect(send("x")).toBe("text:x");
+  send("é");
+  send("🛩");
+  expect(draw()).toContain("Search xé🛩▏");
+  expect(send("\x03", { name: "c", ctrl: true })).toBe("interrupt");
+  send(undefined, { name: "escape", meta: true });
+  expect(dashboard.inspectedSessionId()).toBe("demo-01");
+  for (const width of [1, 4, 12, 24]) {
+    expect(draw(width).split("\n")).toHaveLength(28);
+    expect(
+      draw(width)
+        .split("\n")
+        .every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+  }
+});
+
+test("loads optional config from home and XDG and diagnoses errors before requiring a terminal", () => {
+  const home = mkdtempSync(join(tmpdir(), "flugbuch-config-"));
+  const homeConfig = join(home, ".config/flugbuch");
+  const xdg = join(home, "xdg");
+  const xdgConfig = join(xdg, "taube-monitor");
+  const xdgLegacy = join(xdg, "flugbuch");
+  const run = (xdgHome: string, ...args: string[]) =>
+    Bun.spawnSync([process.execPath, "src/cli.ts", "--monitor", ...args], {
+      cwd: `${import.meta.dir}/..`,
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: xdgHome },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+  try {
+    mkdirSync(homeConfig, { recursive: true });
+    mkdirSync(xdgConfig, { recursive: true });
+    mkdirSync(xdgLegacy, { recursive: true });
+    writeFileSync(join(xdgLegacy, "config.json"), '{"preset":"vim"}');
+    const noTerminal = "Monitor requires a terminal on stdin and stdout.";
+    expect(run("", "--demo", "--preset", "vim").stderr.toString()).toContain(
+      noTerminal,
+    );
+    expect(
+      run(xdg, "--preset", "emacs", "--dispatcher", "demo").stderr.toString(),
+    ).toContain(noTerminal);
+    const unknown = run(xdg, "--demo", "--preset", "synthetic-private");
+    expect(unknown.stderr.toString()).toContain("Unknown keyboard preset");
+    expect(unknown.stderr.toString()).not.toContain("synthetic-private");
+
+    writeFileSync(
+      join(homeConfig, "config.json"),
+      '{"preset":"synthetic-private"}',
+    );
+    expect(run("", "--demo").stderr.toString()).toContain(
+      "Unknown keyboard preset",
+    );
+    expect(run(xdg, "--demo").stderr.toString()).toContain(noTerminal);
+    expect(run("relative-path", "--demo").stderr.toString()).toContain(
+      "Unknown keyboard preset",
+    );
+    const homeCurrent = join(home, ".config/taube-monitor");
+    mkdirSync(homeCurrent);
+    writeFileSync(join(homeCurrent, "config.json"), "{}");
+    expect(run("", "--demo").stderr.toString()).toContain(noTerminal);
+    expect(run("relative-path", "--demo").stderr.toString()).toContain(
+      noTerminal,
+    );
+
+    const file = join(xdgConfig, "config.json");
+    for (const [source, message] of [
+      ['{"preset":"synthetic-private"', "Malformed JSON"],
+      ['{"bindings":{"quit":"f"}}', "Duplicate keyboard binding"],
+      ['{"bindings":{"quit":"Ctrl+c"}}', "Unusable keyboard binding"],
+      ['{"columns":["synthetic-private"]}', "unknown column"],
+    ]) {
+      writeFileSync(file, source);
+      const result = run(xdg, "--demo");
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString()).toBe("");
+      expect(result.stderr.toString()).toContain(message);
+      expect(result.stderr.toString()).not.toContain("synthetic-private");
+      expect(result.stderr.toString()).not.toContain(home);
+    }
+    writeFileSync(file, '{"preset":"vim","columns":["flight","status"]}');
+    expect(
+      run(xdg, "--dispatcher", "demo", "--preset", "emacs").stderr.toString(),
+    ).toContain(noTerminal);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+async function withSettingsDirectory(
+  run: (base: string, directory: string, file: string) => Promise<void>,
+) {
+  const root = mkdtempSync(join(tmpdir(), "flugbuch-settings-"));
+  const base = join(root, "xdg");
+  const directory = join(base, "taube-monitor");
+  const previous = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = base;
+  try {
+    await run(base, directory, join(directory, "config.json"));
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("loads without creating directories and round-trips repeated saves", () =>
+  withSettingsDirectory(async (base, directory, file) => {
+    const document = await loadSettingsDocument();
+    expect(document.draft).toEqual({ preset: "default" });
+    expect(existsSync(base)).toBe(false);
+
+    const first = await document.save({
+      ...document.draft,
+      bindings: { search: "s", help: ["F", "Alt+H"] },
+      columns: ["directory", "session"],
+    });
+    expect(first.options.bindings?.byAction.help).toEqual(["F", "Alt+h"]);
+    expect(first.options.bindings?.byKey.get("s")).toBe("/");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(directory).mode & 0o777).toBe(0o700);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      bindings: { search: "s", help: ["F", "Alt+H"] },
+      columns: ["directory", "session"],
+    });
+
+    const second = await document.save({
+      ...first.draft,
+      columns: ["status", "started"],
+    });
+    expect((await loadSettingsDocument()).draft).toEqual(second.draft);
+    expect(await readMonitorConfig()).toEqual(second.options);
+    expect(readdirSync(directory)).toEqual(["config.json"]);
+  }));
+
+test("migrates only on explicit save and preserves stored settings under a CLI preset", () =>
+  withSettingsDirectory(async (base, directory, file) => {
+    const legacy = join(base, "flugbuch", "config.json");
+    mkdirSync(join(base, "flugbuch"), { recursive: true });
+    const original =
+      '{"preset":"vim","bindings":{"quit":"x"},"columns":["destination","flight","status"]}';
+    writeFileSync(legacy, original);
+    const columns = ["directory", "session", "status"];
+    const document = await loadSettingsDocument("emacs");
+    expect(document.draft).toEqual({
+      preset: "emacs",
+      bindings: { quit: "x" },
+      columns,
+    });
+    expect((await readMonitorConfig()).columns).toEqual(columns);
+    expect(existsSync(directory)).toBe(false);
+    await expect(
+      document.save({ ...document.draft, bindings: { quit: "f" } }),
+    ).rejects.toThrow(/Duplicate keyboard binding/);
+    expect(existsSync(directory)).toBe(false);
+
+    await document.save(document.draft);
+    expect(readFileSync(legacy, "utf8")).toBe(original);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      preset: "vim",
+      bindings: { quit: "x" },
+      columns,
+    });
+    writeFileSync(legacy, "invalid JSON");
+    expect((await readMonitorConfig()).columns).toEqual(columns);
+    await document.save({ ...document.draft, columns: ["finished"] });
+    expect((await loadSettingsDocument()).draft.columns).toEqual(["finished"]);
+  }));
+
+test("rejects malformed, invalid, and unreadable new configs even with a valid legacy file", () =>
+  withSettingsDirectory(async (base, directory, file) => {
+    const legacyDirectory = join(base, "flugbuch");
+    mkdirSync(legacyDirectory, { recursive: true });
+    writeFileSync(join(legacyDirectory, "config.json"), '{"preset":"vim"}');
+    mkdirSync(directory);
+    for (const [source, error] of [
+      ["{", /Malformed JSON/],
+      ['{"columns":["flight","session"]}', /duplicate column/],
+    ] as const) {
+      writeFileSync(file, source);
+      await expect(readMonitorConfig()).rejects.toThrow(error);
+      await expect(loadSettingsDocument()).rejects.toThrow(error);
+    }
+    rmSync(file);
+    symlinkSync(join(directory, "missing.json"), file);
+    await expect(readMonitorConfig()).rejects.toThrow(/Unable to read/);
+    await expect(loadSettingsDocument()).rejects.toThrow(/Unable to read/);
+  }));
+
+test("rejects a migration when the fallback changes after loading", () =>
+  withSettingsDirectory(async (base, _directory, file) => {
+    const legacyDirectory = join(base, "flugbuch");
+    const legacy = join(legacyDirectory, "config.json");
+    const absent = await loadSettingsDocument();
+    mkdirSync(legacyDirectory, { recursive: true });
+    writeFileSync(legacy, '{"preset":"vim"}');
+    const original = await loadSettingsDocument();
+    writeFileSync(legacy, '{"preset":"emacs"}');
+    const edited = await loadSettingsDocument();
+    for (const [document, current] of [
+      [original, '{"preset":"emacs"}'],
+      [edited, undefined],
+      [absent, '{"preset":"vim"}'],
+    ] as const) {
+      if (current === undefined) rmSync(legacy);
+      else writeFileSync(legacy, current);
+      await expect(document.save(document.draft)).rejects.toThrow(
+        /changed outside the editor/,
+      );
+      expect(existsSync(file)).toBe(false);
+    }
+  }));
+
+test.each([false, true])(
+  "concurrent settings documents publish one save (current file exists: %s)",
+  (hasCurrent) =>
+    withSettingsDirectory(async (base, directory, file) => {
+      const legacyDirectory = join(base, "flugbuch");
+      const legacy = join(legacyDirectory, "config.json");
+      mkdirSync(legacyDirectory, { recursive: true });
+      const original = '{"preset":"vim","columns":["flight"]}';
+      writeFileSync(legacy, original);
+      if (hasCurrent) {
+        mkdirSync(directory);
+        writeFileSync(file, original);
+      }
+      const [first, second] = await Promise.all([
+        loadSettingsDocument(),
+        loadSettingsDocument(),
+      ]);
+      const results = await Promise.allSettled([
+        first.save({ ...first.draft, columns: ["started"] }),
+        second.save({ ...second.draft, columns: ["finished"] }),
+      ]);
+      const winner = results.find((result) => result.status === "fulfilled");
+      const failures = results.filter((result) => result.status === "rejected");
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.reason.message).toMatch(
+        /changed outside the editor|already being saved/,
+      );
+      expect((await loadSettingsDocument()).draft).toEqual(winner?.value.draft);
+      expect(readFileSync(legacy, "utf8")).toBe(original);
+      expect(readdirSync(directory)).toEqual(["config.json"]);
+    }),
+);
+
+test("keeps the stored preset through CLI overlays until the editor changes it", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(file, '{"preset":"vim","bindings":{"quit":"x"}}');
+    const document = await loadSettingsDocument("emacs");
+    expect(document.draft.preset).toBe("emacs");
+    expect(document.options.bindings?.byAction.moveDown).toEqual([
+      "Ctrl+n",
+      "Down",
+    ]);
+
+    const first = await document.save({
+      ...document.draft,
+      columns: ["session"],
+    });
+    expect(first.draft.preset).toBe("emacs");
+    expect((await loadSettingsDocument()).draft).toEqual({
+      preset: "vim",
+      bindings: { quit: "x" },
+      columns: ["session"],
+    });
+
+    const second = await document.save({ ...first.draft, preset: "default" });
+    expect(second.options.bindings?.byAction.moveDown).toEqual(["Down", "j"]);
+    const third = await document.save({ ...second.draft, columns: ["status"] });
+    expect((await loadSettingsDocument()).draft).toEqual(third.draft);
+    expect((await loadSettingsDocument("emacs")).draft.preset).toBe("emacs");
+  }));
+
+test("rejects invalid drafts and leaves the previous config intact", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    mkdirSync(directory, { recursive: true });
+    const original = '{"preset":"vim"}';
+    writeFileSync(file, original);
+    const document = await loadSettingsDocument();
+    for (const [draft, error] of [
+      [{ preset: "hidden-invalid" }, /Unknown keyboard preset/],
+      [{ bindings: { quit: "f" } }, /Duplicate keyboard binding/],
+      [{ columns: ["flight", "flight"] }, /duplicate column/],
+      [{ unknown: true }, /unknown property/],
+    ] as const) {
+      await expect(document.save(draft as SettingsDraft)).rejects.toThrow(
+        error,
+      );
+      expect(readFileSync(file, "utf8")).toBe(original);
+    }
+    expect(readdirSync(directory)).toEqual(["config.json"]);
+  }));
+
+test("validates changed bindings under the stored and active presets", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(file, '{"preset":"vim"}');
+    const document = await loadSettingsDocument("emacs");
+    await expect(
+      document.save({ ...document.draft, bindings: { quit: "g" } }),
+    ).rejects.toThrow(/Duplicate keyboard binding/);
+    expect(readFileSync(file, "utf8")).toBe('{"preset":"vim"}');
+
+    writeFileSync(file, '{"preset":"vim","bindings":{"quit":"g"}}');
+    const overlay = await loadSettingsDocument("emacs");
+    const saved = await overlay.save({
+      ...overlay.draft,
+      columns: ["session"],
+    });
+    expect(saved.options.bindings?.byKey.get("g")).toBe("quit");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      preset: "vim",
+      bindings: { quit: "g" },
+      columns: ["session"],
+    });
+  }));
+
+test("rejects config edits, deletion, and creation since the document loaded", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    const missing = await loadSettingsDocument();
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(file, '{"preset":"vim"}');
+    const existing = await loadSettingsDocument();
+    const external = '{"preset":"emacs"}';
+    writeFileSync(file, external);
+    for (const document of [missing, existing]) {
+      await expect(document.save(document.draft)).rejects.toThrow(
+        /changed outside the editor/,
+      );
+      expect(readFileSync(file, "utf8")).toBe(external);
+    }
+    expect(readdirSync(directory)).toEqual(["config.json"]);
+    rmSync(file);
+    await expect(existing.save(existing.draft)).rejects.toThrow(
+      /changed outside the editor/,
+    );
+    expect(readdirSync(directory)).toEqual([]);
+  }));
+
+test("a failed directory setup reports a safe error and can be retried", () =>
+  withSettingsDirectory(async (base, directory) => {
+    const document = await loadSettingsDocument();
+    mkdirSync(base);
+    writeFileSync(directory, "existing data");
+    await expect(document.save(document.draft)).rejects.toThrow(
+      /^Unable to save monitor config\.json\.$/,
+    );
+    expect(readFileSync(directory, "utf8")).toBe("existing data");
+    rmSync(directory);
+    expect((await document.save(document.draft)).draft).toEqual(document.draft);
+  }));
+
+test.skipIf(process.getuid?.() === 0)(
+  "a failed file write preserves the previous config and can be retried",
+  () =>
+    withSettingsDirectory(async (_base, directory, file) => {
+      mkdirSync(directory, { recursive: true });
+      const original = '{"preset":"vim"}';
+      writeFileSync(file, original);
+      const document = await loadSettingsDocument();
+      chmodSync(directory, 0o500);
+      try {
+        await expect(document.save({ preset: "emacs" })).rejects.toThrow(
+          /^Unable to save monitor config\.json\.$/,
+        );
+        expect(readFileSync(file, "utf8")).toBe(original);
+        expect(readdirSync(directory)).toEqual(["config.json"]);
+      } finally {
+        chmodSync(directory, 0o700);
+      }
+      expect((await document.save({ preset: "emacs" })).draft.preset).toBe(
+        "emacs",
+      );
+    }),
+);
+
+test("saving a linked config updates the target and preserves its link and permissions", () =>
+  withSettingsDirectory(async (base, directory, file) => {
+    mkdirSync(directory, { recursive: true });
+    const target = join(base, "original.json");
+    writeFileSync(target, '{"preset":"vim"}');
+    symlinkSync(target, file);
+    const document = await loadSettingsDocument();
+    expect(document.draft.preset).toBe("vim");
+    const previousMode = statSync(target).mode;
+    await document.save({ preset: "emacs" });
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(statSync(target).mode).toBe(previousMode);
+    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({
+      preset: "emacs",
+    });
+  }));
+
+test("rejects a save through a new config symlink to the legacy file", () =>
+  withSettingsDirectory(async (base, directory, file) => {
+    const legacyDirectory = join(base, "flugbuch");
+    const legacy = join(legacyDirectory, "config.json");
+    mkdirSync(legacyDirectory, { recursive: true });
+    mkdirSync(directory);
+    const original = '{"preset":"vim","columns":["flight"]}';
+    writeFileSync(legacy, original);
+    symlinkSync(legacy, file);
+
+    const document = await loadSettingsDocument();
+    expect(document.draft.columns).toEqual(["session"]);
+    await expect(document.save(document.draft)).rejects.toThrow(/share a path/);
+    expect(readFileSync(legacy, "utf8")).toBe(original);
+    expect(readdirSync(directory)).toEqual(["config.json"]);
+  }));
+
+test("settings open from their footer and reconfigure the active dashboard in place", () => {
+  const ui = createDashboard();
+  const data: MonitorSession[] = [
+    { id: "session-A", target: "test", status: "running" },
+    { id: "session-B", target: "test", status: "completed" },
+  ];
+  const render = () => Bun.stripANSI(ui.render(data, "demo", 120, 25, 0));
+  const board = render();
+  const footer = board.split("\n").at(-1) ?? "";
+  const col = footer.indexOf("F2 settings") + 1;
+  expect(col).toBeGreaterThan(1);
+  expect(ui.mouse({ kind: "click", x: col, y: 25 })).toBe("settings");
+  ui.key("/");
+  ui.key("text:session-B");
+  ui.key("enter");
+  ui.key("right");
+  render();
+  expect(ui.inspectedSessionId()).toBe("session-B");
+  ui.configure(
+    resolveMonitorConfig({
+      preset: "vim",
+      bindings: { transcriptMode: "v" },
+      columns: ["directory", "session"],
+    }),
+  );
+  expect(ui.inspectedSessionId()).toBe("session-B");
+  expect(render()).toContain("v mode");
+  ui.key("left");
+  const after = render();
+  expect(after).toContain("session-B");
+  expect(after).not.toContain("session-A");
+  expect(after).toMatch(/Directory +Session/);
+  expect(after).not.toContain("HARNESS");
+});
