@@ -2,11 +2,11 @@
 
 A terminal dashboard for local [Taube](https://github.com/lorenzh/taube) agent sessions. See which tasks are running, which dispatcher started them, and where each harness is working. Open a session to follow its conversation as new turns arrive.
 
-![Taube Monitor offline demo at 112 × 16, showing two active sessions and one completed session](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/overview.png)
+![Taube Monitor showing sample agent sessions in the terminal](docs/monitor-demo.gif)
 
 ## Try it
 
-Install [Bun](https://bun.sh/) 1.4.2 or newer. The demo runs offline with synthetic sessions and includes sample Markdown and JSON conversations.
+Install [Bun](https://bun.sh/) 1.4.2 or newer, then launch the built-in offline demo to explore sample Markdown and JSON conversations.
 
 ```sh
 npx @losoft/taube-monitor --demo
