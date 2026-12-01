@@ -39,6 +39,10 @@ type Position = { selected: number; top: number };
 type Hit = { first: number; last: number; activate: () => Result };
 
 function actionLabel(action: ShortcutAction) {
+  // Keep the persisted action names compatible with existing shortcut files.
+  if (action === "togglePrompt") return "Toggle turn";
+  if (action === "nextPrompt") return "Next turn";
+  if (action === "toggleDetails") return "Open details / toggle turn";
   const words = action.replace(
     /[A-Z]/g,
     (letter) => ` ${letter.toLowerCase()}`,

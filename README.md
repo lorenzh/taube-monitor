@@ -27,7 +27,7 @@ To run the current GitHub version directly, use `npx --yes github:lorenzh/taube-
 
 | Input | Action |
 | --- | --- |
-| ↑ / ↓ or j / k | Select a session or scroll through details |
+| ↑ / ↓ or k / j | Select the previous or next session or turn. Scroll by line in single-turn details |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
 | Home / End | Select the first or last filtered session, or jump to the top or bottom of details or help |
 | → or click a session | Open its details |
@@ -36,8 +36,9 @@ To run the current GitHub version directly, use `npx --yes github:lorenzh/taube-
 | / | Search by Taube ID, ACP ID, alias, dispatcher, or harness |
 | c | Clear the filters |
 | m | Toggle formatted and plain prompts and answers |
-| p or click a prompt marker | Expand or collapse that prompt (`p` acts on the focused turn) |
-| Tab | Focus the next visible long prompt |
+| Enter | Open session details, or toggle the focused turn in a multi-turn session |
+| p or click a turn header | Toggle the focused or clicked turn |
+| Tab | Focus the next turn, wrapping from last to first |
 | F2 | Open the settings dialog |
 | ? | Open keyboard help for the active shortcuts |
 | q | Quit |
@@ -46,11 +47,11 @@ A page in the overview is the number of session rows visible in the selected gro
 
 The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** identifies the caller’s project and **Harness** identifies the target agent. Details show the full paths of the caller and target workspaces, plus the Taube ID used by `taube sessions` commands. Older records can show an unknown caller project. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each numbered turn labels the prompt and answer. Prompts are indented, and answers use the full text width. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
 
-Long prompts start with four displayed lines. The marker below them counts the hidden lines at the current width and in the current text mode. The details header names the focused turn by number, and `›` marks its prompt when the marker is on screen. Use Tab to cycle between long prompts on the same screen. Page Up and Page Down reach prompts on other screens.
+A single turn always shows its full prompt and answer. When you open a conversation with several turns, the newest starts expanded. Each collapsed header shows the turn number, a one-line prompt preview and the local start time. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
 
-After expanding a prompt, page through its full text. While it has focus, press p or click the collapse hint in the details header to return to the preview, even from several pages down. Fold choices last until you leave the session details.
+Use Page Up, Page Down or the mouse wheel to read long turns. When a new turn arrives, it opens without moving your focus or closing the turn you are reading. Leaving details resets the disclosure choices.
 
-All three presets use p to toggle a prompt and Tab to focus the next one. If your config already assigns p, the monitor tries uppercase P for toggle. If it assigns Tab, the monitor tries n for focus. If a fallback is also taken, keyboard help shows that action as **Unbound**. Press ? to see the active shortcuts, or set `togglePrompt` and `nextPrompt` under **F2 → Shortcuts** or in `bindings`.
+All three presets support Enter, p and Tab. Under **F2 → Shortcuts**, use **Open details / toggle turn**, **Toggle turn** and **Next turn** to remap them. Existing `toggleDetails`, `togglePrompt` and `nextPrompt` config bindings still apply. If p or Tab is already assigned, the monitor tries P or n respectively. Keyboard help shows **Unbound** if the fallback is also taken.
 
 ![Session details at 100 × 38, including context occupancy, the caller project, and distinct prompt and answer sections](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 

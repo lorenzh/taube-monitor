@@ -320,6 +320,9 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   expect(dashboard.inspectedSessionId()).toBe(first.id);
   expect(render()).toContain("Loading turns");
   dashboard.key("m");
+  render(transcript, 40, 36);
+  dashboard.key("up");
+  dashboard.key("enter");
   const detail = render(transcript, 40, 36);
   expect(detail).toMatch(
     /│ Prompt ━{29} │\n│ {3}Position +│\n│ +│\n│ {7}four spaces +│\n│ +│\n│ Answer ━{29} │\n│ Visible café/u,
@@ -431,11 +434,6 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
 
   render();
   dashboard.key("enter");
-  const preview = render();
-  expect(preview).toContain("3 lines hidden · p expand");
-  expect(preview).not.toContain('"module": 2');
-  expect(preview).toContain('"sample": -0');
-  dashboard.key("p");
   const formatted = render();
   expect(formatted).toContain("Confirm the sample");
   expect(formatted).not.toContain("**Confirm the sample**");
@@ -455,7 +453,7 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
   ])
     expect(plain).toContain(value);
   dashboard.key("p");
-  expect(render()).toContain("1 line hidden · p expand");
+  expect(render()).toBe(plain);
   expect(transcript.turns[0].prompt).toBe(
     '**Confirm the sample**\n\n```json\n{"module":2}\n```',
   );
@@ -586,6 +584,9 @@ test("offline transcripts follow the three synthetic session records", () => {
     if (id === "sample-01") {
       const dashboard = createDashboard();
       dashboard.render([session], "Offline", 56, 42, 0);
+      dashboard.key("enter");
+      dashboard.render([session], "Offline", 56, 42, 0, finished);
+      dashboard.key("up");
       dashboard.key("enter");
       const screen = Bun.stripANSI(
         dashboard.render([session], "Offline", 56, 42, 0, finished),
