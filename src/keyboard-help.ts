@@ -37,6 +37,10 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
     [
       ["moveUp", "Previous session or scroll up"],
       ["moveDown", "Next session or scroll down"],
+      ["pageUp", "Move back one page of sessions or scroll up a page"],
+      ["pageDown", "Move ahead one page of sessions or scroll down a page"],
+      ["firstLine", "Jump to first filtered session or first line"],
+      ["lastLine", "Jump to last filtered session or last line"],
       ["openDetails", "Open session details"],
       ["toggleDetails", "Open or close session details"],
       ["back", "Return to the previous view"],
@@ -56,16 +60,14 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
     ],
   ],
   [
-    "Details and Help",
+    "Details",
     [
       [
         "transcriptMode",
         "Switch between Formatted and Plain in session details",
       ],
-      ["pageUp", "Page up"],
-      ["pageDown", "Page down"],
-      ["firstLine", "Jump to first line"],
-      ["lastLine", "Jump to last line"],
+      ["togglePrompt", "Expand or collapse the focused prompt"],
+      ["nextPrompt", "Focus the next visible long prompt"],
     ],
   ],
   [
@@ -82,7 +84,10 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
 const mouseGroup = [
   "Mouse",
   [
-    [["Click"], "Open details from a session or use a footer shortcut"],
+    [
+      ["Click"],
+      "Open session details, toggle a prompt marker or use a footer shortcut",
+    ],
     [["Wheel"], "Move selection or scroll details and help"],
   ],
 ] as const;
@@ -97,7 +102,7 @@ function helpColumn(
     entries: entries.map(([keys, meaning]) => ({
       keys:
         typeof keys === "string"
-          ? bindings.byAction[keys].map(keyLabel).join(" / ")
+          ? bindings.byAction[keys].map(keyLabel).join(" / ") || "Unbound"
           : keys[0],
       meaning,
     })),

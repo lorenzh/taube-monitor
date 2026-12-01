@@ -519,12 +519,27 @@ function turnText(
   return markdownLines(formatJsonFences(text), width, colors);
 }
 
-function transcriptLines(
+const promptPreviewRows = 4;
+
+// All offsets are relative to the transcript, with exclusive end positions.
+type PromptFold = {
+  turn: number;
+  start: number;
+  end: number;
+  marker: number;
+  focusedLabel: string[];
+  idleLabel: string[];
+};
+
+function transcriptLayout(
   view: Transcript | undefined,
   width: number,
   colors: boolean,
   mode: TranscriptMode,
+  expanded: ReadonlySet<number>,
+  promptHint: ReturnType<typeof keyboardGuide>["promptHint"],
 ) {
+  const folds: PromptFold[] = [];
   if (view?.kind !== "ready") {
     const messages = {
       loading: "Loading turns…",
@@ -532,7 +547,7 @@ function transcriptLines(
       unsupported: "Installed Taube does not support sessions turns.",
       error: "Unable to read session turns.",
     };
-    return wrapLine(messages[view?.kind ?? "loading"], width);
+    return { rows: wrapLine(messages[view?.kind ?? "loading"], width), folds };
   }
   const rows: string[] = [];
   for (const message of view.messages ?? []) {
@@ -545,7 +560,7 @@ function transcriptLines(
       );
     }
   }
-  if (!view.turns.length) return [...rows, ...wrapLine("No turns yet.", width)];
+  if (!view.turns.length) rows.push(...wrapLine("No turns yet.", width));
 
   function turnHeading(label: string, tone: "prompt" | "answer") {
     const title = clip(label, width, "");
@@ -573,19 +588,51 @@ function transcriptLines(
     if (turn.messageId)
       rows.push(...wrapLine(`Message ${clean(turn.messageId)}`, width));
     const promptIndent = width >= 8 ? "  " : "";
+    const start = rows.length;
     rows.push(promptHeading);
-    for (const line of turnText(
+    const prompt = turnText(
       turn.prompt,
       width - promptIndent.length,
       mode,
       colors,
-    ))
+    );
+    const hidden = prompt.length - promptPreviewRows;
+    const open = expanded.has(turn.number);
+    const addContent = (line: string) =>
       rows.push(line ? promptIndent + line : "");
+    if (hidden <= 0) {
+      prompt.forEach(addContent);
+    } else {
+      if (!open) prompt.slice(0, promptPreviewRows).forEach(addContent);
+      const marker = rows.length;
+      const summary = open
+        ? "Expanded"
+        : `${hidden} ${hidden === 1 ? "line" : "lines"} hidden`;
+      const verb = open ? "collapse" : "expand";
+      const action = promptHint("togglePrompt", verb);
+      const focusedLabel = wrapText(`› ${summary} · ${action}`, width);
+      const idleLabel = wrapText(
+        `  ${summary} · ${promptHint("nextPrompt", "to focus")}, ${action}`,
+        width,
+      );
+      // Changing keyboard focus must not move any transcript content.
+      for (let i = 0; i < Math.max(focusedLabel.length, idleLabel.length); i++)
+        rows.push("");
+      if (open) prompt.forEach(addContent);
+      folds.push({
+        turn: turn.number,
+        start,
+        end: rows.length,
+        marker,
+        focusedLabel,
+        idleLabel,
+      });
+    }
     rows.push("", answerHeading);
     for (const line of turnText(turn.response, width, mode, colors))
       rows.push(line);
   }
-  return rows;
+  return { rows, folds };
 }
 
 function contextSummary(
@@ -613,12 +660,7 @@ function contextSummary(
   return [`${label}${paint(percent, tone)}  ${gauge}  ${count}`];
 }
 
-function detailLines(
-  session: MonitorSession,
-  width: number,
-  now: number,
-  transcript: string[],
-) {
+function detailMetadata(session: MonitorSession, width: number, now: number) {
   const harness = [
     ["Harness", session.target, "harness"],
     ["Model", session.model],
@@ -685,13 +727,16 @@ function detailLines(
     ...(width >= 76 ? [""] : []),
     ...metadata,
     "",
-    ...transcript,
   ];
 }
 
 function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
   const primary = (action: ShortcutAction) =>
     keyLabel(bindings.byAction[action][0]);
+  function promptHint(action: "togglePrompt" | "nextPrompt", verb: string) {
+    if (bindings.byAction[action].length) return `${primary(action)} ${verb}`;
+    return action === "nextPrompt" ? "focus (unbound)" : `${verb} (unbound)`;
+  }
   const movement = `${primary("moveUp")}/${primary("moveDown")}`;
   const helpHint = `${primary("help")} help`;
   const searchHint = `${primary("search")} search`;
@@ -757,7 +802,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       backWidth: view === "overview" ? 0 : widthOf(navigation[0]),
     };
   }
-  return { primary, footer };
+  return { primary, promptHint, footer };
 }
 
 const settingsLabel = "F2 settings";
@@ -769,6 +814,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   function configure(next: DashboardOptions) {
     options = next;
     guide = keyboardGuide(next);
+    cached = undefined;
   }
   let previousSnapshot: MonitorSession[] | undefined;
   let ordered: MonitorSession[] = [];
@@ -799,35 +845,60 @@ export function createDashboard(options: DashboardOptions = {}) {
   let mode: TranscriptMode = "Formatted";
   let help: ReturnType<typeof createKeyboardHelp> | undefined;
   let scroll = 0;
-  let pageSize = 1;
+  let detailPageSize = 1;
+  let activeRows = 0;
   const sessionRows = new Map<number, string>();
   let firstSessionColumn = 1;
   let lastSessionColumn = 0;
   let backRow = 0;
   let backWidth = 0;
   let detailSessionId: string | undefined;
-  const wrapped = new WeakMap<
-    Transcript,
-    { width: number; colors: boolean; mode: TranscriptMode; lines: string[] }
+  const expanded = new Set<number>();
+  let visibleFolds: PromptFold[] = [];
+  let focusedTurn: number | undefined;
+  let metadataRows = 0;
+  const markerHits = new Map<
+    number,
+    { fold: PromptFold; first: number; last: number }
   >();
+  let cached:
+    | {
+        view?: Transcript;
+        width: number;
+        colors: boolean;
+        mode: TranscriptMode;
+        layout: ReturnType<typeof transcriptLayout>;
+      }
+    | undefined;
 
   function inspectedSessionId() {
     return details && !beforeSearch ? selectedId : undefined;
   }
 
-  function inspectedLines(
-    session: MonitorSession,
+  function resetDetailSession(sessionId?: string) {
+    detailSessionId = sessionId;
+    scroll = 0;
+    expanded.clear();
+    focusedTurn = undefined;
+    cached = undefined;
+  }
+
+  function inspectedLayout(
+    sessionId: string,
     width: number,
-    now: number,
     transcript?: Transcript,
   ) {
-    if (detailSessionId !== session.id) scroll = 0;
-    detailSessionId = session.id;
-    const view = transcript?.sessionId === session.id ? transcript : undefined;
+    if (detailSessionId !== sessionId) resetDetailSession(sessionId);
+    const view = transcript?.sessionId === sessionId ? transcript : undefined;
     const colors = process.env.NO_COLOR === undefined;
-    let cached = view && wrapped.get(view);
+    if (view?.kind === "ready" && cached?.view !== view) {
+      // The turns stream numbers its snapshot consecutively from one.
+      for (const number of expanded)
+        if (number > view.turns.length) expanded.delete(number);
+    }
     if (
       cached?.width !== width ||
+      cached.view !== view ||
       cached.mode !== mode ||
       cached.colors !== colors
     ) {
@@ -835,11 +906,28 @@ export function createDashboard(options: DashboardOptions = {}) {
         width,
         mode,
         colors,
-        lines: transcriptLines(view, width, colors, mode),
+        view,
+        layout: transcriptLayout(
+          view,
+          width,
+          colors,
+          mode,
+          expanded,
+          guide.promptHint,
+        ),
       };
-      if (view) wrapped.set(view, cached);
     }
-    return detailLines(session, width, now, cached.lines);
+    return cached.layout;
+  }
+
+  function togglePrompt(fold: PromptFold) {
+    if (expanded.delete(fold.turn)) {
+      // When folding from deep in a prompt, keep its preview in sight.
+      if (scroll > metadataRows + fold.start + promptPreviewRows)
+        scroll = metadataRows + fold.start;
+    } else expanded.add(fold.turn);
+    focusedTurn = fold.turn;
+    cached = undefined;
   }
 
   function select(next: number) {
@@ -875,7 +963,10 @@ export function createDashboard(options: DashboardOptions = {}) {
       .join(" · ");
     const found = visible.findIndex((s) => s.id === selectedId);
     select(found < 0 ? index : found);
-    if (!visible.length) details = false;
+    if (!visible.length) {
+      details = false;
+      resetDetailSession();
+    }
   }
 
   function cycle(field: "target" | "dispatcher", current?: string) {
@@ -927,27 +1018,39 @@ export function createDashboard(options: DashboardOptions = {}) {
       help = createKeyboardHelp();
       return;
     }
-    const step =
+    let step =
       key === "up" || key === "k" ? -1 : key === "down" || key === "j" ? 1 : 0;
+    if (key === "pageup" || key === "pagedown") {
+      const sectionRows =
+        index < activeSessions.length
+          ? activeRows
+          : sessionRows.size - activeRows;
+      const page = details ? detailPageSize : Math.max(1, sectionRows);
+      step = key === "pageup" ? -page : page;
+    }
     if (step) {
       if (details) scroll = Math.max(0, scroll + step);
       else select(index + step);
       return;
     }
+    if (key === "home" || key === "end") {
+      if (details) scroll = key === "home" ? 0 : Number.MAX_SAFE_INTEGER;
+      else select(key === "home" ? 0 : visible.length - 1);
+      return;
+    }
     if (details) {
+      if (key === "p" || key === "tab") {
+        if (detailSessionId !== selectedId || !visibleFolds.length) return;
+        const index = visibleFolds.findIndex(
+          (fold) => fold.turn === focusedTurn,
+        );
+        if (key === "tab")
+          focusedTurn = visibleFolds[(index + 1) % visibleFolds.length].turn;
+        else if (index >= 0) togglePrompt(visibleFolds[index]);
+        return;
+      }
       if (key === "m") {
         mode = mode === "Formatted" ? "Plain" : "Formatted";
-        return;
-      }
-      if (key === "pageup" || key === "pagedown") {
-        scroll = Math.max(
-          0,
-          scroll + (key === "pageup" ? -pageSize : pageSize),
-        );
-        return;
-      }
-      if (key === "home" || key === "end") {
-        scroll = key === "home" ? 0 : Number.MAX_SAFE_INTEGER;
         return;
       }
     }
@@ -971,6 +1074,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     else if (key === "enter" && visible.length) details = !details;
     else return;
     scroll = 0;
+    if (!details && detailSessionId !== undefined) resetDetailSession();
   }
 
   function mouse(event: MonitorMouseEvent) {
@@ -992,7 +1096,16 @@ export function createDashboard(options: DashboardOptions = {}) {
       return;
     }
     if (details) {
-      if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
+      const hit = markerHits.get(event.y);
+      if (
+        options.mouseEnabled !== false &&
+        detailSessionId === selectedId &&
+        hit &&
+        event.x >= hit.first &&
+        event.x <= hit.last
+      )
+        togglePrompt(hit.fold);
+      else if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
         key("left");
       return;
     }
@@ -1022,6 +1135,9 @@ export function createDashboard(options: DashboardOptions = {}) {
     }
     const { primary } = guide;
     sessionRows.clear();
+    markerHits.clear();
+    visibleFolds = [];
+    activeRows = 0;
     settingsFooter = undefined;
     backRow = 0;
     const width = Math.floor(columns);
@@ -1048,6 +1164,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (sourceBelow) lines.push(row(clip(sourceLabel, inside)));
     const selected = visible[index];
     const inspecting = details && selected !== undefined;
+    const detailHeader = lines.length;
     const entries: [string, string][] = [];
     if (statusIndex) entries.push(["Status", statusFilters[statusIndex]]);
     if (harness !== undefined) entries.push(["Harness", harness]);
@@ -1077,10 +1194,60 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (topSpace) lines.push(row(""));
     const capacity = remaining - Number(topSpace) - Number(spaced);
     if (inspecting) {
-      pageSize = Math.max(1, capacity);
-      const content = inspectedLines(selected, inside, now, transcript);
+      detailPageSize = Math.max(1, capacity);
+      const layout = inspectedLayout(selected.id, inside, transcript);
+      const metadata = detailMetadata(selected, inside, now);
+      metadataRows = metadata.length;
+      const content = metadata.concat(layout.rows);
       scroll = Math.min(scroll, Math.max(0, content.length - capacity));
-      lines.push(...content.slice(scroll, scroll + capacity).map(row));
+      const window = content.slice(scroll, scroll + capacity);
+      const top = scroll - metadataRows;
+      visibleFolds = layout.folds.filter(
+        (fold) => fold.start < top + capacity && fold.end > top,
+      );
+      const focusedFold =
+        visibleFolds.find((fold) => fold.turn === focusedTurn) ??
+        visibleFolds[0];
+      focusedTurn = focusedFold?.turn;
+      for (const fold of visibleFolds) {
+        const focused = fold.turn === focusedTurn;
+        const label = focused ? fold.focusedLabel : fold.idleLabel;
+        for (const [i, text] of label.entries()) {
+          const offset = fold.marker + i - top;
+          if (offset < 0 || offset >= capacity) continue;
+          window[offset] = paint(text, focused ? "focus" : "shortcut");
+          markerHits.set(lines.length + offset + 1, {
+            fold,
+            first: inset + 1,
+            last: inset + widthOf(text),
+          });
+        }
+      }
+      if (focusedFold && height >= 3) {
+        const verb = expanded.has(focusedFold.turn) ? "collapse" : "expand";
+        const target = `#${focusedFold.turn} · ${guide.promptHint("togglePrompt", verb)}`;
+        const next =
+          visibleFolds.length > 1
+            ? ` · ${guide.promptHint("nextPrompt", "next")}`
+            : "";
+        const badge = target + next;
+        const header =
+          widthOf(`Session details · ${badge} · ${mode}`) <= width
+            ? rule("Session details", `${badge} · ${mode}`, width, framed)
+            : rule(badge, mode, width, framed);
+        lines[detailHeader] = header;
+        const plain = Bun.stripANSI(header);
+        const offset = plain.indexOf(target);
+        if (offset >= 0) {
+          const first = widthOf(plain.slice(0, offset)) + 1;
+          markerHits.set(detailHeader + 1, {
+            fold: focusedFold,
+            first,
+            last: first + widthOf(target) - 1,
+          });
+        }
+      }
+      lines.push(...window.map(row));
     } else {
       firstSessionColumn = inset + 1;
       lastSessionColumn = firstSessionColumn + inside - 1;
@@ -1105,6 +1272,7 @@ export function createDashboard(options: DashboardOptions = {}) {
           : 0;
       if (top)
         lines.push(...drawActive(activeSessions, index, top, layout).map(row));
+      activeRows = sessionRows.size;
       if (spaced) lines.push(row(""));
       if (top < capacity)
         lines.push(

@@ -175,6 +175,25 @@ test("captures uppercase, punctuation, and menu keys as aliases and restores pre
   expect(click(customized, "[Save")).toBe("save");
 });
 
+test("shortcut edits use the effective prompt keys and restore implicit fallbacks", () => {
+  const editor = createSettingsEditor({
+    bindings: { help: ["p", "Tab", "n"] },
+  });
+  click(editor, "Shortcuts");
+  const shortcuts = frameLines(editor).join("\n");
+  expect(shortcuts).toMatch(/Toggle prompt +P /);
+  expect(shortcuts).toMatch(/Next prompt +\(no keys\)/);
+  click(editor, "Toggle prompt");
+  expect(frameLines(editor).join("\n")).toContain("Remove P");
+  click(editor, "Add key");
+  editor.key("x");
+  expect(editor.draft().bindings?.togglePrompt).toEqual(["P", "x"]);
+  click(editor, "Restore preset keys");
+  expect(editor.draft().bindings?.togglePrompt).toBeUndefined();
+  expect(frameLines(editor).join("\n")).toContain("Remove P");
+  expect(editor.key("Ctrl+s")).toBe("save");
+});
+
 test("capture can bind Enter and arrows, and Escape cancels the entire editor", () => {
   const editor = createSettingsEditor({});
   click(editor, "Shortcuts");

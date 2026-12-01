@@ -61,6 +61,8 @@ export const commands = {
   search: "/",
   clearFilters: "c",
   transcriptMode: "m",
+  togglePrompt: "p",
+  nextPrompt: "tab",
   help: "?",
   quit: "quit",
 } as const;
@@ -104,6 +106,8 @@ const defaults: Bindings = {
   search: ["/"],
   clearFilters: ["c"],
   transcriptMode: ["m"],
+  togglePrompt: ["p"],
+  nextPrompt: ["Tab"],
   help: ["?"],
   quit: ["q"],
 };
@@ -192,10 +196,40 @@ function resolvePreset(value: unknown): Preset {
   return preset;
 }
 
+const promptFallbacks = [
+  ["togglePrompt", "P"],
+  ["nextPrompt", "n"],
+] as const;
+
+export function keysForDraft({
+  preset = "default",
+  bindings = {},
+}: SettingsDraft): Bindings {
+  const byAction = { ...presets[preset] };
+  for (const [action, keys] of Object.entries(bindings))
+    byAction[action as ShortcutAction] = Array.isArray(keys) ? keys : [keys];
+
+  // Only implicit prompt shortcuts yield. Every other assignment keeps its
+  // keys so duplicate validation can report conflicts as before.
+  for (const [action, fallback] of promptFallbacks) {
+    if (Object.hasOwn(bindings, action)) continue;
+    const occupied = new Set(
+      Object.entries(byAction)
+        .filter(([other]) => other !== action)
+        .flatMap(([, keys]) => keys.map(normalizeKey)),
+    );
+    const key = [...byAction[action], fallback].find(
+      (key) => !occupied.has(key),
+    );
+    byAction[action] = key ? [key] : [];
+  }
+  return byAction;
+}
+
 function resolveBindings(preset: Preset, overrides: unknown = {}): Keybindings {
   if (!isObject(overrides))
     throw new MonitorConfigError("Config bindings must be an object.");
-  const byAction = { ...presets[preset] };
+  const bindings: SettingsDraft["bindings"] = {};
   for (const [action, value] of Object.entries(overrides)) {
     if (!Object.hasOwn(commands, action))
       throw new MonitorConfigError(
@@ -205,9 +239,10 @@ function resolveBindings(preset: Preset, overrides: unknown = {}): Keybindings {
     const normalized = keys.map(normalizeKey);
     if (!normalized.length || normalized.some((key) => key === undefined))
       throw new MonitorConfigError(`Unusable keyboard binding for ${action}.`);
-    byAction[action as ShortcutAction] = normalized as string[];
+    bindings[action as ShortcutAction] = normalized as string[];
   }
 
+  const byAction = keysForDraft({ preset, bindings });
   const byKey = new Map<string, Command>();
   for (const action of Object.keys(commands) as ShortcutAction[]) {
     for (const key of byAction[action]) {
