@@ -17,7 +17,6 @@ import { join } from "node:path";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
-  columnNames,
   loadSettingsDocument,
   readMonitorConfig,
   resolveMonitorConfig,
@@ -69,7 +68,7 @@ test("replaces an action's keys and keeps the configured column order across a C
     columns: ["destination", "flight", "status"],
   };
   const { bindings, columns } = resolveMonitorConfig(value, "emacs");
-  expect(columns).toEqual(["directory", "session", "status"]);
+  expect(columns).toEqual(["directory", "alias", "status"]);
   expect(bindings.byAction.help).toEqual(["F", "Alt+h"]);
   expect(bindings.byAction.moveDown).toEqual(["Ctrl+n", "Down"]);
   expect(bindings.byKey.get("?")).toBeUndefined();
@@ -94,7 +93,16 @@ test("resolves every legacy column alias without changing its position", () => {
         "destination",
       ],
     }).columns,
-  ).toEqual([...columnNames]);
+  ).toEqual([
+    "started",
+    "finished",
+    "duration",
+    "alias",
+    "dispatcher",
+    "harness",
+    "status",
+    "directory",
+  ]);
 });
 
 test.each([
@@ -114,7 +122,7 @@ test.each([
   [{ columns: "flight" }, /nonempty array/],
   [{ columns: [] }, /nonempty array/],
   [{ columns: ["flight", "flight"] }, /duplicate column/],
-  [{ columns: ["flight", "session"] }, /duplicate column/],
+  [{ columns: ["flight", "alias"] }, /duplicate column/],
   [{ columns: ["directory", "destination"] }, /duplicate column/],
   [{ columns: ["flight", {}] }, /unknown column/],
   [{ columns: ["unknown"] }, /unknown column/],
@@ -138,7 +146,12 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   const dashboard = createDashboard(options);
   const sessions: MonitorSession[] = [
     { id: "demo-01", target: "test", status: "running" },
-    { id: "demo-02", target: "test", status: "running" },
+    {
+      id: "demo-02",
+      acpSessionId: "acp-02",
+      target: "test",
+      status: "running",
+    },
   ];
   const draw = (width = 120) =>
     Bun.stripANSI(dashboard.render(sessions, "Demo", width, 28, 0));
@@ -170,7 +183,7 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   const row =
     draw()
       .split("\n")
-      .findIndex((line) => line.includes("demo-02")) + 1;
+      .findIndex((line) => line.includes("acp-02")) + 1;
   expect(row).toBeGreaterThan(0);
   dashboard.mouse({ kind: "click", x: 3, y: row });
   expect(dashboard.inspectedSessionId()).toBe("demo-02");
@@ -326,7 +339,7 @@ test("migrates only on explicit save and preserves stored settings under a CLI p
     const original =
       '{"preset":"vim","bindings":{"quit":"x"},"columns":["destination","flight","status"]}';
     writeFileSync(legacy, original);
-    const columns = ["directory", "session", "status"];
+    const columns = ["directory", "alias", "status"];
     const document = await loadSettingsDocument("emacs");
     expect(document.draft).toEqual({
       preset: "emacs",
@@ -361,7 +374,7 @@ test("rejects malformed, invalid, and unreadable new configs even with a valid l
     mkdirSync(directory);
     for (const [source, error] of [
       ["{", /Malformed JSON/],
-      ['{"columns":["flight","session"]}', /duplicate column/],
+      ['{"columns":["flight","alias"]}', /duplicate column/],
     ] as const) {
       writeFileSync(file, source);
       await expect(readMonitorConfig()).rejects.toThrow(error);
@@ -590,7 +603,7 @@ test("rejects a save through a new config symlink to the legacy file", () =>
     symlinkSync(legacy, file);
 
     const document = await loadSettingsDocument();
-    expect(document.draft.columns).toEqual(["session"]);
+    expect(document.draft.columns).toEqual(["alias"]);
     await expect(document.save(document.draft)).rejects.toThrow(/share a path/);
     expect(readFileSync(legacy, "utf8")).toBe(original);
     expect(readdirSync(directory)).toEqual(["config.json"]);
@@ -600,7 +613,12 @@ test("settings open from their footer and reconfigure the active dashboard in pl
   const ui = createDashboard();
   const data: MonitorSession[] = [
     { id: "session-A", target: "test", status: "running" },
-    { id: "session-B", target: "test", status: "completed" },
+    {
+      id: "session-B",
+      acpSessionId: "acp-B",
+      target: "test",
+      status: "completed",
+    },
   ];
   const render = () => Bun.stripANSI(ui.render(data, "demo", 120, 25, 0));
   const board = render();
@@ -625,8 +643,8 @@ test("settings open from their footer and reconfigure the active dashboard in pl
   expect(render()).toContain("v mode");
   ui.key("left");
   const after = render();
-  expect(after).toContain("session-B");
+  expect(after).toContain("acp-B");
   expect(after).not.toContain("session-A");
-  expect(after).toMatch(/Directory +Session/);
+  expect(after).toMatch(/TARGET CWD +ACP SESSION/);
   expect(after).not.toContain("HARNESS");
 });

@@ -76,7 +76,9 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
     finishedAt: null,
     exitCode: null,
     cwd: "/work/cat\u001b[31malog\u001b[0m/parser-01",
-    acpSessionId: "synthetic-private",
+    acpSessionId: "sample-acp",
+    dispatcherProject: "/demo/catalog-tools",
+    dispatcherCwd: "/demo/catalog-tools/src",
     selection: {
       requested: { model: "requested-model", effort: "medium" },
       confirmed: { model: "confirmed-modél", effort: null },
@@ -112,6 +114,9 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
       expect([...sessions.values()]).toStrictEqual([
         {
           ...core,
+          acpSessionId: "sample-acp",
+          dispatcherProject: "/demo/catalog-tools",
+          dispatcherCwd: "/demo/catalog-tools/src",
           requestId: "sample-request",
           dispatcher: "sample-dispatcher",
           cwd: "/work/catalog/parser-01",
@@ -124,6 +129,9 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
   expect([...sessions.values()]).toStrictEqual([
     {
       ...core,
+      acpSessionId: "sample-acp",
+      dispatcherProject: "/demo/catalog-tools",
+      dispatcherCwd: "/demo/catalog-tools/src",
       status: "completed",
       requestId: "sample-request",
       dispatcher: "sample-dispatcher",
@@ -134,6 +142,33 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
       effort: "high",
     },
   ]);
+});
+
+test("deduplicates replayed Taube records while keeping shared ACP IDs on separate targets", async () => {
+  const first = {
+    id: "local-1",
+    target: "codex",
+    status: "running",
+    requestId: "review-parser",
+    acpSessionId: "shared-acp",
+  };
+  const second = { ...first, id: "local-2", target: "claude" };
+  const completed = { ...first, status: "completed" };
+  const events = [
+    { type: "snapshot", sessions: [first, second, first] },
+    { type: "status", session: completed },
+    { type: "status", session: completed },
+  ];
+  async function* input() {
+    for (const event of events) yield Buffer.from(`${JSON.stringify(event)}\n`);
+  }
+  const sessions = new Map<string, ReturnType<typeof projectSession>>();
+  for await (const event of readEvents(input(), projectSession)) {
+    applyEvent(sessions, event);
+    expect(sessions.size).toBe(2);
+  }
+  expect(sessions.get(first.id)).toEqual(completed);
+  expect(sessions.get(second.id)).toEqual(second);
 });
 
 test("search receives printable input without invoking monitor shortcuts", () => {

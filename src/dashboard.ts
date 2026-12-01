@@ -1,7 +1,9 @@
+import { posix, win32 } from "node:path";
 import { type Session, statuses } from "./events.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
 import {
   type ColumnName,
+  columnNames,
   type DashboardOptions,
   defaultBindings,
   type ShortcutAction,
@@ -15,7 +17,7 @@ import {
   pad,
   paint,
   rule,
-  selectedRow,
+  sectionRule,
   selectionMarker,
   terminalFrame,
   widthOf,
@@ -24,7 +26,11 @@ import {
 import type { Transcript } from "./turns.ts";
 
 export type MonitorSession = Session & {
+  acpSessionId?: string;
   requestId?: string;
+  // Caller worktree root, or its cwd when dispatched outside a worktree.
+  dispatcherProject?: string;
+  dispatcherCwd?: string;
   dispatcher?: string;
   cwd?: string;
   contextWindow?: { used: number; size: number };
@@ -55,18 +61,27 @@ function clipMiddle(value: string, width: number) {
   return clip(value, width - widthOf(right)) + right;
 }
 
-function filterLines(entries: [string, string][], width: number) {
-  const lines: string[] = [];
+function filterLines(
+  entries: [string, string][],
+  width: number,
+  feedback: string,
+) {
+  const lines: string[] = feedback
+    ? [paint(clip(feedback, width), "title")]
+    : [];
   for (const [label, raw] of entries) {
     const value = clean(raw);
     const chip = clip(
       `${label} ${clipMiddle(value, Math.max(1, Math.min(36, width - label.length - 1)))}`,
       width,
     );
+    const styled = chip.startsWith(label)
+      ? paint(label, "label") + chip.slice(label.length)
+      : chip;
     const previous = lines.at(-1);
     if (previous && widthOf(previous) + 3 + widthOf(chip) <= width)
-      lines[lines.length - 1] = `${previous}   ${chip}`;
-    else lines.push(chip);
+      lines[lines.length - 1] = `${previous}   ${styled}`;
+    else lines.push(styled);
   }
   return lines;
 }
@@ -104,23 +119,6 @@ function elapsed(session: MonitorSession, now: number) {
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
-function summary(sessions: MonitorSession[], visible: number, width: number) {
-  const counts = { running: 0, completed: 0, failed: 0, interrupted: 0 };
-  for (const session of sessions) counts[session.status]++;
-  const badge = `${visible}/${sessions.length}${width >= 28 ? " visible" : ""}`;
-  for (const names of [
-    statuses,
-    ["run", "done", "fail", "stop"],
-    ["R", "C", "F", "I"],
-  ]) {
-    const parts = statuses.map((s, i) => `${counts[s]} ${names[i]}`);
-    const labels = [`${sessions.length} total`, ...parts].join("  ");
-    if (widthOf(labels) + 2 + badge.length <= width)
-      return pad(labels, width - badge.length) + badge;
-  }
-  return clip(badge, width);
-}
-
 function finishTime(session: MonitorSession) {
   const stamp = Date.parse(session.finishedAt ?? "");
   return Number.isFinite(stamp) ? stamp : -Infinity;
@@ -144,8 +142,11 @@ function localTime(stamp?: string) {
     .join(":");
 }
 
-function requestOrSessionId(session: MonitorSession) {
-  return clean(session.requestId ?? "").trim() || clean(session.id);
+function projectName(session: MonitorSession) {
+  const path = clean(session.dispatcherProject ?? "");
+  if (!path) return "unknown";
+  const paths = path.startsWith("/") ? posix : win32;
+  return paths.basename(path) || paths.parse(path).root;
 }
 
 type Column = {
@@ -153,7 +154,7 @@ type Column = {
   width: number;
   value: (session: MonitorSession) => string;
   fit?: (text: string, width: number) => string;
-  status?: boolean;
+  name: ColumnName;
 };
 
 function clipPath(value: string, width: number) {
@@ -164,7 +165,9 @@ const minimumWidths = {
   started: 7,
   finished: 8,
   duration: 8,
-  session: 7,
+  session: 6,
+  alias: 5,
+  project: 7,
   dispatcher: 10,
   harness: 7,
   status: 4,
@@ -172,49 +175,51 @@ const minimumWidths = {
 } as const;
 type ColumnSize = [ColumnName, number];
 
-function defaultColumnSizes(width: number) {
-  const timing: ColumnSize[] = [];
-  if (width >= 20) timing.push(["started", width >= 88 ? 7 : 5]);
-  if (width >= 38) timing.push(["finished", width >= 88 ? 8 : 5]);
-  if (width >= 28) timing.push(["duration", width < 38 ? 7 : 8]);
-  const wide = width >= 76;
-  const extra = Math.max(0, width - 76);
-  const metadata: ColumnSize[] = [];
-  if (wide) metadata.push(["dispatcher", 6 + Math.floor(extra / 5)]);
-  if (width >= 60) metadata.push(["harness", 8 + Math.floor(extra / 5)]);
-  if (width >= 14) metadata.push(["status", wide ? 11 : 4]);
-  let room = Math.max(1, width - 2);
-  for (const [, cells] of [...timing, ...metadata]) room -= cells + 1;
-  if (width >= 47) {
-    const sessionWidth = wide
-      ? 12 + Math.floor((extra * 3) / 10)
-      : Math.ceil((room - 1) / 2);
-    metadata.push(["directory", room - 1 - sessionWidth]);
-    room = sessionWidth;
-  }
-  return [...timing, ["session", room] as ColumnSize, ...metadata];
+// Keep identity and caller project visible beside the target harness as space permits.
+function defaultPriority(width: number): ColumnSize[] {
+  return [
+    ["session", 10],
+    ["status", width >= 100 ? 13 : width >= 76 ? 11 : 4],
+    ["harness", 7],
+    ["project", 7],
+    ["alias", 13],
+    ["duration", 8],
+    ["started", width >= 88 ? 7 : 5],
+    ["finished", width >= 88 ? 8 : 5],
+    ["dispatcher", 10],
+    ["directory", 9],
+  ];
 }
 
-// The configured order also decides which columns survive a narrow terminal.
-function configuredColumnSizes(width: number, names: readonly ColumnName[]) {
+function columnSizes(
+  width: number,
+  names: readonly ColumnName[] | undefined,
+  gap: number,
+) {
+  const priority = names
+    ? names.map((name): ColumnSize => [name, minimumWidths[name]])
+    : defaultPriority(width);
   let room = Math.max(1, width - 2);
   const sizes: ColumnSize[] = [];
-  for (const name of names) {
-    const available = room - Number(sizes.length > 0);
-    if (sizes.length && available < minimumWidths[name]) break;
-    const cells = Math.min(available, minimumWidths[name]);
+  for (const [name, minimum] of priority) {
+    const available = room - (sizes.length ? gap : 0);
+    if (sizes.length && available < minimum) break;
+    const cells = Math.min(available, minimum);
     sizes.push([name, cells]);
     room = available - cells;
   }
+  if (!names)
+    sizes.sort(([a], [b]) => columnNames.indexOf(a) - columnNames.indexOf(b));
   const status = sizes.find(([name]) => name === "status");
-  if (status && room >= 7) {
-    status[1] += 7;
-    room -= 7;
+  if (status && status[1] === 4 && room >= 7) {
+    const extra = room >= 9 && width >= 100 ? 9 : 7;
+    status[1] += extra;
+    room -= extra;
   }
   const weight = (name: ColumnName) =>
     name === "directory"
       ? 3
-      : name === "session"
+      : name === "session" || name === "project" || name === "alias"
         ? 2
         : name === "dispatcher" || name === "harness"
           ? 1
@@ -231,6 +236,13 @@ function configuredColumnSizes(width: number, names: readonly ColumnName[]) {
   return sizes;
 }
 
+const statusMarks = {
+  running: "●",
+  completed: "✓",
+  failed: "!",
+  interrupted: "–",
+};
+
 const shortStatus = {
   running: "RUN",
   completed: "DONE",
@@ -242,15 +254,18 @@ function sessionColumns(
   width: number,
   now: number,
   names?: readonly ColumnName[],
-): Column[] {
-  const sizes = names
-    ? configuredColumnSizes(width, names)
-    : defaultColumnSizes(width);
-  return sizes.map(([name, cells]) => sessionColumn(name, cells, now));
+) {
+  const gap = width >= 100 ? 2 : 1;
+  const sizes = columnSizes(width, names, gap);
+  return {
+    focusColumn: sizes.find(([name]) => name === "session")?.[0] ?? sizes[0][0],
+    columns: sizes.map(([name, cells]) => sessionColumn(name, cells, now)),
+    gap: " ".repeat(gap),
+  };
 }
 
 function sessionColumn(name: ColumnName, cells: number, now: number): Column {
-  const column = { width: cells };
+  const column = { width: cells, name };
   switch (name) {
     case "started":
       return {
@@ -274,8 +289,15 @@ function sessionColumn(name: ColumnName, cells: number, now: number): Column {
     case "session":
       return {
         ...column,
-        title: cells >= 7 ? "Session" : "ID",
-        value: requestOrSessionId,
+        title: cells >= 11 ? "ACP session" : cells >= 6 ? "ACP ID" : "ACP",
+        value: (s) => clean(s.acpSessionId ?? "—"),
+        fit: clipMiddle,
+      };
+    case "alias":
+      return {
+        ...column,
+        title: "Alias",
+        value: (s) => clean(s.requestId ?? "—"),
         fit: clipMiddle,
       };
     case "dispatcher":
@@ -285,6 +307,13 @@ function sessionColumn(name: ColumnName, cells: number, now: number): Column {
         value: (s) => clean(s.dispatcher ?? "—"),
         fit: clipMiddle,
       };
+    case "project":
+      return {
+        ...column,
+        title: "Project",
+        value: projectName,
+        fit: clipMiddle,
+      };
     case "harness":
       return { ...column, title: "Harness", value: (s) => clean(s.target) };
     case "status":
@@ -292,38 +321,61 @@ function sessionColumn(name: ColumnName, cells: number, now: number): Column {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
         value: (s) => (cells >= 11 ? s.status : shortStatus[s.status]),
-        status: true,
       };
     case "directory":
       return {
         ...column,
-        title: cells >= 9 ? "Directory" : "Dir",
+        title: cells >= 10 ? "Target cwd" : "Cwd",
         value: (s) => clean(s.cwd ?? "") || "—",
         fit: clipPath,
       };
   }
 }
 
+function statusText(
+  status: MonitorSession["status"],
+  text: string,
+  marked = false,
+  focused = false,
+) {
+  const mark = marked ? `${paint(statusMarks[status], status)} ` : "";
+  const word = focused
+    ? paint(text, "focus")
+    : status === "failed"
+      ? paint(text, "title")
+      : text;
+  return mark + word;
+}
+
 function sessionRow(
-  columns: Column[],
+  layout: SessionLayout,
   session?: MonitorSession,
   selected = false,
 ) {
-  const cells = columns.map(({ title, width, value, fit = clip, status }) => {
-    const cell = pad(
-      session ? fit(value(session), width) : clip(title, width),
-      width,
-    );
-    return session && !selected && status ? paint(cell, session.status) : cell;
-  });
-  const line = selectionMarker(selected) + cells.join(" ");
-  if (!session) return line;
-  return selectedRow(line, selected);
+  const cells = layout.columns.map(
+    ({ name, title, width, value, fit = clip }) => {
+      if (!session)
+        return pad(paint(clip(title.toUpperCase(), width), "label"), width);
+      const text = fit(value(session), width);
+      // When the user hides the session column, the first value still carries focus.
+      const focused = selected && name === layout.focusColumn;
+      if (name === "status")
+        return pad(
+          statusText(session.status, text, width >= 13, focused),
+          width,
+        );
+      const styled = focused ? paint(text, "focus") : text;
+      return pad(styled, width);
+    },
+  );
+  return paint(selectionMarker(selected), "title") + cells.join(layout.gap);
 }
 
 type SessionLayout = {
   width: number;
   columns: Column[];
+  gap: string;
+  focusColumn: ColumnName;
   headers: boolean;
   filtered: boolean;
   markSession: (row: number, session: MonitorSession) => void;
@@ -350,8 +402,10 @@ function createSection(title: string, empty: string) {
     sessions: MonitorSession[],
     focus: number,
     height: number,
-    { width, columns, headers, filtered, markSession }: SessionLayout,
+    layout: SessionLayout,
+    breakdown = "",
   ) {
+    const { width, columns, headers, filtered, markSession } = layout;
     const heading = height >= 2;
     const columnHead = headers && sessions.length > 0;
     const slots = height - Number(heading) - Number(columnHead);
@@ -365,19 +419,19 @@ function createSection(title: string, empty: string) {
         sessions.length > slots
           ? `${first + 1}–${first + slots} of ${sessions.length}`
           : String(sessions.length);
-      const label = clip(title, width);
-      const count = clip(badge, width - widthOf(label) - 2);
-      lines.push(paint(label, "title") + (count ? `  ${count}` : ""));
+      lines.push(sectionRule(title, badge, width, breakdown));
     }
-    if (columnHead) lines.push(sessionRow(columns));
+    if (columnHead) lines.push(sessionRow(layout));
     if (!sessions.length)
       lines.push(clip(filtered ? "No matching sessions" : empty, width));
     for (let i = first; i < Math.min(sessions.length, first + slots); i++) {
       markSession(lines.length, sessions[i]);
       lines.push(
         width <= 2
-          ? clip(columns[0].value(sessions[i]), width)
-          : sessionRow(columns, sessions[i], i === focus),
+          ? i === focus
+            ? `›${clip(columns[0].value(sessions[i]), width - 1)}`
+            : clip(columns[0].value(sessions[i]), width)
+          : sessionRow(layout, sessions[i], i === focus),
       );
     }
     return lines;
@@ -499,20 +553,29 @@ function transcriptLines(
     const time =
       clean(turn.startedAt) +
       (turn.finishedAt ? ` → ${clean(turn.finishedAt)}` : "");
-    for (const line of wrapLine(
-      `Turn ${turn.number} · ${turn.status} · ${time}`,
-      width,
-    )) {
-      rows.push(paint(line, turn.status));
-    }
+    const heading = `Turn ${turn.number}`;
+    const state = ` · ${turn.status}`;
+    if (widthOf(heading + state) <= width) {
+      rows.push(
+        `${paint(heading, "title")} · ${statusText(turn.status, turn.status)}`,
+      );
+    } else rows.push(...wrapLine(heading + state, width));
+    rows.push(...wrapLine(time, width));
     if (turn.messageId)
       rows.push(...wrapLine(`Message ${clean(turn.messageId)}`, width));
-    for (const [role, text] of [
-      ["Prompt", turn.prompt],
-      ["Answer", turn.response],
+    for (const [role, text, bar, rail] of [
+      ["Prompt", turn.prompt, "━", "┃"],
+      ["Answer", turn.response, "┄", "┆"],
     ] as const) {
-      rows.push(paint(clip(role, width), "title"));
-      for (const line of turnText(text, width, mode, colors)) rows.push(line);
+      const label = clip(role, width, "");
+      const remaining = width - widthOf(label);
+      const rule = remaining > 0 ? ` ${bar.repeat(remaining - 1)}` : "";
+      rows.push(paint(label, "title") + paint(rule, "edge"));
+
+      // Repeat the role marker so readers keep their place inside long turns.
+      const guide = width >= 8 ? `${rail} ` : "";
+      for (const line of turnText(text, width - widthOf(guide), mode, colors))
+        rows.push(paint(guide, "edge") + line);
     }
   }
   return rows;
@@ -523,6 +586,7 @@ function detailLines(
   width: number,
   now: number,
   transcript: string[],
+  turnCount?: number,
 ) {
   const context = session.contextWindow;
   const tokens = (n: number) => n.toLocaleString("en-US");
@@ -544,23 +608,51 @@ function detailLines(
     ["Finished", session.finishedAt],
     ["Exit code", session.exitCode],
   ] as const;
-  const identifiers = [
-    ["Request ID", session.requestId],
+  const identityAndPaths = [
+    ["ACP session", session.acpSessionId ?? "—"],
+    ["Taube ID", session.id],
+    ["Alias", session.requestId],
     ["Dispatcher", session.dispatcher],
+    ["Project", session.dispatcherProject ?? "unknown"],
+    ["Caller cwd", session.dispatcherCwd ?? "unknown"],
+    ["Target cwd", session.cwd],
   ] as const;
   const fields = (
     entries: readonly (readonly [string, string | number | undefined])[],
     columns: number,
     labelWidth = columns >= 28 ? 11 : 0,
   ) =>
-    entries.flatMap(([label, value]) =>
-      value === undefined
-        ? []
-        : wrapText(
-            `${label.padEnd(labelWidth)} ${clean(String(value))}`,
-            columns,
-          ),
-    );
+    entries.flatMap(([label, value]) => {
+      if (value === undefined) return [];
+      const prefix = `${label.padEnd(labelWidth)} `;
+      const rows = wrapText(prefix + clean(String(value)), columns);
+      // Wrap plain text first so controls never consume cells or split a grapheme.
+      if (rows[0].startsWith(prefix)) {
+        const firstValue = rows[0].slice(prefix.length);
+        const styled =
+          label === "ACP session"
+            ? paint(firstValue, "title")
+            : label === "Status"
+              ? statusText(session.status, firstValue)
+              : firstValue;
+        rows[0] = paint(label, "label") + prefix.slice(label.length) + styled;
+      }
+      if (label === "Context" && context) {
+        const indent = Math.max(labelWidth, label.length) + 1;
+        const cells = Math.min(24, columns - indent);
+        if (cells >= 4) {
+          const filled = Math.round(
+            Math.min(1, context.used / context.size) * cells,
+          );
+          rows.push(
+            " ".repeat(indent) +
+              paint("█".repeat(filled), "title") +
+              paint("░".repeat(cells - filled), "edge"),
+          );
+        }
+      }
+      return rows;
+    });
 
   let metadata: string[];
   // A framed 80-column terminal has 76 cells available for details.
@@ -581,13 +673,14 @@ function detailLines(
   }
 
   return [
-    ...wrapText(`Session ${clean(session.id)}`, width),
-    ...(session.cwd
-      ? wrapText(`Working directory ${clean(session.cwd)}`, width)
-      : []),
-    ...fields(identifiers, width),
+    ...fields(identityAndPaths, width, width >= 56 ? 17 : width >= 28 ? 11 : 0),
+    ...(width >= 76 ? [""] : []),
     ...metadata,
-    "",
+    sectionRule(
+      "Turns",
+      turnCount === undefined ? "" : String(turnCount),
+      width,
+    ),
     ...transcript,
   ];
 }
@@ -608,7 +701,7 @@ const helpActions = [
   ["statusFilter", "Cycle status filter"],
   ["harnessFilter", "Cycle harness"],
   ["dispatcherFilter", "Cycle dispatcher"],
-  ["search", "Search session ID, request ID, dispatcher or harness"],
+  ["search", "Search ACP ID, Taube ID, alias, dispatcher or harness"],
   ["clearFilters", "Clear all filters"],
   ["openDetails", "Open session details"],
   ["toggleDetails", "Open or close session details"],
@@ -634,7 +727,7 @@ function keyboardGuide(bindings = defaultBindings) {
     "Esc  Close help or details",
     "Ctrl+C  Quit anytime",
     "F2  Open settings",
-    "Click a session to open details or click ← back to return",
+    "Click a session to open details or click the back shortcut to return",
     "Wheel  Move selection or scroll details and help",
   ];
   const movement = `${primary("moveUp")}/${primary("moveDown")}`;
@@ -643,20 +736,66 @@ function keyboardGuide(bindings = defaultBindings) {
   const detailsHint = `${primary("openDetails")} details`;
   const modeHint = `${primary("transcriptMode")} mode`;
   const quitHint = `${primary("quit")} quit`;
-  const filterHints = `${primary("statusFilter")} status  ${primary("harnessFilter")} harness  ${primary("dispatcherFilter")} dispatcher`;
+  const filterHints = [
+    `${primary("statusFilter")} status`,
+    `${primary("harnessFilter")} harness`,
+    `${primary("dispatcherFilter")} dispatcher`,
+  ];
   const clearHint = `${primary("clearFilters")} clear`;
-  return {
-    primary,
-    help,
-    movement,
-    helpHint,
-    searchHint,
-    detailsHint,
-    modeHint,
-    quitHint,
-    filterHints,
-    clearHint,
-  };
+  function footer(
+    width: number,
+    view: "overview" | "details" | "help",
+    filtered: boolean,
+  ) {
+    const back = `${primary("back")} back`;
+    const navigation: string[] = [];
+    const filters: string[] = [];
+    const tools = width >= 32 ? [settingsLabel] : [];
+    const separator = width >= 52 ? "  │  " : "  ";
+    const left = () =>
+      [navigation, filters]
+        .filter((group) => group.length)
+        .map((group) => group.join("  "))
+        .join(separator);
+
+    // Keep the utility keys together on the right. Only add a shortcut if it fits whole.
+    function offer(group: string[], hint: string, first = false) {
+      if (first) group.unshift(hint);
+      else group.push(hint);
+      const used = [left(), tools.join("  ")].filter(Boolean).join("  ");
+      if (widthOf(used) > width) {
+        if (first) group.shift();
+        else group.pop();
+      }
+    }
+    if (view === "overview") {
+      offer(tools, helpHint, true);
+      offer(navigation, detailsHint);
+      offer(filters, searchHint);
+      if (filtered) offer(filters, clearHint);
+      offer(navigation, `${movement} move`, true);
+    } else {
+      navigation.push(
+        clip(back, width - (tools.length ? widthOf(settingsLabel) + 2 : 0)),
+      );
+      if (view === "details") offer(filters, modeHint);
+      offer(navigation, `${movement} scroll`);
+      offer(tools, helpHint, true);
+    }
+    offer(tools, quitHint, true);
+    if (view === "overview")
+      for (const hint of filterHints) offer(filters, hint);
+    const right = tools.join("  ");
+    const hint = left() || (right ? "" : clip(helpHint, width));
+    return {
+      line: footerLine(pad(hint, width - widthOf(right)) + right, width),
+      settingsColumn: tools.includes(settingsLabel)
+        ? width - widthOf(settingsLabel) + 1
+        : undefined,
+      backWidth: view === "overview" ? 0 : widthOf(navigation[0]),
+    };
+  }
+  return { primary, help, footer };
 }
 
 const settingsLabel = "F2 settings";
@@ -689,6 +828,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   let selectedId: string | undefined;
   let activeSessions: MonitorSession[] = [];
   let finishedSessions: MonitorSession[] = [];
+  let finishedBreakdown = "";
   const drawActive = createSection("Active sessions", "No active sessions");
   const drawFinished = createSection(
     "Finished sessions",
@@ -703,7 +843,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   let firstSessionColumn = 1;
   let lastSessionColumn = 0;
   let backRow = 0;
-  const backLabel = "← back";
+  let backWidth = 0;
   let detailSessionId: string | undefined;
   const wrapped = new WeakMap<
     Transcript,
@@ -738,7 +878,13 @@ export function createDashboard(options: DashboardOptions = {}) {
       };
       if (view) wrapped.set(view, cached);
     }
-    return detailLines(session, width, now, cached.lines);
+    return detailLines(
+      session,
+      width,
+      now,
+      cached.lines,
+      view?.kind === "ready" ? view.turns.length : undefined,
+    );
   }
 
   function select(next: number) {
@@ -754,7 +900,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         (harness === undefined || s.target === harness) &&
         (dispatcher === undefined || s.dispatcher === dispatcher) &&
         (!needle ||
-          [s.id, s.requestId, s.dispatcher, s.target].some(
+          [s.id, s.acpSessionId, s.requestId, s.dispatcher, s.target].some(
             (v) =>
               v !== undefined &&
               clean(v).normalize("NFC").toLowerCase().includes(needle),
@@ -764,6 +910,14 @@ export function createDashboard(options: DashboardOptions = {}) {
     const split = firstFinished < 0 ? visible.length : firstFinished;
     activeSessions = visible.slice(0, split);
     finishedSessions = visible.slice(split);
+    const totals = { completed: 0, failed: 0, interrupted: 0 };
+    for (const { status } of finishedSessions) {
+      if (status !== "running") totals[status]++;
+    }
+    finishedBreakdown = Object.entries(totals)
+      .filter(([, count]) => count > 0)
+      .map(([status, count]) => `${count} ${status}`)
+      .join(" · ");
     const found = visible.findIndex((s) => s.id === selectedId);
     select(found < 0 ? index : found);
     if (!visible.length) details = false;
@@ -875,7 +1029,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       return;
     }
     if (details || helping) {
-      if (event.y === backRow && event.x >= 1 && event.x <= widthOf(backLabel))
+      if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
         key("left");
       return;
     }
@@ -902,18 +1056,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       ordered = [...sessions].sort(sessionOrder);
       refresh();
     }
-    const {
-      primary,
-      help,
-      movement,
-      helpHint,
-      searchHint,
-      detailsHint,
-      modeHint,
-      quitHint,
-      filterHints,
-      clearHint,
-    } = guide;
+    const { primary, help } = guide;
     sessionRows.clear();
     settingsFooter = undefined;
     backRow = 0;
@@ -933,8 +1076,12 @@ export function createDashboard(options: DashboardOptions = {}) {
       );
     const { framed, inset, inside, row, bottom } = terminalFrame(width, height);
     const lines: string[] = [];
-    if (height >= 5) lines.push(rule("TAUBE MONITOR", clean(source), width));
-    if (height >= 9) lines.push(row(summary(sessions, visible.length, inside)));
+    const sourceLabel = clean(source);
+    const sourceBelow =
+      framed && widthOf(`╭─ TAUBE MONITOR ─ ${sourceLabel} ─╮`) > width;
+    if (height >= 5)
+      lines.push(rule("TAUBE MONITOR", sourceBelow ? "" : sourceLabel, width));
+    if (sourceBelow) lines.push(row(clip(sourceLabel, inside)));
     const selected = visible[index];
     const inspecting = details && selected !== undefined;
     const entries: [string, string][] = [];
@@ -951,15 +1098,22 @@ export function createDashboard(options: DashboardOptions = {}) {
             : clip(mode, width),
       );
     const footer = height >= 3 || (beforeSearch !== undefined && height >= 2);
+    const filtered = Boolean(entries.length || query || beforeSearch);
+    const feedback =
+      filtered && !inspecting && !helping
+        ? `${visible.length}/${sessions.length} visible`
+        : "";
     const room = height - lines.length - Number(footer) - Number(framed);
     const filterRoom = room - (helping || inspecting ? 1 : 4);
     if (filterRoom > 0)
       lines.push(
-        ...filterLines(entries, inside)
-          .slice(0, filterRoom)
-          .map((text) => row(paint(text, "title"))),
+        ...filterLines(entries, inside, feedback).slice(0, filterRoom).map(row),
       );
-    const capacity = height - lines.length - Number(footer) - Number(framed);
+    const remaining = height - lines.length - Number(footer) - Number(framed);
+    const spaced = !helping && !inspecting && height >= 14 && remaining >= 10;
+    const topSpace = spaced && !sourceBelow;
+    if (topSpace) lines.push(row(""));
+    const capacity = remaining - Number(topSpace) - Number(spaced);
     if (helping || inspecting) {
       pageSize = Math.max(1, capacity);
       const content = helping
@@ -974,7 +1128,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         markSession: (rowOffset, session) =>
           sessionRows.set(lines.length + rowOffset + 1, session.id),
         width: inside,
-        columns: sessionColumns(inside, now, options.columns),
+        ...sessionColumns(inside, now, options.columns),
         headers: capacity >= 8 && inside >= 14,
         filtered: entries.length > 0 || Boolean(query),
       };
@@ -991,6 +1145,7 @@ export function createDashboard(options: DashboardOptions = {}) {
           : 0;
       if (top)
         lines.push(...drawActive(activeSessions, index, top, layout).map(row));
+      if (spaced) lines.push(row(""));
       if (top < capacity)
         lines.push(
           ...drawFinished(
@@ -998,6 +1153,7 @@ export function createDashboard(options: DashboardOptions = {}) {
             index - activeSessions.length,
             capacity - top,
             layout,
+            finishedBreakdown,
           ).map(row),
         );
     }
@@ -1007,44 +1163,17 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (beforeSearch)
       lines.push(paint(searchPrompt(query, width, primary("search")), "title"));
     else if (footer) {
-      if (helping || inspecting) backRow = lines.length + 1;
-      const backHint = `${backLabel}   ${primary("back")}/Esc`;
-      const hints = helping
-        ? [
-            `${backHint}   ${movement} scroll   ${helpHint}   ${quitHint}`,
-            `${backLabel}   ${helpHint}`,
-            backLabel,
-          ]
-        : inspecting
-          ? [
-              `${backHint}   ${modeHint}   ${movement} scroll   ${helpHint}   ${quitHint}`,
-              `${backLabel}   ${modeHint}   ${helpHint}`,
-              `${backLabel}   ${modeHint}`,
-              backLabel,
-            ]
-          : [
-              `${movement} move  ${filterHints}  ${searchHint}  ${clearHint}  ${detailsHint}  ${helpHint}  ${quitHint}`,
-              `${movement} move  ${filterHints}  ${searchHint}  ${clearHint}  ${detailsHint}  ${helpHint}`,
-              `${searchHint}  ${clearHint}  ${detailsHint}  ${helpHint}`,
-              `${searchHint}  ${helpHint}`,
-              helpHint,
-            ];
-      const showSettings = width >= 32;
-      const hintWidth = width - (showSettings ? settingsLabel.length + 2 : 0);
-      const hint = clip(
-        hints.find((text) => widthOf(text) <= hintWidth) ??
-          hints[hints.length - 1],
-        hintWidth,
+      const bar = guide.footer(
+        width,
+        helping ? "help" : inspecting ? "details" : "overview",
+        filtered,
       );
-      if (showSettings) {
-        settingsFooter = {
-          row: lines.length + 1,
-          column: width - settingsLabel.length + 1,
-        };
-        lines.push(
-          footerLine(`${pad(hint, hintWidth)}  ${settingsLabel}`, width),
-        );
-      } else lines.push(footerLine(hint, width));
+      if (bar.backWidth) backRow = lines.length + 1;
+      backWidth = bar.backWidth;
+      if (bar.settingsColumn !== undefined) {
+        settingsFooter = { row: lines.length + 1, column: bar.settingsColumn };
+      }
+      lines.push(bar.line);
     }
     return lines.map((line) => pad(line, width)).join("\n");
   }

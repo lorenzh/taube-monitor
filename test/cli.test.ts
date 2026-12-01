@@ -154,7 +154,7 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).toContain("taube-monitor report [--json] [FILE]");
     expect(help.stdout).toContain("taube-monitor/config.json");
     expect(help.stdout).toContain(
-      "started, finished, duration, session, dispatcher, harness, status, directory",
+      "session, alias, project, harness, status, dispatcher, started, finished, duration, directory",
     );
     expect(run(["report", flag]).code).toBe(0);
     expect(run(["--monitor", flag]).code).toBe(0);
@@ -174,7 +174,7 @@ test("supports explicit and implicit reports and prints the package version", ()
   const markdown = run(["report", file]);
   expect(markdown).toEqual(run([file]));
   expect(markdown.stdout).toContain("# Taube session report");
-  expect(markdown.stdout).toContain("| Session | Harness | Status |");
+  expect(markdown.stdout).toContain("| Taube ID | Harness | Status |");
   expect(run(["--version"])).toEqual({
     code: 0,
     stdout: `${version}\n`,
@@ -219,7 +219,7 @@ test.skipIf(process.platform === "win32")(
         watcher,
         `#!/usr/bin/env bun
 await Bun.write(${JSON.stringify(invocation)}, JSON.stringify(process.argv.slice(2)));
-console.log(JSON.stringify({type: "snapshot", sessions: [{id: "synthetic-watch", target: "codex", status: "running"}]}));
+console.log(JSON.stringify({type: "snapshot", sessions: [{id: "synthetic-watch", acpSessionId: "acp-watch", target: "codex", status: "running"}]}));
 setInterval(() => {}, 1000);
 `,
       );
@@ -236,7 +236,9 @@ setInterval(() => {}, 1000);
       ];
       for (const { args, scope } of cases) {
         await rm(invocation, { force: true });
-        const ready = scope ? "synthetic-watch" : "Offline";
+        const ready = scope
+          ? ["acp-watch"]
+          : ["acp-cat-01", "review-parser", "acp-doc-03"];
         const decoder = new TextDecoder();
         let output = "";
         let quit = false;
@@ -252,7 +254,7 @@ setInterval(() => {}, 1000);
             rows: 24,
             data(terminal, bytes) {
               output += decoder.decode(bytes, { stream: true });
-              if (!quit && output.includes(ready)) {
+              if (!quit && ready.every((value) => output.includes(value))) {
                 quit = true;
                 terminal.write("q");
               }
@@ -262,7 +264,7 @@ setInterval(() => {}, 1000);
         const timeout = setTimeout(() => child.kill("SIGKILL"), 2_000);
         try {
           expect(await child.exited, output).toBe(0);
-          expect(output).toContain(ready);
+          for (const value of ready) expect(output).toContain(value);
           if (scope) {
             expect(JSON.parse(await readFile(invocation, "utf8"))).toEqual([
               "sessions",
@@ -271,6 +273,7 @@ setInterval(() => {}, 1000);
             ]);
           } else {
             expect(await Bun.file(invocation).exists()).toBe(false);
+            expect(output).not.toMatch(/sample-0[123]/);
           }
         } finally {
           clearTimeout(timeout);

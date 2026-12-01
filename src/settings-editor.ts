@@ -15,7 +15,7 @@ import {
   pad,
   paint,
   rule,
-  selectedRow,
+  sectionRule,
   selectionMarker,
   terminalFrame,
   widthOf,
@@ -25,6 +25,7 @@ import {
 type Result = "save" | "cancel" | undefined;
 type Row = {
   label: string;
+  value?: string;
   activate: () => Result;
   column?: ColumnName;
   reorder?: string;
@@ -207,7 +208,8 @@ export function createSettingsEditor(initial: SettingsDraft) {
     return [
       ...section("Defaults", [
         {
-          label: `Preset: ${preset} (cycle)`,
+          label: "Preset",
+          value: preset,
           activate: (): undefined => {
             settings.preset =
               presetNames[
@@ -219,9 +221,8 @@ export function createSettingsEditor(initial: SettingsDraft) {
       ]),
       ...section("Dashboard columns", [
         {
-          label: settings.columns
-            ? "Restore automatic columns"
-            : "Columns: automatic",
+          label: settings.columns ? "Restore automatic columns" : "Columns",
+          value: settings.columns ? undefined : "automatic",
           activate: (): undefined => {
             delete settings.columns;
             message = "";
@@ -243,7 +244,8 @@ export function createSettingsEditor(initial: SettingsDraft) {
         ...actions.map((action) => {
           const keys = keysFor(action, defaults);
           return {
-            label: `${actionLabel(action)}: ${clean(keys.join(", ")) || "(no keys)"}`,
+            label: actionLabel(action),
+            value: clean(keys.join(", ")) || "(no keys)",
             activate: () => openBinding(action),
           };
         }),
@@ -296,14 +298,7 @@ export function createSettingsEditor(initial: SettingsDraft) {
         : binding
           ? `Keys for ${actionLabel(binding)}`
           : "TAUBE MONITOR settings";
-    const badge =
-      capture === "add"
-        ? "ADD KEY"
-        : capture
-          ? "REPLACE KEYS"
-          : binding
-            ? "SHORTCUT"
-            : "";
+    const badge = capture === "add" ? "ADD KEY" : capture ? "REPLACE KEYS" : "";
     const lines: string[] = [];
     if (capture || height >= 3) {
       const titleBar = frame.framed
@@ -328,35 +323,42 @@ export function createSettingsEditor(initial: SettingsDraft) {
 
     const hints: string[] = [];
     if (page > 1) {
+      const editKeys = "Ctrl+S save  Esc cancel";
+      const moveKeys = "↑/↓ move  Enter choose";
+      const reorder = "←/→ reorder columns";
       const controls = capture
         ? "Esc cancels settings"
-        : width >= 55
-          ? "↑/↓ move · Enter/Space choose · Ctrl+S save · Esc cancel"
-          : "Ctrl+S save · Esc cancel";
+        : ([
+            `${moveKeys}  │  ${editKeys}`,
+            `↵ choose  ${editKeys}`,
+            editKeys,
+          ].find((hint) => widthOf(hint) <= width) ?? editKeys);
       hints.push(controls);
-      page--;
-    }
-    if (!binding && page >= 4) {
-      hints.push(
-        width >= 36
-          ? "←/→ reorder columns · Home/End jump"
-          : "←/→ reorder columns",
-      );
-      page--;
+      if (!binding && page >= 5) {
+        const extra = width >= 36 ? `${reorder}  Home/End jump` : reorder;
+        if (widthOf(`${controls}  │  ${extra}`) <= width)
+          hints[0] = `${controls}  │  ${extra}`;
+        else hints.unshift(extra);
+      }
+      page -= hints.length;
     }
 
     function visibleRows(start: number) {
-      const visible: { index: number; heading?: string }[] = [];
+      const visible: { index: number; heading?: string; space: boolean }[] = [];
       let room = page;
       let previousSection: string | undefined;
       for (let index = start; index < menu.length && room > 0; index++) {
         const { section } = menu[index];
+        if (page >= 4 && section !== previousSection && room === 1) break;
         const heading =
           page >= 4 && room > 1 && section !== previousSection
             ? section
             : undefined;
-        visible.push({ index, heading });
-        room -= heading ? 2 : 1;
+        const space = Boolean(
+          heading && index > start && room >= 3 && page >= 12,
+        );
+        visible.push({ index, heading, space });
+        room -= 1 + Number(Boolean(heading)) + Number(space);
         previousSection = section;
       }
       return visible;
@@ -376,26 +378,40 @@ export function createSettingsEditor(initial: SettingsDraft) {
       selected = focus;
       top = start;
     }
-    for (const { index, heading } of visible) {
+    for (const { index, heading, space } of visible) {
       if (heading) {
-        lines.push(
-          frame.framed
-            ? rule(heading, "", width, true)
-            : paint(clip(heading, width), "title"),
-        );
+        if (space) lines.push(frame.row(""));
+        const count =
+          heading === "Dashboard columns"
+            ? `${(settings.columns ?? columnNames).length}/${columnNames.length}${frame.inside >= 36 ? " enabled" : ""}`
+            : heading === "Current keys" && binding
+              ? String(keysFor(binding).length)
+              : "";
+        lines.push(frame.row(sectionRule(heading, count, frame.inside)));
       }
       const entry = menu[index];
       const isSelected = index === focus;
       const marker = selectionMarker(isSelected);
-      const label = clip(
-        marker + (entry.reorder ?? "") + entry.label,
-        frame.inside,
-        "",
-      );
+      const prefix = marker + (entry.reorder ?? "");
+      const lead = clip(prefix, frame.inside, "");
+      const available = frame.inside - widthOf(lead);
+      const name = clip(entry.label, available, "");
+      const labelWidth = entry.value !== undefined && available >= 28 ? 20 : 0;
+      const styled = isSelected
+        ? paint(name, "focus")
+        : entry.value !== undefined
+          ? paint(name, "label")
+          : name;
+      const label = pad(styled, labelWidth);
+      const value =
+        entry.value === undefined
+          ? ""
+          : clip(` ${entry.value}`, available - widthOf(label));
+      const line = (isSelected ? paint(lead, "title") : lead) + label + value;
       const first = frame.inset + 1;
-      const last = frame.inset + widthOf(label);
+      const last = frame.inset + widthOf(line);
       const left = first + widthOf(marker);
-      lines.push(frame.row(selectedRow(pad(label, frame.inside), isSelected)));
+      lines.push(frame.row(line));
       hits.set(lines.length, {
         row: index,
         first,
@@ -410,7 +426,7 @@ export function createSettingsEditor(initial: SettingsDraft) {
     )
       lines.push(frame.row(""));
     for (const line of feedback)
-      lines.push(frame.row(paint(clip(line, frame.inside, ""), "failed")));
+      lines.push(frame.row(paint(clip(line, frame.inside, ""), "title")));
     if (frame.framed) lines.push(frame.bottom());
     lines.push(...hints.map((hint) => footerLine(hint, width)));
     return lines.map((line) => pad(line, width)).join("\n");

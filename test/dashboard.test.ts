@@ -5,6 +5,9 @@ const now = Date.parse("2026-01-02T03:04:05Z");
 const local = (stamp: string) => new Date(stamp).toTimeString().slice(0, 5);
 const active = {
   id: "rec-z",
+  acpSessionId: "acp-z",
+  dispatcherProject: "/caller/catalog",
+  dispatcherCwd: "/caller/catalog/tasks",
   target: "example-worker",
   status: "running",
   startedAt: "2026-01-02T03:03:00Z",
@@ -15,6 +18,7 @@ const active = {
 } satisfies MonitorSession;
 const done = {
   id: "rec-a",
+  acpSessionId: "acp-a",
   target: "example-build",
   status: "completed",
   startedAt: "2026-01-02T02:00:55Z",
@@ -39,56 +43,59 @@ function selectedRow(frame: string) {
   return frame.split("\n").find((line) => line.includes("› ")) ?? "";
 }
 
-test("draws stacked session sections with local times, working directories, source and global totals", () => {
-  const input = [done, active];
-  const frame = screen().draw(input, 120);
+test("draws stacked session sections with local times, working directories, source and section totals", () => {
+  const running = { ...active, target: "example-run" };
+  const input = [done, running];
+  const frame = screen().draw(input, 180);
   for (const text of [
     "TAUBE MONITOR",
     "Offline",
-    "2 total",
-    "1 running",
+    "Active sessions  1  ─",
+    "Finished sessions  1  ─",
     "1 completed",
-    "0 failed",
-    "0 interrupted",
     "Active sessions",
     "Finished sessions",
-    "Started",
-    "Finished",
-    "Duration",
-    "Harness",
-    "Session",
-    "Dispatcher",
-    "Directory",
-    "Status",
+    "STARTED",
+    "FINISHED",
+    "DURATION",
+    "HARNESS",
+    "ACP SESSION",
+    "ALIAS",
+    "PROJECT",
+    "DISPATCHER",
+    "TARGET CWD",
+    "STATUS",
     "f status",
     "h harness",
     "d dispatcher",
     "/ search",
-    "c clear",
-    "2/2 visible",
     "→ details",
     "? help",
   ]) {
     expect(frame).toContain(text);
   }
+  expect(frame).not.toContain("2/2 visible");
   const [activeRows, finishedRows] = frame.split("Finished sessions");
+  expect(finishedRows).not.toMatch(/0 (?:failed|interrupted)/);
   expect(selectedRow(activeRows)).toMatch(
     new RegExp(`${local(active.startedAt)} +—`),
   );
   expect(activeRows).toMatch(
-    /example-request-01 +example-router +example-worker +running/,
+    /acp-z +example-request-01 +catalog +example-run +● running +example-router/,
   );
   expect(finishedRows).toMatch(
     new RegExp(`${local(done.startedAt)} +${local(done.finishedAt)}`),
   );
-  expect(finishedRows).toMatch(/rec-a +— +example-build +completed/);
-  expect(input).toEqual([done, active]);
+  expect(finishedRows).toMatch(
+    /acp-a +— +unknown +example-build +✓ completed +—/,
+  );
+  expect(input).toEqual([done, running]);
 });
 
 test("shows local times, live and frozen durations, and workdir suffixes on both sections", () => {
   const running = {
     ...active,
-    requestId: "rec-run",
+    acpSessionId: "acp-0123456789abcdef-run01",
     finishedAt: done.finishedAt,
     cwd: "/example/projects/catalog/.worktrees/worktree-界",
   };
@@ -96,11 +103,12 @@ test("shows local times, live and frozen durations, and workdir suffixes on both
   const missing = {
     ...done,
     id: "rec-unknown",
+    acpSessionId: "acp-na",
     startedAt: undefined,
     finishedAt: "invalid",
   };
   const sessions = [running, completed, missing];
-  for (const width of [80, 100, 120]) {
+  for (const width of [120, 140, 160]) {
     const ui = createDashboard();
     const draw = (stamp: number) =>
       Bun.stripANSI(ui.render(sessions, "Offline", width, 24, stamp)).split(
@@ -112,47 +120,82 @@ test("shows local times, live and frozen durations, and workdir suffixes on both
       lines.find((line) => line.includes(id));
     expect(
       initial.filter((line) =>
-        /Start(?:ed)? +(?:End|Finished) +Duration +Session +Disp(?:\.|atcher) +Harness +Status +Dir(?:ectory)?/.test(
+        /ACP (?:SESSION|ID) +ALIAS +PROJECT +HARNESS +STATUS +DISPATCHER +STARTED +FINISHED +DURATION +TARGET CWD/.test(
           line,
         ),
       ),
     ).toHaveLength(2);
-    expect(session(initial, running.requestId)).toMatch(
+    expect(selectedRow(initial.join("\n"))).toMatch(
       new RegExp(
-        `› ${local(running.startedAt)} +— +1m 5s +rec-run .* ….*worktree-界 +│$`,
+        `› acp-[a-z0-9]*…[a-z0-9-]*run01 .* ${local(running.startedAt)} +— +1m 5s +….*worktree-界 +│$`,
       ),
     );
-    expect(session(later, running.requestId)).toMatch(/— +1m 17s +rec-run/);
-    const updated = session(initial, completed.id);
+    expect(selectedRow(later.join("\n"))).toMatch(/run01 .* — +1m 17s +…/);
+    const updated = session(initial, completed.acpSessionId);
     expect(updated).toMatch(
       new RegExp(
-        `${local(done.startedAt)} +${local(done.finishedAt)} +17s +rec-a .* /tmp/log +│$`,
+        `acp-a .* ${local(done.startedAt)} +${local(done.finishedAt)} +17s +/tmp/log +│$`,
       ),
     );
-    expect(session(later, completed.id)).toBe(updated);
-    expect(session(initial, missing.id)).toMatch(
-      /— +— +— +rec-unknown .* — +│$/,
+    expect(session(later, completed.acpSessionId)).toBe(updated);
+    expect(session(initial, missing.acpSessionId)).toMatch(
+      /acp-na .* — +— +— +— +│$/,
     );
     for (const line of [...initial, ...later])
       expect(Bun.stringWidth(line)).toBe(width);
   }
 });
 
-test("scales the table down to compact timing and session columns", () => {
+test("prioritizes project beside harness and keeps ACP identity on compact screens", () => {
   const running = {
     ...active,
-    requestId: "run-01",
-    cwd: "/tmp/example/project",
+    requestId: "review-parser",
+    cwd: "/tmp/target-worktree",
+    target: "codex",
   };
   const ui = screen();
-  const compact = ui.draw([running], 64, 18);
-  expect(compact).toMatch(
-    /Start +End +Duration +Session +Harness +Stat +Dir(?:ectory)?/,
+  for (const width of [64, 78, 80, 84]) {
+    const compact = ui.draw([running], width, 18);
+    expect(compact).toMatch(
+      /ACP (?:SESSION|ID) +ALIAS +PROJECT +HARNESS +STAT(?:US)? /,
+    );
+    expect(selectedRow(compact)).toMatch(
+      /acp-z +review-parser +catalog +codex +(?:RUN|● running|running)/,
+    );
+  }
+  expect(selectedRow(ui.draw([running], 32, 18))).toMatch(/acp-z +codex +RUN/);
+});
+
+test("a legacy record shows an unknown origin and a pending ACP ID independently of its alias and target cwd", () => {
+  const dashboard = createDashboard({
+    columns: ["session", "alias", "project", "directory"],
+  });
+  const session: MonitorSession = {
+    id: "taube-legacy",
+    target: "codex",
+    status: "running",
+    requestId: "review-parser",
+    cwd: "/target/parser",
+  };
+  const draw = (records: MonitorSession[]) =>
+    Bun.stripANSI(dashboard.render(records, "Offline", 100, 30, now));
+  const frame = draw([session]);
+  expect(frame).toMatch(/ACP SESSION +ALIAS +PROJECT +TARGET CWD/);
+  expect(selectedRow(frame)).toMatch(
+    /› — +review-parser +unknown +\/target\/parser/,
   );
-  expect(selectedRow(compact)).toMatch(/run-01 .*RUN +….*project/);
-  const narrow = ui.draw([running], 32, 18);
-  expect(narrow).toMatch(/Start +Elapsed +Session +Stat/);
-  expect(selectedRow(narrow)).toMatch(/1m 5s +run-01 +RUN/);
+  expect(frame).not.toContain(session.id);
+  dashboard.key("right");
+  const detail = draw([session]);
+  expect(detail).toMatch(/ACP session +—/);
+  expect(detail).toMatch(/Taube ID +taube-legacy/);
+  expect(detail).toMatch(/Project +unknown/);
+  expect(detail).toMatch(/Caller cwd +unknown/);
+  expect(detail).toMatch(/Target cwd +\/target\/parser/);
+  dashboard.key("left");
+  expect(selectedRow(draw([{ ...session, requestId: undefined }]))).toMatch(
+    /› — +— +unknown/,
+  );
 });
 
 test("batched keys and refreshes follow the selected ID through reordering and removal", () => {
@@ -160,7 +203,7 @@ test("batched keys and refreshes follow the selected ID through reordering and r
   ui.draw();
   ui.key("down");
   ui.key("enter");
-  expect(ui.draw()).toMatch(/Session +rec-a/);
+  expect(ui.draw()).toMatch(/Taube ID +rec-a/);
   ui.key("enter");
   const extra = { ...active, id: "rec-b", requestId: "req-b" };
   const changed: MonitorSession[] = [
@@ -168,15 +211,15 @@ test("batched keys and refreshes follow the selected ID through reordering and r
     { ...active, status: "completed" },
     { ...done, status: "running" },
   ];
-  expect(selectedRow(ui.draw(changed))).toContain("rec-a");
+  expect(selectedRow(ui.draw(changed))).toContain("acp-a");
   ui.key("j");
   ui.key("j");
   ui.key("k");
   expect(selectedRow(ui.draw(changed))).toContain("req-b");
   expect(selectedRow(ui.draw([changed[0], done]))).toContain("req-b");
-  expect(selectedRow(ui.draw([done]))).toContain("rec-a");
+  expect(selectedRow(ui.draw([done]))).toContain("acp-a");
   ui.key("up");
-  expect(selectedRow(ui.draw([done]))).toContain("rec-a");
+  expect(selectedRow(ui.draw([done]))).toContain("acp-a");
 });
 
 test("cycles every status while preserving overall totals and explains empty filters", () => {
@@ -184,10 +227,10 @@ test("cycles every status while preserving overall totals and explains empty fil
   ui.draw();
   ui.key("f");
   expect(ui.draw()).toContain("Status running");
-  expect(ui.draw()).not.toContain(done.id);
+  expect(ui.draw()).not.toContain(done.acpSessionId);
   ui.key("f");
-  expect(selectedRow(ui.draw())).toContain("rec-a");
-  expect(ui.draw()).toContain("2 total");
+  expect(selectedRow(ui.draw())).toContain("acp-a");
+  expect(ui.draw()).toContain("1/2 visible");
   ui.key("f");
   expect(ui.draw()).toContain("Status failed");
   expect(ui.draw()).toContain("No matching sessions");
@@ -195,7 +238,7 @@ test("cycles every status while preserving overall totals and explains empty fil
   ui.key("f");
   expect(ui.draw()).toContain("Status interrupted");
   ui.key("f");
-  expect(ui.draw()).toContain("2/2 visible");
+  expect(ui.draw()).not.toContain("visible");
   const empty = ui.draw([]);
   expect(empty).toContain("No active sessions");
   expect(empty).toContain("No finished sessions");
@@ -207,7 +250,7 @@ test("shows request metadata and uses finish time for terminal sessions", () => 
   ui.key("enter");
   const details = ui.draw();
   for (const [label, value] of [
-    ["Request ID", active.requestId],
+    ["Alias", active.requestId],
     ["Model", active.model],
     ["Effort", active.effort],
     ["Dispatcher", active.dispatcher],
@@ -232,19 +275,19 @@ test("scrolls the table and the inspector on a short terminal", () => {
   const data = Array.from({ length: 9 }, (_, i) => ({
     ...active,
     id: `rec-${i}`,
-    requestId: undefined,
+    acpSessionId: `acp-${i}`,
   }));
   ui.draw(data, 32, 6);
   for (let i = 0; i < 8; i++) ui.key("j");
   const scrolled = ui.draw(data, 32, 6);
-  expect(selectedRow(scrolled)).toContain("rec-8");
-  expect(scrolled).not.toContain("rec-0");
+  expect(selectedRow(scrolled)).toContain("acp-8");
+  expect(scrolled).not.toContain("acp-0");
   ui.key("enter");
   ui.draw(data, 32, 6);
   for (let i = 0; i < 20; i++) ui.key("down");
   expect(ui.draw(data, 32, 6)).toContain("2026-01-02T03:03:00Z");
   ui.key("escape");
-  expect(selectedRow(ui.draw(data, 32, 6))).toContain("rec-8");
+  expect(selectedRow(ui.draw(data, 32, 6))).toContain("acp-8");
 });
 
 test("sanitizes all displayed metadata and emits only dashboard colors", () => {
@@ -253,6 +296,9 @@ test("sanitizes all displayed metadata and emits only dashboard colors", () => {
   const record = {
     ...active,
     id: unsafe,
+    acpSessionId: unsafe,
+    dispatcherProject: unsafe,
+    dispatcherCwd: unsafe,
     target: unsafe,
     requestId: unsafe,
     model: unsafe,
@@ -298,14 +344,22 @@ test("fits each screen to terminal cells with wide glyphs and combining marks", 
   const record = {
     ...active,
     id: wide,
+    acpSessionId: wide,
+    dispatcherProject: wide,
     target: wide,
     requestId: wide,
     model: wide,
     cwd: wide,
   };
   const ui = createDashboard();
-  for (const width of [1, 2, 5, 6, 12, 23, 24, 31, 32, 48, 52, 74, 84]) {
-    for (const height of [1, 2, 3, 4, 5, 6, 7, 12, 24]) {
+  const boundaryWidths = new Set([
+    1, 2, 5, 6, 12, 23, 24, 31, 32, 48, 52, 74, 84,
+  ]);
+  for (let width = 1; width <= 160; width++) {
+    const heights = boundaryWidths.has(width)
+      ? [1, 2, 3, 4, 5, 6, 7, 12, 24]
+      : [24];
+    for (const height of heights) {
       for (const key of [
         "escape",
         "enter",
@@ -345,7 +399,7 @@ test("combines four filters and clears them with one key", () => {
     { ...match, id: "rec-unassigned", dispatcher: undefined },
   ];
   const ui = screen();
-  expect(ui.draw(data)).toContain("6/6 visible");
+  expect(ui.draw(data)).toContain("Active sessions  5");
   ui.key("f");
   expect(ui.draw(data)).toContain("5/6 visible");
   ui.key("h");
@@ -363,15 +417,15 @@ test("combines four filters and clears them with one key", () => {
     "Dispatcher router-a",
     "Search Req-42",
     "1/6 visible",
-    "6 total",
+    "c clear",
   ])
     expect(frame).toContain(label);
   ui.key("enter");
-  expect(ui.draw(data)).toMatch(/Session +rec-match/);
+  expect(ui.draw(data)).toMatch(/Taube ID +rec-match/);
   ui.key("escape");
   ui.key("c");
   const cleared = ui.draw(data);
-  expect(cleared).toContain("6/6 visible");
+  expect(cleared).not.toContain("visible");
   expect(cleared.match(/req-42/g)).toHaveLength(5);
   expect(cleared).toContain("req-13");
   expect(cleared).not.toMatch(
@@ -388,8 +442,8 @@ test("cycles distinct harnesses and dispatchers in order, then returns to all", 
   ];
   ui.draw(data);
   for (const [key, labels] of [
-    ["h", ["Harness alpha", "Harness gamma", "3/3 visible"]],
-    ["d", ["Dispatcher east", "Dispatcher west", "3/3 visible"]],
+    ["h", ["Harness alpha", "Harness gamma", "Active sessions  3"]],
+    ["d", ["Dispatcher east", "Dispatcher west", "Active sessions  3"]],
   ] as const) {
     for (const label of labels) {
       ui.key(key);
@@ -403,14 +457,24 @@ test("cycles distinct harnesses and dispatchers in order, then returns to all", 
   ];
   expect(ui.draw(updated)).toContain("0/2 visible");
   ui.key("d");
-  expect(ui.draw(updated)).toContain("2/2 visible");
+  expect(ui.draw(updated)).not.toContain("visible");
 });
 
 test("edits live, treats command keys as text and restores an accepted search and its selection", () => {
   const ui = screen();
   const data = [
-    { ...active, id: "rec-1", requestId: "request-hfdcq" },
-    { ...active, id: "rec-2", requestId: "request-hfdcq-b" },
+    {
+      ...active,
+      id: "rec-1",
+      acpSessionId: "acp-1",
+      requestId: "request-hfdcq",
+    },
+    {
+      ...active,
+      id: "rec-2",
+      acpSessionId: "acp-2",
+      requestId: "request-hfdcq-b",
+    },
   ];
   ui.draw(data);
   expect(ui.isSearching()).toBe(false);
@@ -432,7 +496,7 @@ test("edits live, treats command keys as text and restores an accepted search an
   expect(ui.isSearching()).toBe(false);
   const restored = ui.draw(data, 120);
   expect(restored).toContain("Search hfdcq");
-  expect(selectedRow(restored)).toContain("request-hfdcq-b");
+  expect(selectedRow(restored)).toContain("acp-2");
   ui.key("/");
   ui.key("backspace");
   ui.key("enter");
@@ -441,21 +505,21 @@ test("edits live, treats command keys as text and restores an accepted search an
   expect(ui.draw(data)).not.toContain("Search hfdc");
 });
 
-test("searches the full session ID, request ID, dispatcher and harness case-insensitively", () => {
+test("searches the full ACP ID, Taube ID, alias, dispatcher and harness case-insensitively", () => {
   const ui = screen();
   const data = [active, done];
   ui.draw(data);
-  for (const query of ["Ec-Z", "QuEsT-01", "Le-RoUtEr", "Le-WoRkEr"]) {
+  for (const query of ["Cp-Z", "Ec-Z", "QuEsT-01", "Le-RoUtEr", "Le-WoRkEr"]) {
     ui.key("/");
     ui.key(`text:${query}`);
     expect(ui.draw(data)).toContain("1/2 visible");
-    expect(selectedRow(ui.draw(data, 120))).toContain("example-request-01");
+    expect(selectedRow(ui.draw(data, 120))).toContain("acp-z");
     ui.key("escape");
-    expect(ui.draw(data)).toContain("2/2 visible");
+    expect(ui.draw(data)).not.toContain("visible");
   }
   ui.key("?");
   const help = ui.draw(data, 84, 26);
-  expect(help).toMatch(/Search session ID, request ID, dispatcher or harness/);
+  expect(help).toMatch(/Search ACP ID, Taube ID, alias, dispatcher or harness/);
   expect(help).toContain("Clear all filters");
 });
 
@@ -471,6 +535,7 @@ test("keeps suffixes of long dispatchers and the active search cursor visible", 
     data.push({
       ...active,
       id: `rec-${i}`,
+      acpSessionId: `acp-${i}`,
       requestId: `req-${i}`,
       dispatcher: `router-${i}`,
     });
@@ -490,17 +555,17 @@ test("keeps suffixes of long dispatchers and the active search cursor visible", 
   ui.key("c");
   ui.key("/");
   ui.key("text:router-173");
-  expect(selectedRow(ui.draw(data, 42, 12))).toContain("req-173");
+  expect(selectedRow(ui.draw(data, 42, 12))).toContain("acp-173");
 });
 
-test("a status change keeps focus on its Taube ID across sections with duplicate request IDs", () => {
+test("a status change keeps focus on its Taube ID across targets and sections with the same ACP ID and alias", () => {
   const ui = screen();
-  const other = { ...active, id: "rec-b" };
+  const other = { ...active, id: "rec-b", target: "second" };
   const initial = [active, done, other];
   ui.draw(initial);
   ui.key("down");
   ui.key("enter");
-  expect(ui.draw(initial)).toMatch(/Session +rec-z/);
+  expect(ui.draw(initial)).toMatch(/Taube ID +rec-z/);
   const updated: MonitorSession[] = [
     {
       ...active,
@@ -512,62 +577,69 @@ test("a status change keeps focus on its Taube ID across sections with duplicate
     other,
   ];
   const details = ui.draw(updated);
-  expect(details).toMatch(/Session +rec-z/);
+  expect(details).toMatch(/Taube ID +rec-z/);
   expect(details).toMatch(/Status +failed/);
   ui.key("escape");
   const [activeRows, finishedRows] = ui
     .draw(updated, 120)
     .split("Finished sessions");
   expect(selectedRow(activeRows)).toBe("");
-  expect(selectedRow(finishedRows)).toMatch(/example-request-01 .*failed/);
+  expect(selectedRow(finishedRows)).toMatch(/acp-z .*failed/);
   ui.key("up");
   expect(selectedRow(ui.draw(updated, 120))).toMatch(
-    /example-request-01 .*running/,
+    /acp-z .*second +● running/,
   );
 });
 
 test("finished sessions sort by finish instant across days and time zones, then unknowns", () => {
   const data: MonitorSession[] = [
-    { ...done, id: "rec-a", finishedAt: undefined },
+    { ...done, id: "rec-a", acpSessionId: "acp-a", finishedAt: undefined },
     {
       ...done,
       id: "rec-b",
+      acpSessionId: "acp-b",
       finishedAt: "2026-01-01T23:59:00Z",
       status: "interrupted",
     },
     {
       ...done,
       id: "rec-c",
+      acpSessionId: "acp-c",
       finishedAt: "2026-01-02T01:05:00+02:00",
       status: "failed",
     },
-    { ...done, id: "rec-d", finishedAt: "2026-01-02T00:01:00Z" },
-    { ...done, id: "rec-e", finishedAt: "invalid" },
+    {
+      ...done,
+      id: "rec-d",
+      acpSessionId: "acp-d",
+      finishedAt: "2026-01-02T00:01:00Z",
+    },
+    { ...done, id: "rec-e", acpSessionId: "acp-e", finishedAt: "invalid" },
     { ...active, startedAt: undefined },
   ];
   const [activeRows, finishedRows] = screen()
     .draw(data, 120)
     .split("Finished sessions");
-  expect(activeRows).toMatch(/› — +— +— +example-request-01/);
-  expect(finishedRows.match(/rec-[a-z]/g)).toEqual([
-    "rec-d",
-    "rec-b",
-    "rec-c",
-    "rec-a",
-    "rec-e",
+  expect(selectedRow(activeRows)).toMatch(/› acp-z .* — +— +— +— +│$/);
+  expect(finishedRows.match(/acp-[a-z]/g)).toEqual([
+    "acp-d",
+    "acp-b",
+    "acp-c",
+    "acp-a",
+    "acp-e",
   ]);
-  expect(finishedRows).toMatch(/rec-b .*interrupted/);
-  expect(finishedRows).toMatch(/rec-c .*failed/);
-  expect(finishedRows).toMatch(/— +rec-a/);
-  expect(finishedRows).toMatch(/— +rec-e/);
+  expect(finishedRows).toMatch(/acp-b .*interrupted/);
+  expect(finishedRows).toMatch(/acp-c .*failed/);
+  expect(finishedRows).toMatch(/acp-a .* — +— +— +│$/m);
+  expect(finishedRows).toMatch(/acp-e .* — +— +— +│$/m);
 });
 
 test("busy sections share rows and scroll independently at normal and narrow sizes", () => {
   const data = Array.from({ length: 20 }, (_, i) => {
     const n = String(i).padStart(2, "0");
     return [
-      { ...active, id: `run-${n}`, requestId: undefined },
-      { ...done, id: `end-${n}` },
+      { ...active, id: `rec-run-${n}`, acpSessionId: `run-${n}` },
+      { ...done, id: `rec-end-${n}`, acpSessionId: `end-${n}` },
     ];
   }).flat();
   for (const [width, height] of [
@@ -615,18 +687,19 @@ test("uses arrows and the Back label for one-way navigation", () => {
   ui.mouse({ kind: "click", x: 9, y: footer });
   expect(ui.inspectedSessionId()).toBe(done.id);
   ui.mouse({ kind: "click", x: 2, y: footer });
-  expect(selectedRow(draw())).toContain(done.id);
+  expect(selectedRow(draw())).toContain(done.acpSessionId);
   ui.key("right");
   ui.key("left");
   ui.key("left");
-  expect(selectedRow(draw())).toContain(done.id);
+  expect(selectedRow(draw())).toContain(done.acpSessionId);
 });
 
 test("clicks the session at its rendered coordinates after filtering, scrolling and resizing", () => {
   const ui = createDashboard();
   const sessions = Array.from({ length: 35 }, (_, i) => ({
     ...done,
-    id: `session-${String(i).padStart(2, "0")}`,
+    id: `record-${i}`,
+    acpSessionId: `session-${String(i).padStart(2, "0")}`,
   }));
   const data = [active, ...sessions];
   const draw = (width = 84, height = 16) =>
@@ -656,7 +729,9 @@ test("clicks the session at its rendered coordinates after filtering, scrolling 
   click(index, 1);
   expect(ui.inspectedSessionId()).toBeUndefined();
   click(index);
-  expect(ui.inspectedSessionId()).toBe(id);
+  expect(ui.inspectedSessionId()).toBe(
+    sessions.find((s) => s.acpSessionId === id)?.id,
+  );
   const firstPage = draw(58, 8);
   ui.mouse({ kind: "wheelDown", x: 4, y: 4 });
   expect(draw(58, 8)).not.toBe(firstPage);
@@ -675,16 +750,14 @@ test("uses the chosen columns in order on both sections and preserves all detail
   const render = (width: number) =>
     Bun.stripANSI(ui.render(data, "Offline", width, 40, now));
   const frame = render(100);
-  expect(frame.match(/Directory +Duration +Session/g)).toHaveLength(2);
-  for (const heading of ["Harness", "Disp.", "Status"])
+  expect(frame.match(/TARGET CWD +DURATION +ACP SESSION/g)).toHaveLength(2);
+  for (const heading of ["HARNESS", "DISPATCHER", "STATUS"])
     expect(frame).not.toContain(heading);
-  expect(selectedRow(frame)).toMatch(
-    /\/work\/catalog-check +1m 5s +example-request-01/,
-  );
+  expect(selectedRow(frame)).toMatch(/\/work\/catalog-check +1m 5s +acp-z/);
   const small = render(14);
   expect(selectedRow(small)).toContain("…");
   expect(small).not.toContain("RUN");
-  for (let width = 1; width < 100; width++)
+  for (let width = 1; width <= 160; width++)
     expect(
       render(width)
         .split("\n")
@@ -693,4 +766,119 @@ test("uses the chosen columns in order on both sections and preserves all detail
   render(100);
   ui.key("right");
   expect(render(100)).toMatch(/Harness +example-worker/);
+});
+
+test("section counts describe their viewport and spacing stays outside session hit targets", () => {
+  const ui = createDashboard();
+  const data = Array.from({ length: 20 }, (_, i) => ({
+    ...active,
+    id: `record-${String(i).padStart(2, "0")}`,
+    acpSessionId: `run-${String(i).padStart(2, "0")}`,
+    requestId: undefined,
+  }));
+  const sessions = [...data, done];
+  for (const [width, height] of [
+    [112, 16],
+    [32, 12],
+    [160, 30],
+  ]) {
+    const lines = Bun.stripANSI(
+      ui.render(sessions, "Offline", width, height, now),
+    ).split("\n");
+    const start = lines.findIndex((line) => line.includes("Active sessions"));
+    const end = lines.findIndex((line) => line.includes("Finished sessions"));
+    const activeRows = lines
+      .slice(start + 1, end)
+      .filter((line) => /run-\d\d/.test(line));
+    expect(activeRows.length).toBeGreaterThan(0);
+    const positions = activeRows.map(
+      (row) => Number(row.match(/run-(\d+)/)?.[1]) + 1,
+    );
+    expect(lines[start]).toContain(
+      activeRows.length < data.length
+        ? `${positions[0]}–${positions.at(-1)} of 20`
+        : "20  ─",
+    );
+    expect(lines[end]).toContain("Finished sessions  1");
+    if (height >= 14) expect(lines[end - 1]).toMatch(/^│ +│$/u);
+    for (let i = 0; i <= end; i++) {
+      if (/run-\d\d/.test(lines[i])) continue;
+      ui.mouse({ kind: "click", x: 4, y: i + 1 });
+      expect(ui.inspectedSessionId()).toBeUndefined();
+    }
+    const last = lines.findIndex((line) => line.includes(done.acpSessionId));
+    expect(last).toBeGreaterThan(end);
+    for (const x of [1, 2, width - 1, width]) {
+      ui.mouse({ kind: "click", x, y: last + 1 });
+      expect(ui.inspectedSessionId()).toBeUndefined();
+    }
+    ui.mouse({ kind: "click", x: width - 2, y: last + 1 });
+    expect(ui.inspectedSessionId()).toBe(done.id);
+    ui.key("left");
+    ui.key("up");
+  }
+});
+
+test("focus and the four statuses remain legible without ANSI styling", () => {
+  const sessions: MonitorSession[] = [
+    active,
+    done,
+    { ...done, id: "failure", acpSessionId: "acp-f", status: "failed" },
+    { ...done, id: "stop", acpSessionId: "acp-s", status: "interrupted" },
+  ];
+  const ui = createDashboard();
+  const draw = (width: number) =>
+    ui.render(sessions, "Offline", width, 18, now);
+  const original = process.env.NO_COLOR;
+  try {
+    delete process.env.NO_COLOR;
+    const color = draw(120);
+    expect(color).toContain("\x1b[1;4macp-z\x1b[0m");
+    expect(color).not.toContain("\x1b[7m");
+    expect(color).toContain("\x1b[36m●\x1b[0m running");
+    process.env.NO_COLOR = "1";
+    expect(draw(120)).toBe(Bun.stripANSI(color));
+    expect(draw(120)).toContain("1 completed · 1 failed · 1 interrupted");
+    for (const [full, short] of [
+      ["● running", "RUN"],
+      ["✓ completed", "DONE"],
+      ["! failed", "FAIL"],
+      ["– interrupted", "STOP"],
+    ]) {
+      expect(draw(120)).toContain(full);
+      expect(draw(32)).toContain(short);
+    }
+    ui.key("down");
+    expect(selectedRow(draw(32))).toMatch(/› acp-f .*FAIL/);
+  } finally {
+    if (original === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = original;
+  }
+});
+
+test("only the displayed settings shortcut opens settings after a resize or search", () => {
+  const ui = createDashboard();
+  const draw = (width: number) =>
+    Bun.stripANSI(ui.render([active], "Offline", width, 16, now))
+      .split("\n")
+      .at(-1) ?? "";
+  const click = (x: number) => ui.mouse({ kind: "click", x, y: 16 });
+  for (const width of [140, 80, 32, 31, 48]) {
+    const footer = draw(width);
+    const start = footer.indexOf("F2 settings") + 1;
+    if (width < 32) {
+      expect(start).toBe(0);
+      expect(click(width)).toBeUndefined();
+    } else {
+      expect(start).toBe(width - "F2 settings".length + 1);
+      expect(click(start - 1)).toBeUndefined();
+      expect(click(start)).toBe("settings");
+      expect(click(width)).toBe("settings");
+      expect(click(width + 1)).toBeUndefined();
+    }
+    expect(Bun.stringWidth(footer)).toBe(width);
+  }
+  ui.key("/");
+  expect(draw(48)).toContain("Search /");
+  expect(click(48)).toBeUndefined();
 });

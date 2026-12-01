@@ -21,13 +21,15 @@ export const presetNames = ["default", "vim", "emacs"] as const;
 type Preset = (typeof presetNames)[number];
 
 export const columnNames = [
+  "session",
+  "alias",
+  "project",
+  "harness",
+  "status",
+  "dispatcher",
   "started",
   "finished",
   "duration",
-  "session",
-  "dispatcher",
-  "harness",
-  "status",
   "directory",
 ] as const;
 export type ColumnName = (typeof columnNames)[number];
@@ -35,7 +37,7 @@ export type ColumnName = (typeof columnNames)[number];
 const columnAliases = new Map<string, ColumnName>([
   ["departure", "started"],
   ["arrival", "finished"],
-  ["flight", "session"],
+  ["flight", "alias"],
   ["origin", "dispatcher"],
   ["aircraft", "harness"],
   ["destination", "directory"],
