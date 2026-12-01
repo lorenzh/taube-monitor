@@ -27,8 +27,19 @@ import { createMonitorInput } from "../src/monitor-input.ts";
 test.each([
   [
     "default",
-    "\x1b[Ak\x1b[Bj\x1b[C\x1b[D",
-    ["up", "up", "down", "down", "right", "left"],
+    "\x1b[Ak\x1b[Bj\x1b[C\x1b[D\x1b[5~\x1b[6~\x1b[H\x1b[F",
+    [
+      "up",
+      "up",
+      "down",
+      "down",
+      "right",
+      "left",
+      "pageup",
+      "pagedown",
+      "home",
+      "end",
+    ],
   ],
   [
     "vim",
@@ -53,8 +64,9 @@ test.each([
       () => {},
     );
     try {
-      for (const byte of Buffer.from(sequence)) input.write(Buffer.of(byte));
-      expect(actions).toEqual(expected);
+      for (const byte of Buffer.from(`${sequence}p\t`))
+        input.write(Buffer.of(byte));
+      expect(actions).toEqual([...expected, "p", "tab"]);
     } finally {
       input.close();
     }
@@ -78,6 +90,20 @@ test("replaces an action's keys and keeps the configured column order across a C
   expect(bindings.byKey.get("x")).toBe("quit");
   expect(resolveMonitorConfig({}).columns).toBeUndefined();
 });
+
+test.each([
+  [{ statusFilter: "p" }, "P", "Tab"],
+  [{ help: "tab" }, "p", "n"],
+  [{ nextPrompt: "p" }, "P", "p"],
+  [{ togglePrompt: "Tab" }, "Tab", "n"],
+] as const)(
+  "only the occupied implicit prompt key yields %#",
+  (bindings, toggle, next) => {
+    const { byAction } = resolveMonitorConfig({ bindings }).bindings;
+    expect(byAction.togglePrompt).toEqual([toggle]);
+    expect(byAction.nextPrompt).toEqual([next]);
+  },
+);
 
 test("resolves every legacy column alias without changing its position", () => {
   expect(
@@ -120,6 +146,10 @@ test.each([
   [{ bindings: { quit: "up" } }, /Duplicate.*Up/],
   [{ bindings: { quit: ["Ctrl+x", "CTRL+X"] } }, /Duplicate.*Ctrl\+x/],
   [{ bindings: { quit: "return" } }, /Duplicate.*Enter/],
+  [{ bindings: { pageUp: "p", togglePrompt: "p" } }, /Duplicate.*"p"/],
+  [{ bindings: { help: "tab", nextPrompt: "Tab" } }, /Duplicate.*Tab/],
+  [{ bindings: { togglePrompt: "Up" } }, /Duplicate.*Up/],
+  [{ bindings: { nextPrompt: [] } }, /Unusable/],
   [{ columns: "flight" }, /nonempty array/],
   [{ columns: [] }, /nonempty array/],
   [{ columns: ["flight", "flight"] }, /duplicate column/],
@@ -139,6 +169,10 @@ test("updates help and footers while mouse and Unicode search keep working", () 
       moveDown: "n",
       openDetails: "o",
       back: "b",
+      pageUp: "p",
+      pageDown: "v",
+      firstLine: "[",
+      lastLine: "]",
       search: "s",
       transcriptMode: "t",
       quit: "x",
@@ -175,10 +209,20 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   expect(footer).not.toContain("? help");
   expect(draw(12).split("\n").at(-1)).toContain("F help");
   expect(send("?")).toBeUndefined();
+  send("]");
+  expect(draw()).toMatch(/› acp-02/);
+  send("[");
+  expect(draw()).not.toMatch(/› acp-02/);
+  expect(send(undefined, { name: "pagedown" })).toBeUndefined();
+  send("v");
+  expect(draw()).toMatch(/› acp-02/);
+  send("p");
+  expect(draw()).not.toMatch(/› acp-02/);
   send("F");
+  expect(draw(90)).toMatch(/│ \] +Jump to last filtered session or last line/);
   expect(draw(90)).toMatch(/│ b +Return to the previous view/);
-  expect(draw(90)).toContain("Alt+v/Ctrl+v page");
-  send("\x16", { ctrl: true, name: "v" });
+  expect(draw(90)).toContain("p/v page");
+  send("v");
   expect(draw(90)).toMatch(/│ F \/ Alt\+h +Toggle keyboard help/);
   expect(draw(90)).toMatch(/│ Ctrl\+C +Quit anytime/);
   send(undefined, { meta: true, name: "h" });
@@ -520,6 +564,35 @@ test.each([false, true])(
       expect(readdirSync(directory)).toEqual(["config.json"]);
     }),
 );
+
+test("legacy bindings survive a settings save and prompt remaps survive reload", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    const legacy = { pageUp: "p", pageDown: ["tAb", "v"] };
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(file, JSON.stringify({ bindings: legacy }));
+    const document = await loadSettingsDocument();
+    const saved = await document.save({
+      ...document.draft,
+      mouseEnabled: false,
+    });
+    expect(JSON.parse(readFileSync(file, "utf8")).bindings).toEqual(legacy);
+    const reloaded = await loadSettingsDocument();
+    expect(reloaded.options).toEqual(saved.options);
+    expect(reloaded.options.bindings?.byAction.togglePrompt).toEqual(["P"]);
+    expect(reloaded.options.bindings?.byAction.nextPrompt).toEqual(["n"]);
+    expect(reloaded.options.bindings?.byKey.get("p")).toBe("pageup");
+    expect(reloaded.options.bindings?.byKey.get("Tab")).toBe("pagedown");
+
+    await reloaded.save({
+      ...reloaded.draft,
+      bindings: { ...legacy, togglePrompt: "x", nextPrompt: "z" },
+    });
+    const { byKey } = (await readMonitorConfig()).bindings;
+    expect(byKey.get("x")).toBe("p");
+    expect(byKey.get("z")).toBe("tab");
+    expect(byKey.has("P")).toBe(false);
+    expect(byKey.has("n")).toBe(false);
+  }));
 
 test("keeps the stored preset through CLI overlays until the editor changes it", () =>
   withSettingsDirectory(async (_base, directory, file) => {

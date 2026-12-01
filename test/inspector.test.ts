@@ -431,6 +431,11 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
 
   render();
   dashboard.key("enter");
+  const preview = render();
+  expect(preview).toContain("3 lines hidden · p expand");
+  expect(preview).not.toContain('"module": 2');
+  expect(preview).toContain('"sample": -0');
+  dashboard.key("p");
   const formatted = render();
   expect(formatted).toContain("Confirm the sample");
   expect(formatted).not.toContain("**Confirm the sample**");
@@ -449,6 +454,11 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
     '{"sample":-0}',
   ])
     expect(plain).toContain(value);
+  dashboard.key("p");
+  expect(render()).toContain("1 line hidden · p expand");
+  expect(transcript.turns[0].prompt).toBe(
+    '**Confirm the sample**\n\n```json\n{"module":2}\n```',
+  );
 });
 
 test("hard wraps long Unicode text without losing words, indentation or graphemes", () => {

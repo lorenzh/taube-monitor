@@ -2,6 +2,7 @@ import {
   type ColumnName,
   columnNames,
   commands,
+  keysForDraft,
   presetNames,
   resolveMonitorConfig,
   type SettingsDraft,
@@ -104,16 +105,6 @@ export function createSettingsEditor(
     }
   }
 
-  function presetBindings() {
-    return resolveMonitorConfig({ preset: settings.preset }).bindings.byAction;
-  }
-
-  function keysFor(action: ShortcutAction, defaults = presetBindings()) {
-    const keys = settings.bindings?.[action];
-    if (keys !== undefined) return Array.isArray(keys) ? keys : [keys];
-    return defaults[action];
-  }
-
   function setKeys(action: ShortcutAction, keys: string[]): undefined {
     settings.bindings ??= {};
     settings.bindings[action] = keys;
@@ -173,7 +164,7 @@ export function createSettingsEditor(
   }
 
   function bindingRows(action: ShortcutAction): Row[] {
-    const keys = keysFor(action);
+    const keys = keysForDraft(settings)[action];
     return [
       {
         label: "Add key",
@@ -272,10 +263,10 @@ export function createSettingsEditor(
   }
 
   function shortcutRows(): Row[] {
-    const defaults = presetBindings();
+    const byAction = keysForDraft(settings);
     return [
       ...actions.map((action) => {
-        const keys = keysFor(action, defaults);
+        const keys = byAction[action];
         return {
           label: actionLabel(action),
           value: clean(keys.join(", ")) || "(no keys)",
@@ -544,7 +535,10 @@ export function createSettingsEditor(
   function key(id: string): Result {
     if (id === "Escape") return "cancel";
     if (capture && binding) {
-      setKeys(binding, capture === "add" ? [...keysFor(binding), id] : [id]);
+      setKeys(
+        binding,
+        capture === "add" ? [...keysForDraft(settings)[binding], id] : [id],
+      );
       capture = undefined;
       hits.clear();
       return;

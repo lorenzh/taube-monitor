@@ -670,6 +670,72 @@ test("busy sections share rows and scroll independently at normal and narrow siz
   }
 });
 
+test("pages through a filtered list using the rows visible after each resize", () => {
+  const data = Array.from({ length: 60 }, (_, i) => {
+    const id = `run-${String(i).padStart(2, "0")}`;
+    return { ...active, id, acpSessionId: id, requestId: i % 2 ? "keep" : "" };
+  });
+  const ui = screen();
+  ui.draw(data);
+  ui.key("/");
+  ui.key("text:keep");
+  ui.key("end");
+  ui.key("enter");
+  const draw = (width: number, height: number) => ui.draw(data, width, height);
+  const tall = draw(100, 24);
+  const tallPage = tall.match(/run-\d+/g)?.length ?? 0;
+  expect(tallPage).toBeGreaterThan(1);
+  expect(tall).toContain(`1–${tallPage} of 30`);
+  expect(selectedRow(tall)).toContain("run-01");
+  ui.key("pagedown");
+  expect(selectedRow(draw(100, 24))).toContain(data[1 + 2 * tallPage].id);
+
+  const short = draw(32, 12);
+  const shortPage = short.match(/run-\d+/g)?.length ?? 0;
+  expect(shortPage).toBeGreaterThan(0);
+  expect(shortPage).toBeLessThan(tallPage);
+  ui.key("pageup");
+  expect(selectedRow(draw(32, 12))).toContain(
+    data[1 + 2 * (tallPage - shortPage)].id,
+  );
+  ui.key("end");
+  ui.key("pagedown");
+  expect(selectedRow(draw(32, 12))).toContain("run-59");
+  ui.key("home");
+  ui.key("pageup");
+  expect(selectedRow(draw(32, 12))).toContain("run-01");
+  draw(0, 0);
+  ui.key("pagedown");
+  expect(selectedRow(draw(32, 12))).toContain("run-03");
+});
+
+test("batched page keys use the section that holds the selection on each key", () => {
+  const data = Array.from({ length: 40 }, (_, i) => {
+    const id = `session-${String(i).padStart(2, "0")}`;
+    return { ...(i < 2 ? active : done), id, acpSessionId: id };
+  });
+  const ui = screen();
+  const [running, finished] = ui.draw(data).split("Finished sessions");
+  expect(running.match(/session-\d+/g)).toHaveLength(2);
+  const finishedPage = finished.match(/session-\d+/g)?.length ?? 0;
+  expect(finishedPage).toBeGreaterThan(2);
+  ui.key("down");
+  ui.key("pagedown");
+  ui.key("pagedown");
+  const pagedId = data[3 + finishedPage].id;
+  expect(selectedRow(ui.draw(data))).toContain(pagedId);
+  const updated = data.slice(1);
+  expect(selectedRow(ui.draw(updated))).toContain(pagedId);
+  ui.key("pageup");
+  ui.key("pageup");
+  expect(selectedRow(ui.draw(updated))).toContain("session-01");
+
+  ui.draw(updated, 32, 1);
+  ui.key("pagedown");
+  ui.key("pagedown");
+  expect(selectedRow(ui.draw(updated, 32, 1))).toContain("session-03");
+});
+
 test("uses arrows and the Back label for one-way navigation", () => {
   const ui = createDashboard();
   const data = [active, done];
