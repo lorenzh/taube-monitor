@@ -1,0 +1,305 @@
+import { dialogBounds, dialogMouse, overlayDialog } from "./dialog.ts";
+import {
+  type DashboardOptions,
+  defaultBindings,
+  type ShortcutAction,
+} from "./monitor-config.ts";
+import type { MonitorMouseEvent } from "./monitor-input.ts";
+import {
+  clip,
+  pad,
+  paint,
+  rule,
+  widthOf,
+  wrapText,
+} from "./terminal-chrome.ts";
+
+const keyLabels = new Map([
+  ["Up", "↑"],
+  ["Down", "↓"],
+  ["Left", "←"],
+  ["Right", "→"],
+  ["PageUp", "PgUp"],
+  ["PageDown", "PgDn"],
+]);
+
+export function keyLabel(key: string) {
+  return keyLabels.get(key) ?? key;
+}
+
+type Shortcut = readonly [
+  key: ShortcutAction | readonly [string],
+  meaning: string,
+];
+const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
+  [
+    "Navigation",
+    [
+      ["moveUp", "Previous session or scroll up"],
+      ["moveDown", "Next session or scroll down"],
+      ["openDetails", "Open session details"],
+      ["toggleDetails", "Open or close session details"],
+      ["back", "Return to the previous view"],
+    ],
+  ],
+  [
+    "Filters",
+    [
+      ["statusFilter", "Cycle status filter"],
+      ["harnessFilter", "Cycle harness"],
+      ["dispatcherFilter", "Cycle dispatcher"],
+      ["search", "Search ACP ID, Taube ID, alias, dispatcher or harness"],
+      ["clearFilters", "Clear all filters"],
+      [["Backspace"], "Erase a character in search"],
+      [["Enter"], "Accept search"],
+      [["Esc"], "Cancel search"],
+    ],
+  ],
+  [
+    "Details and Help",
+    [
+      [
+        "transcriptMode",
+        "Switch between Formatted and Plain in session details",
+      ],
+      ["pageUp", "Page up"],
+      ["pageDown", "Page down"],
+      ["firstLine", "Jump to first line"],
+      ["lastLine", "Jump to last line"],
+    ],
+  ],
+  [
+    "Monitor",
+    [
+      ["help", "Toggle keyboard help"],
+      [["Esc"], "Close help or details"],
+      [["F2"], "Open settings"],
+      ["quit", "Quit from the dashboard or details"],
+      [["Ctrl+C"], "Quit anytime"],
+    ],
+  ],
+];
+const mouseGroup = [
+  "Mouse",
+  [
+    [["Click"], "Open details from a session or use a footer shortcut"],
+    [["Wheel"], "Move selection or scroll details and help"],
+  ],
+] as const;
+
+function helpColumn(
+  width: number,
+  bindings: NonNullable<DashboardOptions["bindings"]>,
+  groups: readonly (readonly [string, readonly Shortcut[]])[],
+) {
+  const sections = groups.map(([title, entries]) => ({
+    title,
+    entries: entries.map(([keys, meaning]) => ({
+      keys:
+        typeof keys === "string"
+          ? bindings.byAction[keys].map(keyLabel).join(" / ")
+          : keys[0],
+      meaning,
+    })),
+  }));
+  const keyWidth = Math.min(
+    Math.floor((width * 2) / 5),
+    Math.max(
+      ...sections.flatMap(({ entries }) =>
+        entries.map(({ keys }) => widthOf(keys)),
+      ),
+    ),
+  );
+  const stacked = width < 24;
+  const lines: string[] = [];
+  for (const { title, entries } of sections) {
+    if (lines.length) lines.push("");
+    lines.push(paint(clip(title, width), "accent"));
+    for (const { keys, meaning } of entries) {
+      if (stacked) {
+        lines.push(
+          ...wrapText(keys, width).map((line) =>
+            paint(line.trim(), "shortcut"),
+          ),
+        );
+        const indent = width >= 8 ? "  " : "";
+        lines.push(
+          ...wrapText(meaning, width - indent.length).map(
+            (line) => indent + line.trim(),
+          ),
+        );
+      } else {
+        const labels = wrapText(keys, keyWidth);
+        const descriptions = wrapText(meaning, width - keyWidth - 2);
+        for (let i = 0; i < Math.max(labels.length, descriptions.length); i++)
+          lines.push(
+            `${pad(paint(labels[i]?.trim() ?? "", "shortcut"), keyWidth)}  ${descriptions[i]?.trim() ?? ""}`,
+          );
+      }
+    }
+  }
+  return lines;
+}
+
+function helpLines(
+  width: number,
+  bindings: NonNullable<DashboardOptions["bindings"]>,
+  mouseEnabled: boolean,
+) {
+  const pointer = mouseEnabled ? [mouseGroup] : [];
+  if (width < 86) return helpColumn(width, bindings, [...groups, ...pointer]);
+  const gap = "    ";
+  const leftWidth = Math.floor((width - gap.length) / 2);
+  const [navigation, filters, details, monitor] = groups;
+  const left = helpColumn(leftWidth, bindings, [
+    navigation,
+    details,
+    ...pointer,
+  ]);
+  const right = helpColumn(width - gap.length - leftWidth, bindings, [
+    filters,
+    monitor,
+  ]);
+  return Array.from({ length: Math.max(left.length, right.length) }, (_, i) =>
+    right[i] ? pad(left[i] ?? "", leftWidth) + gap + right[i] : (left[i] ?? ""),
+  );
+}
+
+export function createKeyboardHelp() {
+  let scroll = 0;
+  let capacity = 1;
+  let maxScroll = 0;
+  let hit:
+    | {
+        bounds: ReturnType<typeof dialogBounds>;
+        row: number;
+        column: number;
+        width: number;
+      }
+    | undefined;
+
+  function key(action: string) {
+    switch (action) {
+      case "?":
+      case "left":
+      case "escape":
+        return true;
+      case "up":
+      case "k":
+        scroll--;
+        break;
+      case "down":
+      case "j":
+        scroll++;
+        break;
+      case "pageup":
+        scroll -= capacity;
+        break;
+      case "pagedown":
+        scroll += capacity;
+        break;
+      case "home":
+        scroll = 0;
+        break;
+      case "end":
+        scroll = maxScroll;
+        break;
+    }
+    scroll = Math.max(0, Math.min(scroll, maxScroll));
+    return false;
+  }
+
+  function mouse(event: MonitorMouseEvent) {
+    if (!hit) return false;
+    const local = dialogMouse(event, hit.bounds);
+    if (!local) return false;
+    if (local.kind !== "click")
+      return key(local.kind === "wheelUp" ? "up" : "down");
+    return (
+      local.y === hit.row &&
+      local.x >= hit.column &&
+      local.x < hit.column + hit.width
+    );
+  }
+
+  function render(
+    background: string,
+    columns: number,
+    rows: number,
+    { bindings = defaultBindings, mouseEnabled = true }: DashboardOptions,
+  ) {
+    const preferredWidth = Math.min(
+      columns >= 100 ? 96 : 76,
+      columns >= 24 ? columns - 2 : columns,
+    );
+    const preferredHeight = rows >= 8 ? rows - 2 : rows;
+    const available = dialogBounds(
+      columns,
+      rows,
+      preferredWidth,
+      preferredHeight,
+    );
+    const { width } = available;
+    const framed = width >= 10 && available.height >= 4;
+    const border = framed ? 1 : 0;
+    const inset = framed && width >= 24 ? 2 : border;
+    const inside = width - 2 * inset;
+    const content = helpLines(inside, bindings, mouseEnabled);
+    const title = framed || available.height >= 3;
+    const chrome = Number(title) + 1 + border;
+    const bounds = dialogBounds(
+      columns,
+      rows,
+      preferredWidth,
+      Math.min(preferredHeight, content.length + chrome),
+    );
+    capacity = bounds.height - chrome;
+    maxScroll = Math.max(0, content.length - capacity);
+    scroll = Math.min(scroll, maxScroll);
+
+    const close =
+      ["Esc Close", ...(mouseEnabled ? ["Close"] : []), "Esc", "×"].find(
+        (label) => widthOf(label) <= inside,
+      ) ?? "";
+    const lines: string[] = [];
+    const row = (line: string) =>
+      paint(framed ? pad("│", inset) : "", "edge") +
+      pad(line, inside) +
+      paint(framed ? `${" ".repeat(inset - 1)}│` : "", "edge");
+    if (title)
+      lines.push(
+        framed
+          ? rule(clip("Keyboard help", width - 5), "", width)
+          : paint(clip("Keyboard help", width), "accent"),
+      );
+    lines.push(...content.slice(scroll, scroll + capacity).map(row));
+    const primary = (action: ShortcutAction) =>
+      keyLabel(bindings.byAction[action][0]);
+    const step = `${primary("moveUp")}/${primary("moveDown")}`;
+    const page = `${primary("pageUp")}/${primary("pageDown")}`;
+    const hint =
+      maxScroll && capacity > 0
+        ? ([`${step} scroll  ${page} page`, `${step} scroll`, step].find(
+            (text) => widthOf(text) + widthOf(close) + 2 <= inside,
+          ) ?? "")
+        : "";
+    hit = {
+      bounds,
+      row: lines.length + 1,
+      column: inset + 1,
+      width: widthOf(close),
+    };
+    lines.push(
+      row(
+        pad(
+          paint(close, mouseEnabled ? "focus" : "title"),
+          inside - widthOf(hint),
+        ) + paint(hint, "edge"),
+      ),
+    );
+    if (framed) lines.push(paint(`╰${"─".repeat(width - 2)}╯`, "edge"));
+    return overlayDialog(background, lines.join("\n"), bounds);
+  }
+
+  return { key, mouse, render };
+}

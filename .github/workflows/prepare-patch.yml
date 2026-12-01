@@ -1,4 +1,4 @@
-name: Prepare patch and publish npm package
+name: Prepare version and publish npm package
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
-      - name: Prepare the patch from the trusted base
+      - name: Prepare the version from the trusted base
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.number }}

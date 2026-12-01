@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
@@ -107,6 +107,7 @@ test("resolves every legacy column alias without changing its position", () => {
 
 test.each([
   [null, /JSON object/],
+  [{ mouseEnabled: "false" }, /must be a boolean/],
   [{ preset: "unknown" }, /Unknown keyboard preset/],
   [{ bindings: [] }, /bindings must be an object/],
   [{ bindings: { fake: "x" } }, /unknown action/],
@@ -134,7 +135,7 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   const options = resolveMonitorConfig({
     preset: "emacs",
     bindings: {
-      help: "F",
+      help: ["F", "Alt+H"],
       moveDown: "n",
       openDetails: "o",
       back: "b",
@@ -175,10 +176,16 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   expect(draw(12).split("\n").at(-1)).toContain("F help");
   expect(send("?")).toBeUndefined();
   send("F");
-  expect(draw()).toContain("F  Toggle keyboard help");
-  expect(draw()).toContain("b  Return to the previous view");
-  expect(draw()).toContain("Ctrl+C  Quit anytime");
-  send(undefined, { name: "escape", meta: true });
+  expect(draw(90)).toMatch(/│ b +Return to the previous view/);
+  expect(draw(90)).toContain("Alt+v/Ctrl+v page");
+  send("\x16", { ctrl: true, name: "v" });
+  expect(draw(90)).toMatch(/│ F \/ Alt\+h +Toggle keyboard help/);
+  expect(draw(90)).toMatch(/│ Ctrl\+C +Quit anytime/);
+  send(undefined, { meta: true, name: "h" });
+  expect(dashboard.isHelping()).toBe(false);
+  send("F");
+  send("b");
+  expect(dashboard.isHelping()).toBe(false);
 
   const row =
     draw()
@@ -218,14 +225,22 @@ test("loads optional config from home and XDG and diagnoses errors before requir
   const xdg = join(home, "xdg");
   const xdgConfig = join(xdg, "taube-monitor");
   const xdgLegacy = join(xdg, "flugbuch");
-  const run = (xdgHome: string, ...args: string[]) =>
+  const taube = join(home, "shared");
+  const runWithHome = (taubeHome: string, xdgHome: string, ...args: string[]) =>
     Bun.spawnSync([process.execPath, "src/cli.ts", "--monitor", ...args], {
       cwd: `${import.meta.dir}/..`,
-      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: xdgHome },
+      env: {
+        ...process.env,
+        HOME: home,
+        LOSOFT_TABE_HOME: taubeHome,
+        XDG_CONFIG_HOME: xdgHome,
+      },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
     });
+  const run = (xdgHome: string, ...args: string[]) =>
+    runWithHome(taube, xdgHome, ...args);
 
   try {
     mkdirSync(homeConfig, { recursive: true });
@@ -281,6 +296,18 @@ test("loads optional config from home and XDG and diagnoses errors before requir
     expect(
       run(xdg, "--dispatcher", "demo", "--preset", "emacs").stderr.toString(),
     ).toContain(noTerminal);
+
+    const defaultMonitor = join(home, ".taube", "monitor");
+    const sharedMonitor = join(taube, "monitor");
+    mkdirSync(defaultMonitor, { recursive: true });
+    mkdirSync(sharedMonitor, { recursive: true });
+    writeFileSync(join(defaultMonitor, "config.json"), "{");
+    writeFileSync(join(sharedMonitor, "config.json"), "{}");
+    expect(runWithHome("", xdg, "--demo").stderr.toString()).toContain(
+      "Malformed JSON",
+    );
+    writeFileSync(file, "{");
+    expect(run(xdg, "--demo").stderr.toString()).toContain(noTerminal);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -289,16 +316,22 @@ test("loads optional config from home and XDG and diagnoses errors before requir
 async function withSettingsDirectory(
   run: (base: string, directory: string, file: string) => Promise<void>,
 ) {
-  const root = mkdtempSync(join(tmpdir(), "flugbuch-settings-"));
+  const root = mkdtempSync(join(tmpdir(), "taube-monitor-settings-"));
   const base = join(root, "xdg");
-  const directory = join(base, "taube-monitor");
-  const previous = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = base;
+  const taube = join(root, ".taube");
+  const directory = join(taube, "monitor");
+  const env = { HOME: root, XDG_CONFIG_HOME: base, LOSOFT_TABE_HOME: taube };
+  const previous = Object.keys(env).map(
+    (key) => [key, process.env[key]] as const,
+  );
+  Object.assign(process.env, env);
   try {
     await run(base, directory, join(directory, "config.json"));
   } finally {
-    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
-    else process.env.XDG_CONFIG_HOME = previous;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     rmSync(root, { recursive: true, force: true });
   }
 }
@@ -308,6 +341,7 @@ test("loads without creating directories and round-trips repeated saves", () =>
     const document = await loadSettingsDocument();
     expect(document.draft).toEqual({ preset: "default" });
     expect(existsSync(base)).toBe(false);
+    expect(existsSync(dirname(directory))).toBe(false);
 
     const first = await document.save({
       ...document.draft,
@@ -332,46 +366,51 @@ test("loads without creating directories and round-trips repeated saves", () =>
     expect(readdirSync(directory)).toEqual(["config.json"]);
   }));
 
-test("migrates only on explicit save and preserves stored settings under a CLI preset", () =>
-  withSettingsDirectory(async (base, directory, file) => {
-    const legacy = join(base, "flugbuch", "config.json");
-    mkdirSync(join(base, "flugbuch"), { recursive: true });
-    const original =
-      '{"preset":"vim","bindings":{"quit":"x"},"columns":["destination","flight","status"]}';
-    writeFileSync(legacy, original);
-    const columns = ["directory", "alias", "status"];
-    const document = await loadSettingsDocument("emacs");
-    expect(document.draft).toEqual({
-      preset: "emacs",
-      bindings: { quit: "x" },
-      columns,
-    });
-    expect((await readMonitorConfig()).columns).toEqual(columns);
-    expect(existsSync(directory)).toBe(false);
-    await expect(
-      document.save({ ...document.draft, bindings: { quit: "f" } }),
-    ).rejects.toThrow(/Duplicate keyboard binding/);
-    expect(existsSync(directory)).toBe(false);
+test.each(["taube-monitor", "flugbuch"])(
+  "migrates only on explicit save and preserves stored settings under a CLI preset (%s)",
+  (legacyName) =>
+    withSettingsDirectory(async (base, directory, file) => {
+      const legacy = join(base, legacyName, "config.json");
+      mkdirSync(join(base, legacyName), { recursive: true });
+      const original =
+        '{"preset":"vim","bindings":{"quit":"x"},"columns":["destination","flight","status"]}';
+      writeFileSync(legacy, original);
+      const columns = ["directory", "alias", "status"];
+      const document = await loadSettingsDocument("emacs");
+      expect(document.draft).toEqual({
+        preset: "emacs",
+        bindings: { quit: "x" },
+        columns,
+      });
+      expect((await readMonitorConfig()).columns).toEqual(columns);
+      expect(existsSync(directory)).toBe(false);
+      await expect(
+        document.save({ ...document.draft, bindings: { quit: "f" } }),
+      ).rejects.toThrow(/Duplicate keyboard binding/);
+      expect(existsSync(directory)).toBe(false);
 
-    await document.save(document.draft);
-    expect(readFileSync(legacy, "utf8")).toBe(original);
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-      preset: "vim",
-      bindings: { quit: "x" },
-      columns,
-    });
-    writeFileSync(legacy, "invalid JSON");
-    expect((await readMonitorConfig()).columns).toEqual(columns);
-    await document.save({ ...document.draft, columns: ["finished"] });
-    expect((await loadSettingsDocument()).draft.columns).toEqual(["finished"]);
-  }));
+      await document.save(document.draft);
+      expect(readFileSync(legacy, "utf8")).toBe(original);
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+        preset: "vim",
+        bindings: { quit: "x" },
+        columns,
+      });
+      writeFileSync(legacy, "invalid JSON");
+      expect((await readMonitorConfig()).columns).toEqual(columns);
+      await document.save({ ...document.draft, columns: ["finished"] });
+      expect((await loadSettingsDocument()).draft.columns).toEqual([
+        "finished",
+      ]);
+    }),
+);
 
 test("rejects malformed, invalid, and unreadable new configs even with a valid legacy file", () =>
   withSettingsDirectory(async (base, directory, file) => {
     const legacyDirectory = join(base, "flugbuch");
     mkdirSync(legacyDirectory, { recursive: true });
     writeFileSync(join(legacyDirectory, "config.json"), '{"preset":"vim"}');
-    mkdirSync(directory);
+    mkdirSync(directory, { recursive: true });
     for (const [source, error] of [
       ["{", /Malformed JSON/],
       ['{"columns":["flight","alias"]}', /duplicate column/],
@@ -386,28 +425,66 @@ test("rejects malformed, invalid, and unreadable new configs even with a valid l
     await expect(loadSettingsDocument()).rejects.toThrow(/Unable to read/);
   }));
 
-test("rejects a migration when the fallback changes after loading", () =>
+test.each(["taube-monitor", "flugbuch"])(
+  "rejects a migration when the fallback changes after loading (%s)",
+  (legacyName) =>
+    withSettingsDirectory(async (base, _directory, file) => {
+      const legacyDirectory = join(base, legacyName);
+      const legacy = join(legacyDirectory, "config.json");
+      const absent = await loadSettingsDocument();
+      mkdirSync(legacyDirectory, { recursive: true });
+      writeFileSync(legacy, '{"preset":"vim"}');
+      const original = await loadSettingsDocument();
+      writeFileSync(legacy, '{"preset":"emacs"}');
+      const edited = await loadSettingsDocument();
+      for (const [document, current] of [
+        [original, '{"preset":"emacs"}'],
+        [edited, undefined],
+        [absent, '{"preset":"vim"}'],
+      ] as const) {
+        if (current === undefined) rmSync(legacy);
+        else writeFileSync(legacy, current);
+        await expect(document.save(document.draft)).rejects.toThrow(
+          /changed outside the editor/,
+        );
+        expect(existsSync(file)).toBe(false);
+      }
+    }),
+);
+
+test("rejects a migration when a higher-priority fallback appears after loading", () =>
   withSettingsDirectory(async (base, _directory, file) => {
-    const legacyDirectory = join(base, "flugbuch");
-    const legacy = join(legacyDirectory, "config.json");
-    const absent = await loadSettingsDocument();
-    mkdirSync(legacyDirectory, { recursive: true });
-    writeFileSync(legacy, '{"preset":"vim"}');
-    const original = await loadSettingsDocument();
-    writeFileSync(legacy, '{"preset":"emacs"}');
-    const edited = await loadSettingsDocument();
-    for (const [document, current] of [
-      [original, '{"preset":"emacs"}'],
-      [edited, undefined],
-      [absent, '{"preset":"vim"}'],
-    ] as const) {
-      if (current === undefined) rmSync(legacy);
-      else writeFileSync(legacy, current);
-      await expect(document.save(document.draft)).rejects.toThrow(
-        /changed outside the editor/,
-      );
-      expect(existsSync(file)).toBe(false);
-    }
+    const older = join(base, "flugbuch", "config.json");
+    const newer = join(base, "taube-monitor", "config.json");
+    mkdirSync(dirname(older), { recursive: true });
+    mkdirSync(dirname(newer), { recursive: true });
+    const original = '{"preset":"vim"}';
+    writeFileSync(older, original);
+    const document = await loadSettingsDocument();
+    expect(document.draft.preset).toBe("vim");
+
+    // Both paths initially resolve to the same snapshot.
+    symlinkSync(older, newer);
+    await expect(document.save(document.draft)).rejects.toThrow(
+      /changed outside the editor/,
+    );
+    expect(existsSync(file)).toBe(false);
+    expect(readFileSync(older, "utf8")).toBe(original);
+    expect(lstatSync(newer).isSymbolicLink()).toBe(true);
+
+    rmSync(newer);
+    writeFileSync(newer, '{"preset":"emacs"}');
+    expect((await readMonitorConfig()).bindings.byAction.moveDown).toEqual([
+      "Ctrl+n",
+      "Down",
+    ]);
+    const preferred = await loadSettingsDocument();
+    expect(preferred.draft.preset).toBe("emacs");
+    writeFileSync(older, "{");
+    await preferred.save(preferred.draft);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ preset: "emacs" });
+    expect(readFileSync(older, "utf8")).toBe("{");
+    expect(readFileSync(newer, "utf8")).toBe('{"preset":"emacs"}');
   }));
 
 test.each([false, true])(
@@ -420,7 +497,7 @@ test.each([false, true])(
       const original = '{"preset":"vim","columns":["flight"]}';
       writeFileSync(legacy, original);
       if (hasCurrent) {
-        mkdirSync(directory);
+        mkdirSync(directory, { recursive: true });
         writeFileSync(file, original);
       }
       const [first, second] = await Promise.all([
@@ -539,9 +616,9 @@ test("rejects config edits, deletion, and creation since the document loaded", (
   }));
 
 test("a failed directory setup reports a safe error and can be retried", () =>
-  withSettingsDirectory(async (base, directory) => {
+  withSettingsDirectory(async (_base, directory) => {
     const document = await loadSettingsDocument();
-    mkdirSync(base);
+    mkdirSync(dirname(directory));
     writeFileSync(directory, "existing data");
     await expect(document.save(document.draft)).rejects.toThrow(
       /^Unable to save monitor config\.json\.$/,
@@ -576,9 +653,9 @@ test.skipIf(process.getuid?.() === 0)(
 );
 
 test("saving a linked config updates the target and preserves its link and permissions", () =>
-  withSettingsDirectory(async (base, directory, file) => {
+  withSettingsDirectory(async (_base, directory, file) => {
     mkdirSync(directory, { recursive: true });
-    const target = join(base, "original.json");
+    const target = join(directory, "original.json");
     writeFileSync(target, '{"preset":"vim"}');
     symlinkSync(target, file);
     const document = await loadSettingsDocument();
@@ -592,22 +669,44 @@ test("saving a linked config updates the target and preserves its link and permi
     });
   }));
 
-test("rejects a save through a new config symlink to the legacy file", () =>
-  withSettingsDirectory(async (base, directory, file) => {
-    const legacyDirectory = join(base, "flugbuch");
-    const legacy = join(legacyDirectory, "config.json");
-    mkdirSync(legacyDirectory, { recursive: true });
-    mkdirSync(directory);
-    const original = '{"preset":"vim","columns":["flight"]}';
-    writeFileSync(legacy, original);
-    symlinkSync(legacy, file);
+test.each(["taube-monitor", "flugbuch"])(
+  "rejects a save through a new config symlink to the legacy file (%s)",
+  (legacyName) =>
+    withSettingsDirectory(async (base, directory, file) => {
+      const legacyDirectory = join(base, legacyName);
+      const legacy = join(legacyDirectory, "config.json");
+      mkdirSync(legacyDirectory, { recursive: true });
+      mkdirSync(directory, { recursive: true });
+      const original = '{"preset":"vim","columns":["flight"]}';
+      writeFileSync(legacy, original);
+      symlinkSync(legacy, file);
 
-    const document = await loadSettingsDocument();
-    expect(document.draft.columns).toEqual(["alias"]);
-    await expect(document.save(document.draft)).rejects.toThrow(/share a path/);
-    expect(readFileSync(legacy, "utf8")).toBe(original);
-    expect(readdirSync(directory)).toEqual(["config.json"]);
-  }));
+      const document = await loadSettingsDocument();
+      expect(document.draft.columns).toEqual(["alias"]);
+      await expect(document.save(document.draft)).rejects.toThrow(
+        /share a path/,
+      );
+      expect(readFileSync(legacy, "utf8")).toBe(original);
+      expect(readdirSync(directory)).toEqual(["config.json"]);
+    }),
+);
+
+test.each(["taube-monitor", "flugbuch"])(
+  "rejects a first save through a directory symlink into %s",
+  (legacyName) =>
+    withSettingsDirectory(async (base, directory, file) => {
+      const legacyDirectory = join(base, legacyName);
+      mkdirSync(legacyDirectory, { recursive: true });
+      mkdirSync(dirname(directory), { recursive: true });
+      symlinkSync(legacyDirectory, directory, "dir");
+      const document = await loadSettingsDocument();
+      await expect(document.save(document.draft)).rejects.toThrow(
+        /share a path/,
+      );
+      expect(existsSync(file)).toBe(false);
+      expect(readdirSync(legacyDirectory)).toEqual([]);
+    }),
+);
 
 test("settings open from their footer and reconfigure the active dashboard in place", () => {
   const ui = createDashboard();

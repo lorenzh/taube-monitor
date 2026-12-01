@@ -1,6 +1,7 @@
 import { posix, win32 } from "node:path";
 import { type Session, statuses } from "./events.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
+import { createKeyboardHelp, keyLabel } from "./keyboard-help.ts";
 import {
   type ColumnName,
   columnNames,
@@ -19,6 +20,7 @@ import {
   rule,
   sectionRule,
   selectionMarker,
+  type Tone,
   terminalFrame,
   widthOf,
   wrapText,
@@ -338,13 +340,8 @@ function statusText(
   marked = false,
   focused = false,
 ) {
-  const mark = marked ? `${paint(statusMarks[status], status)} ` : "";
-  const word = focused
-    ? paint(text, "focus")
-    : status === "failed"
-      ? paint(text, "title")
-      : text;
-  return mark + word;
+  const value = marked ? `${statusMarks[status]} ${text}` : text;
+  return paint(value, focused ? "focus" : status);
 }
 
 function sessionRow(
@@ -364,8 +361,10 @@ function sessionRow(
           statusText(session.status, text, width >= 13, focused),
           width,
         );
-      const styled = focused ? paint(text, "focus") : text;
-      return pad(styled, width);
+      if (focused) return pad(paint(text, "focus"), width);
+      if (name === "project" || name === "harness")
+        return pad(paint(text, name), width);
+      return pad(text, width);
     },
   );
   return paint(selectionMarker(selected), "title") + cells.join(layout.gap);
@@ -548,6 +547,16 @@ function transcriptLines(
   }
   if (!view.turns.length) return [...rows, ...wrapLine("No turns yet.", width)];
 
+  function turnHeading(label: string, tone: "prompt" | "answer") {
+    const title = clip(label, width, "");
+    const ruleWidth = width - widthOf(title) - 1;
+    return (
+      paint(title, tone) +
+      (ruleWidth > 0 ? ` ${paint("━".repeat(ruleWidth), "edge")}` : "")
+    );
+  }
+  const promptHeading = turnHeading("Prompt", "prompt");
+  const answerHeading = turnHeading("Answer", "answer");
   for (const turn of view.turns) {
     if (rows.length) rows.push("");
     const time =
@@ -563,22 +572,45 @@ function transcriptLines(
     rows.push(...wrapLine(time, width));
     if (turn.messageId)
       rows.push(...wrapLine(`Message ${clean(turn.messageId)}`, width));
-    for (const [role, text, bar, rail] of [
-      ["Prompt", turn.prompt, "━", "┃"],
-      ["Answer", turn.response, "┄", "┆"],
-    ] as const) {
-      const label = clip(role, width, "");
-      const remaining = width - widthOf(label);
-      const rule = remaining > 0 ? ` ${bar.repeat(remaining - 1)}` : "";
-      rows.push(paint(label, "title") + paint(rule, "edge"));
-
-      // Repeat the role marker so readers keep their place inside long turns.
-      const guide = width >= 8 ? `${rail} ` : "";
-      for (const line of turnText(text, width - widthOf(guide), mode, colors))
-        rows.push(paint(guide, "edge") + line);
-    }
+    const promptIndent = width >= 8 ? "  " : "";
+    rows.push(promptHeading);
+    for (const line of turnText(
+      turn.prompt,
+      width - promptIndent.length,
+      mode,
+      colors,
+    ))
+      rows.push(line ? promptIndent + line : "");
+    rows.push("", answerHeading);
+    for (const line of turnText(turn.response, width, mode, colors))
+      rows.push(line);
   }
   return rows;
+}
+
+function contextSummary(
+  context: MonitorSession["contextWindow"],
+  width: number,
+) {
+  if (!context) return wrapText("Context  —", width);
+  const fraction = context.used / context.size;
+  const percent = `${Math.round(fraction * 100)}%`;
+  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")} tokens`;
+  const tone =
+    fraction >= 0.95 ? "failed" : fraction >= 0.8 ? "interrupted" : "accent";
+  const label = "Context  ";
+  const available = width - widthOf(label + percent + count) - 4;
+  if (available < 8) {
+    // Wrap before styling so even a split label fits a very narrow terminal.
+    return wrapText(`${label}${percent}  ${count}`, width).map((line) =>
+      line.replace(percent, (value) => paint(value, tone)),
+    );
+  }
+  const cells = Math.min(20, available);
+  const filled = Math.round(Math.min(1, fraction) * cells);
+  const gauge =
+    paint("━".repeat(filled), tone) + paint("┄".repeat(cells - filled), "edge");
+  return [`${label}${paint(percent, tone)}  ${gauge}  ${count}`];
 }
 
 function detailLines(
@@ -586,70 +618,45 @@ function detailLines(
   width: number,
   now: number,
   transcript: string[],
-  turnCount?: number,
 ) {
-  const context = session.contextWindow;
-  const tokens = (n: number) => n.toLocaleString("en-US");
   const harness = [
-    ["Harness", session.target],
+    ["Harness", session.target, "harness"],
     ["Model", session.model],
     ["Effort", session.effort],
-    [
-      "Context",
-      context
-        ? `${tokens(context.used)} / ${tokens(context.size)} tokens (${Math.round((context.used / context.size) * 100)}%)`
-        : "—",
-    ],
   ] as const;
   const status = [
-    ["Status", session.status],
+    ["Status", session.status, session.status],
     ["Duration", elapsed(session, now)],
     ["Started", session.startedAt],
     ["Finished", session.finishedAt],
     ["Exit code", session.exitCode],
   ] as const;
   const identityAndPaths = [
-    ["ACP session", session.acpSessionId ?? "—"],
+    ["ACP session", session.acpSessionId ?? "—", "title"],
     ["Taube ID", session.id],
     ["Alias", session.requestId],
     ["Dispatcher", session.dispatcher],
-    ["Project", session.dispatcherProject ?? "unknown"],
+    ["Project", session.dispatcherProject ?? "unknown", "project"],
     ["Caller cwd", session.dispatcherCwd ?? "unknown"],
     ["Target cwd", session.cwd],
   ] as const;
   const fields = (
-    entries: readonly (readonly [string, string | number | undefined])[],
+    entries: readonly (readonly [string, string | number | undefined, Tone?])[],
     columns: number,
     labelWidth = columns >= 28 ? 11 : 0,
   ) =>
-    entries.flatMap(([label, value]) => {
+    entries.flatMap(([label, value, role]) => {
       if (value === undefined) return [];
       const prefix = `${label.padEnd(labelWidth)} `;
       const rows = wrapText(prefix + clean(String(value)), columns);
       // Wrap plain text first so controls never consume cells or split a grapheme.
       if (rows[0].startsWith(prefix)) {
-        const firstValue = rows[0].slice(prefix.length);
-        const styled =
-          label === "ACP session"
-            ? paint(firstValue, "title")
-            : label === "Status"
-              ? statusText(session.status, firstValue)
-              : firstValue;
-        rows[0] = paint(label, "label") + prefix.slice(label.length) + styled;
-      }
-      if (label === "Context" && context) {
-        const indent = Math.max(labelWidth, label.length) + 1;
-        const cells = Math.min(24, columns - indent);
-        if (cells >= 4) {
-          const filled = Math.round(
-            Math.min(1, context.used / context.size) * cells,
-          );
-          rows.push(
-            " ".repeat(indent) +
-              paint("█".repeat(filled), "title") +
-              paint("░".repeat(cells - filled), "edge"),
-          );
-        }
+        const style = (text: string) => (role ? paint(text, role) : text);
+        rows[0] =
+          paint(label, "label") +
+          prefix.slice(label.length) +
+          style(rows[0].slice(prefix.length));
+        return [rows[0], ...rows.slice(1).map(style)];
       }
       return rows;
     });
@@ -673,63 +680,18 @@ function detailLines(
   }
 
   return [
+    ...contextSummary(session.contextWindow, width),
     ...fields(identityAndPaths, width, width >= 56 ? 17 : width >= 28 ? 11 : 0),
     ...(width >= 76 ? [""] : []),
     ...metadata,
-    sectionRule(
-      "Turns",
-      turnCount === undefined ? "" : String(turnCount),
-      width,
-    ),
+    "",
     ...transcript,
   ];
 }
 
-const keyLabels = new Map([
-  ["Up", "↑"],
-  ["Down", "↓"],
-  ["Left", "←"],
-  ["Right", "→"],
-  ["PageUp", "PgUp"],
-  ["PageDown", "PgDn"],
-]);
-
-const helpActions = [
-  ["help", "Toggle keyboard help"],
-  ["moveUp", "Previous session or scroll up"],
-  ["moveDown", "Next session or scroll down"],
-  ["statusFilter", "Cycle status filter"],
-  ["harnessFilter", "Cycle harness"],
-  ["dispatcherFilter", "Cycle dispatcher"],
-  ["search", "Search ACP ID, Taube ID, alias, dispatcher or harness"],
-  ["clearFilters", "Clear all filters"],
-  ["openDetails", "Open session details"],
-  ["toggleDetails", "Open or close session details"],
-  ["back", "Return to the previous view"],
-  ["transcriptMode", "Switch between Formatted and Plain in session details"],
-  ["pageUp", "Page up in details"],
-  ["pageDown", "Page down in details"],
-  ["firstLine", "Jump to first line in details"],
-  ["lastLine", "Jump to last line in details"],
-  ["quit", "Quit outside search"],
-] as const satisfies readonly [ShortcutAction, string][];
-
-function keyboardGuide(bindings = defaultBindings) {
-  const label = (key: string) => keyLabels.get(key) ?? key;
+function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
   const primary = (action: ShortcutAction) =>
-    label(bindings.byAction[action][0]);
-  const help = [
-    ...helpActions.map(
-      ([action, description]) =>
-        `${bindings.byAction[action].map(label).join(" / ")}  ${description}`,
-    ),
-    "Search: type to filter · Backspace erases · Enter saves · Esc cancels",
-    "Esc  Close help or details",
-    "Ctrl+C  Quit anytime",
-    "F2  Open settings",
-    "Click a session to open details or click the back shortcut to return",
-    "Wheel  Move selection or scroll details and help",
-  ];
+    keyLabel(bindings.byAction[action][0]);
   const movement = `${primary("moveUp")}/${primary("moveDown")}`;
   const helpHint = `${primary("help")} help`;
   const searchHint = `${primary("search")} search`;
@@ -744,7 +706,7 @@ function keyboardGuide(bindings = defaultBindings) {
   const clearHint = `${primary("clearFilters")} clear`;
   function footer(
     width: number,
-    view: "overview" | "details" | "help",
+    view: "overview" | "details",
     filtered: boolean,
   ) {
     const back = `${primary("back")} back`;
@@ -778,7 +740,7 @@ function keyboardGuide(bindings = defaultBindings) {
       navigation.push(
         clip(back, width - (tools.length ? widthOf(settingsLabel) + 2 : 0)),
       );
-      if (view === "details") offer(filters, modeHint);
+      offer(filters, modeHint);
       offer(navigation, `${movement} scroll`);
       offer(tools, helpHint, true);
     }
@@ -795,18 +757,18 @@ function keyboardGuide(bindings = defaultBindings) {
       backWidth: view === "overview" ? 0 : widthOf(navigation[0]),
     };
   }
-  return { primary, help, footer };
+  return { primary, footer };
 }
 
 const settingsLabel = "F2 settings";
 
 export function createDashboard(options: DashboardOptions = {}) {
-  let guide = keyboardGuide(options.bindings);
+  let guide = keyboardGuide(options);
   let settingsFooter: { row: number; column: number } | undefined;
 
   function configure(next: DashboardOptions) {
     options = next;
-    guide = keyboardGuide(next.bindings);
+    guide = keyboardGuide(next);
   }
   let previousSnapshot: MonitorSession[] | undefined;
   let ordered: MonitorSession[] = [];
@@ -821,7 +783,6 @@ export function createDashboard(options: DashboardOptions = {}) {
         selectedId?: string;
         index: number;
         details: boolean;
-        helping: boolean;
       }
     | undefined;
   let index = 0;
@@ -836,7 +797,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   );
   let details = false;
   let mode: TranscriptMode = "Formatted";
-  let helping = false;
+  let help: ReturnType<typeof createKeyboardHelp> | undefined;
   let scroll = 0;
   let pageSize = 1;
   const sessionRows = new Map<number, string>();
@@ -851,7 +812,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   >();
 
   function inspectedSessionId() {
-    return details && !helping && !beforeSearch ? selectedId : undefined;
+    return details && !beforeSearch ? selectedId : undefined;
   }
 
   function inspectedLines(
@@ -878,13 +839,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       };
       if (view) wrapped.set(view, cached);
     }
-    return detailLines(
-      session,
-      width,
-      now,
-      cached.lines,
-      view?.kind === "ready" ? view.turns.length : undefined,
-    );
+    return detailLines(session, width, now, cached.lines);
   }
 
   function select(next: number) {
@@ -937,9 +892,13 @@ export function createDashboard(options: DashboardOptions = {}) {
   }
 
   function key(key: string) {
+    if (help) {
+      if (help.key(key)) help = undefined;
+      return;
+    }
     if (beforeSearch) {
       if (key === "escape") {
-        ({ query, selectedId, index, details, helping } = beforeSearch);
+        ({ query, selectedId, index, details } = beforeSearch);
         beforeSearch = undefined;
       } else if (key === "enter") {
         beforeSearch = undefined;
@@ -964,14 +923,18 @@ export function createDashboard(options: DashboardOptions = {}) {
       refresh();
       return;
     }
+    if (key === "?") {
+      help = createKeyboardHelp();
+      return;
+    }
     const step =
       key === "up" || key === "k" ? -1 : key === "down" || key === "j" ? 1 : 0;
     if (step) {
-      if (helping || details) scroll = Math.max(0, scroll + step);
+      if (details) scroll = Math.max(0, scroll + step);
       else select(index + step);
       return;
     }
-    if (details && !helping) {
+    if (details) {
       if (key === "m") {
         mode = mode === "Formatted" ? "Plain" : "Formatted";
         return;
@@ -988,13 +951,10 @@ export function createDashboard(options: DashboardOptions = {}) {
         return;
       }
     }
-    if (key === "?") helping = !helping;
-    else if (key === "escape" || key === "left") {
-      if (helping) helping = false;
-      else details = false;
+    if (key === "escape" || key === "left") {
+      details = false;
     } else if (key === "/") {
-      beforeSearch = { query, selectedId, index, details, helping };
-      helping = false;
+      beforeSearch = { query, selectedId, index, details };
       details = false;
     } else if (key === "c") {
       statusIndex = 0;
@@ -1002,19 +962,22 @@ export function createDashboard(options: DashboardOptions = {}) {
       dispatcher = undefined;
       query = "";
       refresh();
-    } else if (!helping && ["f", "h", "d"].includes(key)) {
+    } else if (["f", "h", "d"].includes(key)) {
       if (key === "f") statusIndex = (statusIndex + 1) % statusFilters.length;
       if (key === "h") harness = cycle("target", harness);
       if (key === "d") dispatcher = cycle("dispatcher", dispatcher);
       refresh();
-    } else if (key === "right" && !details && !helping && visible.length)
-      details = true;
-    else if (key === "enter" && !helping && visible.length) details = !details;
+    } else if (key === "right" && !details && visible.length) details = true;
+    else if (key === "enter" && visible.length) details = !details;
     else return;
     scroll = 0;
   }
 
   function mouse(event: MonitorMouseEvent) {
+    if (help) {
+      if (options.mouseEnabled !== false && help.mouse(event)) help = undefined;
+      return;
+    }
     if (beforeSearch) return;
     if (
       event.kind === "click" &&
@@ -1028,7 +991,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       key(event.kind === "wheelUp" ? "up" : "down");
       return;
     }
-    if (details || helping) {
+    if (details) {
       if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
         key("left");
       return;
@@ -1050,13 +1013,14 @@ export function createDashboard(options: DashboardOptions = {}) {
     rows: number,
     now: number,
     transcript?: Transcript,
+    showHelp = true,
   ) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
       ordered = [...sessions].sort(sessionOrder);
       refresh();
     }
-    const { primary, help } = guide;
+    const { primary } = guide;
     sessionRows.clear();
     settingsFooter = undefined;
     backRow = 0;
@@ -1089,36 +1053,32 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (harness !== undefined) entries.push(["Harness", harness]);
     if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
     if (query && !beforeSearch) entries.push(["Search", query]);
-    if ((helping || inspecting) && height >= 3)
+    if (inspecting && height >= 3)
       lines.push(
-        helping
-          ? rule("Keyboard help", "", width, framed)
-          : width >= widthOf(`Session details · ${mode}`)
-            ? rule("Session details", mode, width, framed)
-            : clip(mode, width),
+        width >= widthOf(`Session details · ${mode}`)
+          ? rule("Session details", mode, width, framed)
+          : clip(mode, width),
       );
     const footer = height >= 3 || (beforeSearch !== undefined && height >= 2);
     const filtered = Boolean(entries.length || query || beforeSearch);
     const feedback =
-      filtered && !inspecting && !helping
+      filtered && !inspecting
         ? `${visible.length}/${sessions.length} visible`
         : "";
     const room = height - lines.length - Number(footer) - Number(framed);
-    const filterRoom = room - (helping || inspecting ? 1 : 4);
+    const filterRoom = room - (inspecting ? 1 : 4);
     if (filterRoom > 0)
       lines.push(
         ...filterLines(entries, inside, feedback).slice(0, filterRoom).map(row),
       );
     const remaining = height - lines.length - Number(footer) - Number(framed);
-    const spaced = !helping && !inspecting && height >= 14 && remaining >= 10;
+    const spaced = !inspecting && height >= 14 && remaining >= 10;
     const topSpace = spaced && !sourceBelow;
     if (topSpace) lines.push(row(""));
     const capacity = remaining - Number(topSpace) - Number(spaced);
-    if (helping || inspecting) {
+    if (inspecting) {
       pageSize = Math.max(1, capacity);
-      const content = helping
-        ? help.flatMap((line) => wrapLine(line, inside))
-        : inspectedLines(selected, inside, now, transcript);
+      const content = inspectedLines(selected, inside, now, transcript);
       scroll = Math.min(scroll, Math.max(0, content.length - capacity));
       lines.push(...content.slice(scroll, scroll + capacity).map(row));
     } else {
@@ -1165,7 +1125,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     else if (footer) {
       const bar = guide.footer(
         width,
-        helping ? "help" : inspecting ? "details" : "overview",
+        inspecting ? "details" : "overview",
         filtered,
       );
       if (bar.backWidth) backRow = lines.length + 1;
@@ -1175,7 +1135,10 @@ export function createDashboard(options: DashboardOptions = {}) {
       }
       lines.push(bar.line);
     }
-    return lines.map((line) => pad(line, width)).join("\n");
+    const background = lines.map((line) => pad(line, width)).join("\n");
+    return showHelp && help
+      ? help.render(background, width, height, options)
+      : background;
   }
   return {
     render,
@@ -1183,6 +1146,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     key,
     mouse,
     isSearching: () => beforeSearch !== undefined,
+    isHelping: () => help !== undefined,
     inspectedSessionId,
   };
 }

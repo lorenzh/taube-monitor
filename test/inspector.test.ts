@@ -130,7 +130,7 @@ test("reads only the inspected ID with the watch scope and drains the final UTF-
   }
 });
 
-test("reaps each old watcher before a switch, ignores its late output, and closes on help", async () => {
+test("reaps each old watcher before a switch, ignores its late output, and keeps reading through Help", async () => {
   const dashboard = createDashboard();
   const data = [first, second];
   const children: ReturnType<typeof childFor>[] = [];
@@ -150,18 +150,24 @@ test("reaps each old watcher before a switch, ignores its late output, and close
         available: true,
         turns: [turn],
       });
+      const update = JSON.stringify({
+        sessionId: id,
+        available: true,
+        turns: [{ ...turn, response: "Updated through Help" }],
+      });
       const child = childFor(
-        `process.on("SIGTERM", () => { console.log(${JSON.stringify(snapshot)}); setTimeout(() => process.exit(0), 30); }); console.log(${JSON.stringify(snapshot)}); setInterval(() => {}, 5000);`,
+        `process.on("SIGTERM", () => { console.log(${JSON.stringify(snapshot)}); setTimeout(() => process.exit(0), 30); }); process.on("SIGUSR2", () => console.log(${JSON.stringify(update)})); console.log(${JSON.stringify(snapshot)}); setInterval(() => {}, 5000);`,
       );
       children.push(child);
       return child;
     },
   );
   function sync(sessions: MonitorSession[]) {
-    dashboard.render(sessions, "test", 78, 20, 0, reader.view);
+    const frame = dashboard.render(sessions, "test", 138, 30, 0, reader.view);
     reader.inspect(
       sessions.find((s) => s.id === dashboard.inspectedSessionId()),
     );
+    return Bun.stripANSI(frame);
   }
   try {
     sync(data);
@@ -173,19 +179,28 @@ test("reaps each old watcher before a switch, ignores its late output, and close
     await until(() => views.length === 2);
     expect(views.map((view) => view?.sessionId)).toEqual([first.id, second.id]);
     expect(previousExit).toEqual([0]);
+    dashboard.key("m");
+    dashboard.key("end");
+    expect(sync([second])).toContain(turn.response);
     dashboard.key("?");
+    expect(sync([second])).toContain("Keyboard help");
+    expect(dashboard.inspectedSessionId()).toBe(second.id);
+    children[1].kill("SIGUSR2");
+    await until(() => views.length === 3);
+    expect(sync([second])).toContain("Keyboard help");
+    expect(reader.view).toMatchObject({
+      turns: [{ response: "Updated through Help" }],
+    });
+    expect(calls).toEqual([first.id, second.id]);
+    dashboard.key("escape");
+    expect(sync([second])).toContain("Updated through Help");
+    dashboard.key("escape");
     sync([second]);
     expect(dashboard.inspectedSessionId()).toBeUndefined();
     await reader.close();
     expect(children.map((child) => child.exitCode)).toEqual([0, 0]);
     expect(reader.view).toBeUndefined();
-    dashboard.key("escape");
-    sync([second]);
-    await until(() => views.length === 3);
-    dashboard.key("escape");
-    sync([second]);
-    expect(dashboard.inspectedSessionId()).toBeUndefined();
-    expect(calls).toEqual([first.id, second.id, second.id]);
+    expect(calls).toEqual([first.id, second.id]);
   } finally {
     await reader.close();
   }
@@ -305,11 +320,10 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   expect(dashboard.inspectedSessionId()).toBe(first.id);
   expect(render()).toContain("Loading turns");
   dashboard.key("m");
-  expect(render(transcript, 40, 35)).toMatch(
-    /┃ Position *│\n│ ┃ +│\n│ ┃ {5}four spaces/,
+  const detail = render(transcript, 40, 36);
+  expect(detail).toMatch(
+    /│ Prompt ━{29} │\n│ {3}Position +│\n│ +│\n│ {7}four spaces +│\n│ +│\n│ Answer ━{29} │\n│ Visible café/u,
   );
-  expect(render(transcript, 40, 35)).toContain("Prompt ━");
-  expect(render(transcript, 40, 35)).toContain("Answer ┄");
   const frames: string[] = [];
   for (let i = 0; i < 22; i++) {
     frames.push(render(transcript));
@@ -334,10 +348,15 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   dashboard.key("home");
   expect(render(transcript)).toContain("Turn 1 · completed");
   dashboard.key("end");
-  expect(render(transcript)).toContain("TAIL");
+  const scrolled = render(transcript);
+  expect(scrolled).toContain("TAIL");
   dashboard.key("?");
-  expect(render(transcript)).not.toContain("Prompt");
+  expect(render(transcript)).toContain("Keyboard help");
+  for (const key of ["home", "pagedown", "down", "pageup", "m", "enter"])
+    dashboard.key(key);
+  expect(dashboard.inspectedSessionId()).toBe(first.id);
   dashboard.key("escape");
+  expect(render(transcript)).toBe(scrolled);
   expect(render({ ...transcript, sessionId: second.id })).toContain(
     "Loading turns",
   );
@@ -355,7 +374,7 @@ test("switches transcript presentation within details using the same snapshot", 
     turns: [{ ...turn, prompt, response }],
   };
   const sessions = [first];
-  const render = (height = 25) =>
+  const render = (height = 30) =>
     Bun.stripANSI(
       dashboard.render(sessions, "Offline", 80, height, 0, transcript),
     );
@@ -534,9 +553,7 @@ test("keeps Unicode graphemes intact when a Markdown row wraps", () => {
   const body = frame
     .split("\n")
     .filter((line) => /界|👩|💻|\u200d|\u0301/u.test(line));
-  expect(
-    body.map((line) => line.slice(1, -1).trim().replace(/^┆ /u, "")).join(""),
-  ).toBe(sample);
+  expect(body.map((line) => line.slice(1, -1).trim()).join("")).toBe(sample);
   expect(body.every((line) => Bun.stringWidth(line) <= 25)).toBe(true);
 });
 
@@ -633,12 +650,12 @@ test("puts all session metadata before the first turn and preserves long working
     "Started",
     "Finished",
     "Exit code",
-    "0 / 4,096 tokens (0%)",
+    "0 / 4,096 tokens",
   ]) {
     expect(frame.indexOf(label)).toBeGreaterThanOrEqual(0);
     expect(frame.indexOf(label)).toBeLessThan(firstTurn);
   }
-  expect(frame.slice(0, firstTurn)).toContain("Turns  1  ─");
+  expect(frame.slice(0, firstTurn)).not.toMatch(/\bTurns\b/);
   const identityRows = frame
     .split("\n")
     .filter((row) =>
@@ -661,7 +678,8 @@ test("puts all session metadata before the first turn and preserves long working
     expect(wide).toMatch(/Harness +test +Status +running/);
     expect(wide).toMatch(/Model +example +Duration +—/);
     expect(wide).toMatch(/Effort +medium +Started +2026-01-01T10:00:00Z/);
-    expect(wide).toMatch(/Context +0 \/ 4,096 tokens \(0%\) +Finished/);
+    expect(wide).toMatch(/Context +0% +┄+ +0 \/ 4,096 tokens/);
+    expect(wide.indexOf("Context")).toBeLessThan(wide.indexOf("ACP session"));
     expect(wide).toMatch(/Exit code +0/);
     expect(wide).toContain(view.turns[0].prompt);
   }
@@ -727,7 +745,6 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
     expect(plain).toMatch(/Context +—/);
     const modelRows = body.slice(
       body.findIndex((row) => row.includes("Model")),
-      body.findIndex((row) => row.includes("Context")),
     );
     const modelText = modelRows
       .map((row) => row.slice(2, -2).split("   Duration")[0].trim())

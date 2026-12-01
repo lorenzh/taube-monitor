@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -13,11 +14,22 @@ import { join } from "node:path";
 import { version } from "../package.json";
 
 const root = join(import.meta.dir, "..");
+const home = mkdtempSync(join(tmpdir(), "taube-monitor-cli-home-"));
+afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+function isolatedEnv(home: string) {
+  return {
+    ...process.env,
+    HOME: home,
+    LOSOFT_TABE_HOME: join(home, ".taube"),
+    XDG_CONFIG_HOME: join(home, ".config"),
+  };
+}
 
 function run(args: string[], input = "") {
   const result = Bun.spawnSync([process.execPath, "src/cli.ts", ...args], {
     cwd: root,
-    env: { ...process.env, XDG_CONFIG_HOME: root },
+    env: isolatedEnv(home),
     stdin: Buffer.from(input),
     stdout: "pipe",
     stderr: "pipe",
@@ -152,7 +164,7 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     const help = run([flag]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("taube-monitor report [--json] [FILE]");
-    expect(help.stdout).toContain("taube-monitor/config.json");
+    expect(help.stdout).toContain("~/.taube/monitor/config.json");
     expect(help.stdout).toContain(
       "session, alias, project, harness, status, dispatcher, started, finished, duration, directory",
     );
@@ -245,9 +257,8 @@ setInterval(() => {}, 1000);
         const child = Bun.spawn([process.execPath, "src/cli.ts", ...args], {
           cwd: root,
           env: {
-            ...process.env,
+            ...isolatedEnv(dir),
             PATH: `${dir}:${process.env.PATH}`,
-            XDG_CONFIG_HOME: dir,
           },
           terminal: {
             cols: 120,
@@ -350,6 +361,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
     ] as const) {
       const result = Bun.spawnSync([bin, ...args], {
         cwd: installed,
+        env: isolatedEnv(dir),
         stdin: Buffer.alloc(0),
         stdout: "pipe",
         stderr: "pipe",

@@ -2,6 +2,13 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 type Version = [bigint, bigint, bigint];
+export type ReleaseKind = "patch" | "minor";
+
+export function releaseKind(title: string): ReleaseKind {
+  return /^feat(?:\([^()\r\n\u2028\u2029]+\))?!?:/.test(title)
+    ? "minor"
+    : "patch";
+}
 
 function parseVersion(value: string): Version {
   const match = stableVersion.exec(value);
@@ -12,8 +19,14 @@ function parseVersion(value: string): Version {
 }
 
 export function patchVersion(base: string): string {
+  return nextVersion(base, "patch");
+}
+
+export function nextVersion(base: string, kind: ReleaseKind): string {
   const [major, minor, patch] = parseVersion(base);
-  return `${major}.${minor}.${patch + 1n}`;
+  return kind === "minor"
+    ? `${major}.${minor + 1n}.0`
+    : `${major}.${minor}.${patch + 1n}`;
 }
 
 function locateVersion(source: string) {
@@ -52,7 +65,11 @@ function locateVersion(source: string) {
   return version;
 }
 
-export function prepareVersionUpdate(source: string, target: string) {
+export function prepareVersionUpdate(
+  source: string,
+  target: string,
+  replaceVersion?: string,
+) {
   const { text: current, start, end } = locateVersion(source);
   const [major, minor, patch] = parseVersion(current);
   const [targetMajor, targetMinor, targetPatch] = parseVersion(target);
@@ -60,7 +77,7 @@ export function prepareVersionUpdate(source: string, target: string) {
     major > targetMajor ||
     (major === targetMajor &&
       (minor > targetMinor || (minor === targetMinor && patch > targetPatch)));
-  if (newer) {
+  if (newer && current !== replaceVersion) {
     throw new Error(`${current} is newer than expected version ${target}`);
   }
   const updated =
@@ -71,14 +88,19 @@ export function prepareVersionUpdate(source: string, target: string) {
 }
 
 function main(args: string[]) {
-  const [mode, base] = args;
-  if (args.length !== 2 || (mode !== "check" && mode !== "write")) {
+  const [mode, base, kind = "patch"] = args;
+  if (
+    !base ||
+    args.length > 3 ||
+    (mode !== "check" && mode !== "write") ||
+    (kind !== "patch" && kind !== "minor")
+  ) {
     throw new Error(
-      "Usage: bun scripts/version.ts <check|write> <base-version>",
+      "Usage: bun scripts/version.ts <check|write> <base-version> [patch|minor]",
     );
   }
 
-  const target = patchVersion(base);
+  const target = nextVersion(base, kind);
   const path = "package.json";
   if (!lstatSync(path).isFile())
     throw new Error("Expected a regular package.json");

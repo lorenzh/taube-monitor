@@ -833,9 +833,9 @@ test("focus and the four statuses remain legible without ANSI styling", () => {
   try {
     delete process.env.NO_COLOR;
     const color = draw(120);
-    expect(color).toContain("\x1b[1;4macp-z\x1b[0m");
+    expect(color).toContain("\x1b[1;4;96macp-z\x1b[0m");
     expect(color).not.toContain("\x1b[7m");
-    expect(color).toContain("\x1b[36m●\x1b[0m running");
+    expect(color).toContain("\x1b[96m● running\x1b[0m");
     process.env.NO_COLOR = "1";
     expect(draw(120)).toBe(Bun.stripANSI(color));
     expect(draw(120)).toContain("1 completed · 1 failed · 1 interrupted");
@@ -881,4 +881,138 @@ test("only the displayed settings shortcut opens settings after a resize or sear
   ui.key("/");
   expect(draw(48)).toContain("Search /");
   expect(click(48)).toBeUndefined();
+});
+
+test("uses a second shortcut column when the dialog is wide enough", () => {
+  const ui = createDashboard();
+  ui.key("?");
+  const draw = (width: number) =>
+    Bun.stripANSI(ui.render([], "Offline", width, 34, now));
+  expect(draw(110)).toMatch(/Navigation +Filters/);
+  expect(draw(70)).not.toMatch(/Navigation +Filters/);
+});
+
+test("centers Help over a live dashboard and isolates the background controls", () => {
+  const ui = createDashboard();
+  const width = 92;
+  const height = 28;
+  let source = "Initial watch";
+  let sessions: MonitorSession[] = [active, done];
+  const draw = () =>
+    Bun.stripANSI(ui.render(sessions, source, width, height, now));
+  draw();
+  ui.key("/");
+  ui.key("text:example");
+  ui.key("enter");
+  ui.key("down");
+  const selected = selectedRow(draw());
+  expect(selected).toContain(done.acpSessionId);
+  const sessionRow = draw().split("\n").indexOf(selected) + 1;
+  ui.key("?");
+
+  const frame = draw();
+  const lines = frame.split("\n");
+  const top = lines.findIndex((line) => line.includes("╭─ Keyboard help"));
+  const left = lines[top].indexOf("╭─ Keyboard help");
+  const right = lines[top].indexOf("╮", left);
+  const bottom = lines.findIndex((line, i) => i > top && line[left] === "╰");
+  expect(left).toBeGreaterThan(0);
+  expect(left + right).toBe(width - 1);
+  expect(top + bottom).toBe(height - 1);
+  expect(lines[bottom - 1].slice(left, right + 1)).toMatch(
+    /^│ Esc Close .*↑\/↓ scroll +PgUp\/PgDn page │$/,
+  );
+  expect(lines[0]).toContain("Initial watch");
+  const closeColumn = lines[bottom - 1].indexOf("Esc Close") + 1;
+
+  for (const key of ["/", "c", "f", "h", "d", "m", "enter", "right", "quit"])
+    ui.key(key);
+  expect(ui.mouse({ kind: "click", x: width, y: height })).toBeUndefined();
+  ui.mouse({ kind: "click", x: 3, y: sessionRow });
+  ui.mouse({ kind: "wheelDown", x: 1, y: top + 2 });
+  ui.mouse({ kind: "click", x: right, y: bottom });
+  expect(ui.isHelping()).toBe(true);
+  expect(ui.isSearching()).toBe(false);
+  expect(ui.inspectedSessionId()).toBeUndefined();
+  expect(draw()).toBe(frame);
+
+  ui.mouse({ kind: "wheelDown", x: left + 3, y: top + 3 });
+  expect(draw()).not.toContain("│ Navigation");
+  ui.mouse({ kind: "wheelUp", x: left + 3, y: top + 3 });
+  expect(draw()).toBe(frame);
+  ui.key("pagedown");
+  expect(draw()).toMatch(/│ F2 +Open settings/);
+  ui.key("pageup");
+  expect(draw()).toBe(frame);
+  ui.key("end");
+  expect(draw()).toMatch(/│ Wheel +Move selection or scroll details and help/);
+  ui.key("home");
+  expect(draw()).toBe(frame);
+
+  source = "Watch reconnected";
+  sessions = [
+    { ...active, id: "new", requestId: "another-example" },
+    ...sessions,
+  ];
+  expect(draw()).toContain("Watch reconnected");
+  ui.mouse({ kind: "click", x: closeColumn, y: bottom });
+  expect(ui.isHelping()).toBe(false);
+  const restored = draw();
+  expect(restored).toContain("3/3 visible");
+  expect(restored).toContain("Search example");
+  expect(selectedRow(restored)).toContain(done.acpSessionId);
+  ui.key("?");
+  expect(draw()).toContain("│ Navigation");
+  ui.key("left");
+  expect(draw()).toBe(restored);
+});
+
+test("fits Help into tiny terminals and respects color and mouse settings", () => {
+  const ui = createDashboard();
+  const sessions = [active, done];
+  const draw = (width: number, height: number) =>
+    ui.render(sessions, "Demo 界", width, height, now);
+  ui.key("?");
+  const noColor = process.env.NO_COLOR;
+  try {
+    for (const [width, height] of [
+      [1, 1],
+      [4, 2],
+      [12, 4],
+      [19, 7],
+      [28, 12],
+      [37, 19],
+      [70, 50],
+    ]) {
+      delete process.env.NO_COLOR;
+      const styled = draw(width, height);
+      process.env.NO_COLOR = "1";
+      const plain = draw(width, height);
+      expect(plain).toBe(Bun.stripANSI(styled));
+      const lines = plain.split("\n");
+      expect(lines).toHaveLength(height);
+      expect(lines.every((line) => Bun.stringWidth(line) === width)).toBe(true);
+      expect(plain).toMatch(/Esc|Close|×/);
+      ui.key("pagedown");
+      expect(draw(width, height).split("\n")).toHaveLength(height);
+    }
+
+    ui.configure({ mouseEnabled: false });
+    const lines = draw(120, 45).split("\n");
+    const closeRow = lines.findIndex((line) => line.includes("Esc Close"));
+    expect(closeRow).toBeGreaterThan(0);
+    expect(lines[closeRow + 1]).toMatch(/╰─+╯/);
+    expect(lines.join("\n")).not.toMatch(/│ Mouse|│ Wheel/);
+    ui.mouse({
+      kind: "click",
+      x: lines[closeRow].indexOf("Esc Close") + 1,
+      y: closeRow + 1,
+    });
+    expect(ui.isHelping()).toBe(true);
+    ui.key("escape");
+    expect(ui.isHelping()).toBe(false);
+  } finally {
+    if (noColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = noColor;
+  }
 });
