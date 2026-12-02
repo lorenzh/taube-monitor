@@ -19,7 +19,11 @@ import {
 } from "./monitor-config.ts";
 import { createMonitorInput } from "./monitor-input.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
-import { taubeCliEnv } from "./taube-home.ts";
+import {
+  cliSupportsCustomHome,
+  defaultTaubeHome,
+  taubeCliEnv,
+} from "./taube-home.ts";
 import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
 import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
 
@@ -195,6 +199,17 @@ export async function runMonitor(
   document: SettingsDocument,
   presetOverride?: string,
 ) {
+  const env = scope.kind === "demo" ? undefined : taubeCliEnv();
+  if (
+    env &&
+    env.LOSOFT_TAUBE_HOME !== defaultTaubeHome() &&
+    !cliSupportsCustomHome(env)
+  ) {
+    console.error(
+      "Taube could not verify the configured home. Use Taube 0.1.9 or later or a build with --print-home.",
+    );
+    return 1;
+  }
   const { createDashboard } = await import("./dashboard.ts");
   const { stdin, stdout } = process;
   let themes = await loadThemes();
@@ -461,7 +476,7 @@ export async function runMonitor(
       void consume(sampleEvents(abort.signal));
     } else {
       try {
-        child = spawnWatch(scope);
+        child = spawnWatch(scope, env);
         stream = Readable.fromWeb(child.stdout);
         const liveLabel =
           scope.kind === "all"
@@ -525,9 +540,12 @@ export async function runMonitor(
   return exitStatus || (failure || watchFailed ? 1 : 0);
 }
 
-function spawnWatch(scope: WatchScope) {
+function spawnWatch(
+  scope: WatchScope,
+  env: ReturnType<typeof taubeCliEnv> | undefined,
+) {
   return Bun.spawn(watchCommand(scope), {
-    env: taubeCliEnv(),
+    env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",

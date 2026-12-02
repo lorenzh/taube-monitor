@@ -1,3 +1,5 @@
 node_modules/
 coverage/
 *.local.ndjson
+plugins/*/.claude-plugin/types/
+plugins/*/tsconfig.json

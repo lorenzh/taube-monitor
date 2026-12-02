@@ -1,0 +1,12 @@
+{
+  "name": "taube-monitor",
+  "description": "Read-only Taube session monitoring for Claude Code.",
+  "owner": { "name": "Taube Monitor contributors" },
+  "plugins": [
+    {
+      "name": "taube-monitor",
+      "source": "./plugins/taube-monitor",
+      "description": "Inspect this Claude conversation's local Taube sessions."
+    }
+  ]
+}

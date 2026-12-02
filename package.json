@@ -23,7 +23,7 @@
   "scripts": {
     "demo": "bun src/cli.ts report examples/watch.ndjson",
     "monitor": "bun src/cli.ts --monitor",
-    "check": "biome check src test",
+    "check": "biome check src test plugins/taube-monitor/hooks",
     "test": "bun test"
   },
   "devDependencies": {

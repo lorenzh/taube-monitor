@@ -23,6 +23,29 @@ taube-monitor --dispatcher review   # A named dispatcher
 
 To run the current GitHub version directly, use `npx --yes github:lorenzh/taube-monitor --demo`.
 
+## Claude Code plugin
+
+The plugin adds a running/total count to the prompt hint in the Claude Code terminal and local Desktop Code tab. Open `/taube-sessions` to inspect sessions for the current dispatcher. It requires a local Taube CLI on the Claude process's PATH with `sessions list` and `sessions turns`, a trusted workspace, and a Claude Code build with function-hook modules enabled. The mod uses the early-access API in Claude Code 2.1.334.
+
+Once the plugin is on the repository's default branch, install it from the GitHub marketplace.
+
+```sh
+claude plugin marketplace add lorenzh/taube-monitor
+claude plugin install taube-monitor@taube-monitor
+```
+
+Restart the local Code session after installation. To try a checkout directly, launch Claude from the repository root.
+
+```sh
+claude --plugin-dir ./plugins/taube-monitor
+```
+
+In the pane, click a session or press its number while the pane has focus. Details show the Taube ID, harness, status, working directory and confirmed model when available. Choose **Show turns** (`t`) to read the five newest turns, with previews of up to 300 prompt characters and 600 answer characters each. **Back to sessions** (`b`) clears the disclosure. Tab and Enter operate the pane buttons. Esc closes the focused pane.
+
+The reader passes `--dispatcher claude:<current Claude session ID>` to Taube. An explicit `TAUBE_DISPATCHER` takes precedence, exactly as in the CLI. Conversations that deliberately share this override see the same sessions. The plugin also needs the current Claude conversation ID to associate cached turns with the conversation that opened them. A missing conversation ID or unresolved dispatcher shows as unavailable. The Taube home settings below also apply to the plugin.
+
+The plugin checks the current scope every four seconds, including while Claude is idle. After repeated failures, it backs off the affected read to at most 32 seconds between attempts. It keeps up to 32 sessions in Taube's newest-first order and counts all matching rows in a valid snapshot. Each Taube command has a two-second timeout. The reader rejects truncated output and JSON over 1,048,576 UTF-16 code units. A temporary read failure keeps the last successful data for the same conversation and Taube home, marks it stale and preserves your place. Changing scope or losing the dispatcher clears the pane. A successful list removes pruned sessions. Only an explicit disclosure reads turn history. The slash command and hint carry no prompts or answers into the Claude conversation. The plugin runs Taube locally. It checks the CLI version before reading a custom Taube home.
+
 ## Navigate
 
 | Input | Action |
@@ -61,7 +84,7 @@ Press F2 to open settings over the current view. Use Tab or click a tab to switc
 
 Press ? for keyboard help. Scroll the shortcut list with ↑/↓ or Page Up/Page Down. Esc returns to the same session and scroll position.
 
-Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or blank, the monitor uses the legacy `LOSOFT_TABE_HOME` value. If both are unset or blank, it uses `~/.taube`. The monitor resolves relative paths against its working directory and passes the absolute path under both names to the Taube CLI, so older CLI versions see the same sessions. It saves settings to `monitor/config.json` inside that directory.
+Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. The default is `~/.taube`. The monitor and the plugin resolve relative paths from their working directories. Published Taube versions from 0.1.9 onward support custom homes. Other builds must report the configured path with `taube --print-home`. The monitor saves settings to `monitor/config.json` inside Taube home.
 
 ```json
 {
@@ -114,6 +137,14 @@ bun --watch src/cli.ts --demo
 bun run check
 bun test
 bun run demo
+```
+
+Run the Claude plugin checks separately with a Claude Code installation that supports function-hook modules.
+
+```sh
+claude plugin validate .claude-plugin/marketplace.json
+claude plugin validate plugins/taube-monitor
+claude plugin test plugins/taube-monitor
 ```
 
 Taube Monitor grew out of the [Flugbuch demo](https://github.com/lorenzh/taube-test). It is distributed under the [MIT license](LICENSE).
