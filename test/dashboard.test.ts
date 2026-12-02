@@ -550,7 +550,12 @@ test("filters and searches exact caller conversations independently of dispatche
         source: "provided",
       },
     },
-    { ...active, id: "rec-x", dispatcher: "claude:sample-alpha" },
+    {
+      ...active,
+      id: "rec-x",
+      dispatcher: "claude:sample-alpha",
+      caller: { source: "unknown" },
+    },
   ];
   const render = () => Bun.stripANSI(ui.render(rows, "Offline", 120, 35, now));
   expect(render()).toMatch(/CALLER +DISPATCHER +PROJECT +TARGET CWD/);
@@ -573,6 +578,11 @@ test("filters and searches exact caller conversations independently of dispatche
   expect(render()).toContain("sample-beta");
   ui.key("a");
   expect(render()).toMatch(/unknown +claude:sample-alpha/);
+  ui.key("right");
+  expect(render()).toMatch(/Caller host +unknown/);
+  expect(render()).toMatch(/Caller source +unknown/);
+  expect(render()).not.toContain("Caller ID");
+  ui.key("left");
   ui.key("c");
   ui.key("/");
   ui.key("text:sample-beta");

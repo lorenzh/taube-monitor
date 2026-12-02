@@ -33,6 +33,9 @@ type Row = {
 };
 
 const actions = Object.keys(commands) as ShortcutAction[];
+const automaticColumns: readonly ColumnName[] = columnNames.filter(
+  (column) => column !== "caller",
+);
 const tabs = ["General", "Columns", "Shortcuts"] as const;
 type Tab = (typeof tabs)[number];
 type Position = { selected: number; top: number };
@@ -124,7 +127,7 @@ export function createSettingsEditor(
   }
 
   function toggleColumn(column: ColumnName): undefined {
-    const columns = settings.columns ?? columnNames;
+    const columns = settings.columns ?? automaticColumns;
     settings.columns = columns.includes(column)
       ? columns.filter((name) => name !== column)
       : [...columns, column];
@@ -133,7 +136,7 @@ export function createSettingsEditor(
   }
 
   function moveColumn(column: ColumnName, direction: -1 | 1) {
-    const columns = [...(settings.columns ?? columnNames)];
+    const columns = [...(settings.columns ?? automaticColumns)];
     const index = columns.indexOf(column);
     const target = index + direction;
     if (index < 0 || target < 0 || target >= columns.length) return;
@@ -141,14 +144,6 @@ export function createSettingsEditor(
     settings.columns = columns;
     selectColumn(column);
     message = "";
-  }
-
-  function orderedColumns() {
-    const visible = settings.columns ?? columnNames;
-    return [
-      ...visible,
-      ...columnNames.filter((name) => !visible.includes(name)),
-    ];
   }
 
   function selectColumn(column: ColumnName) {
@@ -243,7 +238,11 @@ export function createSettingsEditor(
   }
 
   function columnRows(): Row[] {
-    const visible = settings.columns ?? columnNames;
+    const visible = settings.columns ?? automaticColumns;
+    const ordered = [
+      ...visible,
+      ...columnNames.filter((name) => !visible.includes(name)),
+    ];
     return [
       {
         label: settings.columns ? "Restore automatic columns" : "Columns",
@@ -253,7 +252,7 @@ export function createSettingsEditor(
           message = "";
         },
       },
-      ...orderedColumns().map((column) => {
+      ...ordered.map((column) => {
         const index = visible.indexOf(column);
         return {
           label: `[${index >= 0 ? "x" : " "}] ${column}`,

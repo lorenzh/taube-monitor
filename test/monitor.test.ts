@@ -157,6 +157,12 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
       effort: "high",
     },
   ]);
+  expect(
+    projectSession(core, {
+      dispatcher: "claude:sample-chat",
+      caller: { source: "unknown", host: null, conversationId: null },
+    }).caller,
+  ).toEqual({ source: "unknown" });
 });
 
 test("deduplicates replayed Taube records while keeping shared ACP IDs on separate targets", async () => {

@@ -63,32 +63,33 @@ function contextWindow(value: unknown): MonitorSession["contextWindow"] {
     return { used, size };
 }
 
+function recordedCaller(value: unknown): MonitorSession["caller"] {
+  if (!isObject(value)) return;
+  const source = terminalText(value.source);
+  if (source === "unknown") return { source };
+  const host = terminalText(value.host);
+  const conversationId = value.conversationId;
+  if (
+    host &&
+    typeof conversationId === "string" &&
+    terminalText(conversationId)
+  )
+    return { host, conversationId, source };
+}
+
 export function projectSession(
   session: Session,
   record: Record<string, unknown>,
 ): MonitorSession {
   const selection = isObject(record.selection) ? record.selection : {};
   const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
-  const caller = isObject(record.caller) ? record.caller : {};
-  const host = terminalText(caller.host);
-  const conversationId = terminalText(caller.conversationId);
   const details = {
     acpSessionId: terminalText(record.acpSessionId),
     dispatcherProject: terminalText(record.dispatcherProject),
     dispatcherCwd: terminalText(record.dispatcherCwd),
     requestId: terminalText(record.requestId),
     dispatcher: terminalText(record.dispatcher),
-    caller:
-      caller.source !== "unknown" &&
-      host &&
-      conversationId &&
-      typeof caller.conversationId === "string"
-        ? {
-            host,
-            conversationId: caller.conversationId,
-            source: terminalText(caller.source),
-          }
-        : undefined,
+    caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
     contextWindow: contextWindow(record.contextWindow),
     startedAt: timestamp(record.startedAt),

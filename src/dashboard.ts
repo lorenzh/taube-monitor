@@ -34,7 +34,9 @@ export type MonitorSession = Session & {
   dispatcherProject?: string;
   dispatcherCwd?: string;
   dispatcher?: string;
-  caller?: { host: string; conversationId: string; source?: string };
+  caller?:
+    | { host: string; conversationId: string; source?: string }
+    | { host?: undefined; conversationId?: undefined; source: "unknown" };
   cwd?: string;
   contextWindow?: { used: number; size: number };
   startedAt?: string;
@@ -158,7 +160,7 @@ function projectName(session: MonitorSession) {
 
 function callerName(session: MonitorSession) {
   const caller = session.caller;
-  return caller ? `${caller.host}:${caller.conversationId}` : "unknown";
+  return caller?.host ? `${caller.host}:${caller.conversationId}` : "unknown";
 }
 
 type Column = {
@@ -977,9 +979,7 @@ export function createDashboard(options: DashboardOptions = {}) {
             s.requestId,
             s.dispatcher,
             s.target,
-            s.caller?.host,
-            s.caller?.conversationId,
-            s.caller && callerName(s),
+            callerName(s),
           ].some(
             (v) =>
               v !== undefined &&
