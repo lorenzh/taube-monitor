@@ -1,0 +1,27 @@
+name: Feature request
+description: Propose a change to Taube Monitor or its Claude Code plugin.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use synthetic examples and keep private session details out of the report.
+        [Report suspected vulnerabilities privately](https://github.com/lorenzh/taube-monitor/security/advisories/new).
+  - type: textarea
+    id: use_case
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_change
+    attributes:
+      label: What change would help?
+      description: Describe how the monitor, report command, or plugin would work for you.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or alternatives
+      description: If you tried another approach, describe it and where it fell short.
