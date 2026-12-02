@@ -25,7 +25,7 @@ To run the current GitHub version directly, use `npx --yes github:lorenzh/taube-
 
 ## Claude Code plugin
 
-The plugin adds a running/total count to the prompt hint in the Claude Code terminal and local Desktop Code tab. Open `/taube-sessions` to inspect sessions for the current dispatcher. It requires a local Taube CLI on the Claude process's PATH with `sessions list` and `sessions turns`, a trusted workspace, and a Claude Code build with function-hook modules enabled. The mod uses the early-access API in Claude Code 2.1.334.
+The plugin adds a running/total count to the prompt hint in the Claude Code terminal and local Desktop Code tab. Open `/taube-sessions` to inspect sessions for the current Claude conversation. It requires a local Taube CLI on the Claude process's PATH with `sessions list` and `sessions turns`, a trusted workspace, and a Claude Code build with function-hook modules enabled. The mod uses the early-access API in Claude Code 2.1.334.
 
 Once the plugin is on the repository's default branch, install it from the GitHub marketplace.
 
@@ -42,9 +42,11 @@ claude --plugin-dir ./plugins/taube-monitor
 
 In the pane, click a session or press its number while the pane has focus. Details show the Taube ID, harness, status, working directory and confirmed model when available. Choose **Show turns** (`t`) to read the five newest turns, with previews of up to 300 prompt characters and 600 answer characters each. **Back to sessions** (`b`) clears the disclosure. Tab and Enter operate the pane buttons. Esc closes the focused pane.
 
-The reader passes `--dispatcher claude:<current Claude session ID>` to Taube. An explicit `TAUBE_DISPATCHER` takes precedence, exactly as in the CLI. Conversations that deliberately share this override see the same sessions. The plugin also needs the current Claude conversation ID to associate cached turns with the conversation that opened them. A missing conversation ID or unresolved dispatcher shows as unavailable. The Taube home settings below also apply to the plugin.
+The plugin uses the session ID from the Claude host. It passes `--caller-harness claude --caller-session-id ID` to both session list and turn reads. Each conversation sees its own records, even when conversations share a project or `TAUBE_DISPATCHER`.
 
-The plugin checks the current scope every four seconds, including while Claude is idle. After repeated failures, it backs off the affected read to at most 32 seconds between attempts. It keeps up to 32 sessions in Taube's newest-first order and counts all matching rows in a valid snapshot. Each Taube command has a two-second timeout. The reader rejects truncated output and JSON over 1,048,576 UTF-16 code units. A temporary read failure keeps the last successful data for the same conversation and Taube home, marks it stale and preserves your place. Changing scope or losing the dispatcher clears the pane. A successful list removes pruned sessions. Only an explicit disclosure reads turn history. The slash command and hint carry no prompts or answers into the Claude conversation. The plugin runs Taube locally. It checks the CLI version before reading a custom Taube home.
+A record without a caller can appear only if its dispatcher is exactly `claude:ID` for the current conversation. Records with an explicit unknown caller stay unknown. If Taube rejects the caller flags as unsupported, the pane shows **Legacy CLI** and uses only that exact dispatcher to read records without a caller. The pane reports read errors separately from an empty list. A missing Claude session ID makes the pane unavailable. The Taube home settings below also apply.
+
+The plugin checks the current scope every four seconds, including while Claude is idle. After repeated failures, it backs off the affected read to at most 32 seconds between attempts. It keeps up to 32 sessions in Taube's newest-first order and counts all matching rows in a valid snapshot. Each Taube command has a two-second timeout. The reader rejects truncated output and JSON over 1,048,576 UTF-16 code units. A temporary read failure keeps the last successful data for the same conversation and Taube home, marks it stale and preserves your place. Changing scope or losing the caller identity clears the pane. A successful list removes pruned sessions. Only an explicit disclosure reads turn history. The slash command and hint carry no prompts or answers into the Claude conversation. The plugin runs Taube locally. It checks the CLI version before reading a custom Taube home.
 
 ## Navigate
 
@@ -55,8 +57,8 @@ The plugin checks the current scope every four seconds, including while Claude i
 | Home / End | Select the first or last filtered session, or jump to the top or bottom of details or help |
 | → or click a session | Open its details |
 | ← or Esc | Return to the overview |
-| f / h / d | Cycle the status, harness, or dispatcher filter |
-| / | Search by Taube ID, ACP ID, alias, dispatcher, or harness |
+| f / h / d / a | Cycle the status, target harness, dispatcher, or caller conversation filter |
+| / | Search by Taube ID, ACP ID, alias, caller, dispatcher, or target harness |
 | c | Clear the filters |
 | m | Toggle formatted and plain prompts and answers |
 | Enter | Open session details, or toggle the focused turn in a multi-turn session |
@@ -68,7 +70,7 @@ The plugin checks the current scope every four seconds, including while Claude i
 
 A page in the overview is the number of session rows visible in the selected group. Paging can cross between active and finished sessions.
 
-The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** identifies the caller’s project and **Harness** identifies the target agent. Details show the full paths of the caller and target workspaces, plus the Taube ID used by `taube sessions` commands. Older records can show an unknown caller project. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each numbered turn labels the prompt and answer. Prompts are indented, and answers use the full text width. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
+The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** shows the recorded project root or the invocation directory if no root was recorded. **Harness** identifies the target agent. Details show the invocation cwd and target cwd separately. They also show the caller host, conversation ID and source alongside the dispatcher. Missing caller and invocation data appear as unknown. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each numbered turn labels the prompt and answer. Prompts are indented, and answers use the full text width. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
 
 A single turn always shows its full prompt and answer. When you open a conversation with several turns, the newest starts expanded. Each collapsed header shows the turn number, a one-line prompt preview and the local start time. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
 
@@ -92,11 +94,11 @@ Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. The default is `~/.t
   "mouseEnabled": true,
   "theme": "dark",
   "bindings": { "transcriptMode": ["m", "v"] },
-  "columns": ["project", "harness", "alias", "session", "status", "duration", "directory"]
+  "columns": ["project", "caller", "harness", "alias", "session", "status", "duration", "directory"]
 }
 ```
 
-List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
+Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
 
 If there is no config in Taube home, the monitor reads the old `taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME` (normally `~/.config`). Saving in F2 migrates your settings to Taube home.
 

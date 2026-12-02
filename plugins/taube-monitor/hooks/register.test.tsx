@@ -79,15 +79,21 @@ function host(on: On, env: Record<string, string> = {}) {
     if (state.switchEachRead)
       state.id = state.id === "first" ? "second" : "first";
     const rows = [
-      { id: "first", dispatcher: "claude:first" },
-      { id: "second", dispatcher: "claude:second" },
+      { id: "first", conversationId: "first" },
+      { id: "second", conversationId: "second" },
       ...Array.from({ length: state.extraRows }, (_, i) => ({
         id: `extra-${i}`,
-        dispatcher: "claude:first",
+        conversationId: "first",
       })),
     ];
     const sessions = (state.pruned ? [] : rows).map((row) => ({
-      ...row,
+      id: row.id,
+      dispatcher: "shared-dispatcher",
+      caller: {
+        host: "claude",
+        conversationId: row.conversationId,
+        source: "detected",
+      },
       cwd: state.cwd,
       target: "codex",
       status: state.status,
@@ -141,7 +147,15 @@ for (const surface of ["terminal", "desktop"] as const) {
       await $.session.start({ cwd, surface, isInteractive: true });
       await clock.settle();
       expect(state.commands).toEqual([
-        ["taube", "sessions", "list", "--dispatcher", "claude:first"],
+        [
+          "taube",
+          "sessions",
+          "list",
+          "--caller-harness",
+          "claude",
+          "--caller-session-id",
+          "first",
+        ],
       ]);
       const hint = await $.ui.mount({
         plugin,
@@ -187,8 +201,10 @@ for (const surface of ["terminal", "desktop"] as const) {
         "sessions",
         "turns",
         "first",
-        "--dispatcher",
-        "claude:first",
+        "--caller-harness",
+        "claude",
+        "--caller-session-id",
+        "first",
       ]);
       expect(await ui.find({ text: "Answer · PRIVATE answer" })).toBeDefined();
       state.status = "completed";
@@ -205,7 +221,7 @@ for (const surface of ["terminal", "desktop"] as const) {
       state.pruned = true;
       await clock.advance(4000);
       expect(
-        await ui.find({ text: "No Taube sessions for this dispatcher" }),
+        await ui.find({ text: "No Taube sessions for this conversation" }),
       ).toBeDefined();
       state.pruned = false;
       state.id = "second";
@@ -214,8 +230,10 @@ for (const surface of ["terminal", "desktop"] as const) {
         "taube",
         "sessions",
         "list",
-        "--dispatcher",
-        "claude:second",
+        "--caller-harness",
+        "claude",
+        "--caller-session-id",
+        "second",
       ]);
       expect(await ui.find({ key: "second" })).toBeDefined();
       expect(await ui.find({ key: "first" })).toBeUndefined();
@@ -229,13 +247,14 @@ for (const surface of ["terminal", "desktop"] as const) {
   );
 }
 
-test("ambiguous and missing conversation identities read nothing", async ($, on) => {
+test("the Claude host identity wins over inherited host signals", async ($, on) => {
   const { state, clock } = host(on, { CODEX_THREAD_ID: "another-host" });
   await $.session.start({ cwd, surface: "terminal", isInteractive: true });
   await clock.settle();
+  expect(state.commands).toHaveLength(1);
   state.id = "";
   await clock.advance(4000);
-  expect(state.commands).toEqual([]);
+  expect(state.commands).toHaveLength(1);
 });
 
 test("late local Desktop attachment starts polling", async ($, on) => {
@@ -250,7 +269,15 @@ test("late local Desktop attachment starts polling", async ($, on) => {
   await $.session.attach({ surface: "desktop", clientId: "local" });
   await clock.settle();
   expect(state.commands).toEqual([
-    ["taube", "sessions", "list", "--dispatcher", "explicit"],
+    [
+      "taube",
+      "sessions",
+      "list",
+      "--caller-harness",
+      "claude",
+      "--caller-session-id",
+      "first",
+    ],
   ]);
 });
 
@@ -483,7 +510,9 @@ for (const change of ["cwd", "id"]) {
     state.fail = false;
     state.listDelay = 0;
     await clock.advance(4000);
-    expect(await ui.find({ key: "first" })).toBeDefined();
+    expect(
+      await ui.find({ key: change === "id" ? "second" : "first" }),
+    ).toBeDefined();
     await ui.unmount();
   });
 }
@@ -593,7 +622,7 @@ test("scope swap ends loading when both conversations have the same empty overvi
     props,
   });
   expect(
-    await ui.find({ text: "No Taube sessions for this dispatcher" }),
+    await ui.find({ text: "No Taube sessions for this conversation" }),
   ).toBeDefined();
   state.id = "second";
   state.listDelay = 1000;
@@ -601,7 +630,7 @@ test("scope swap ends loading when both conversations have the same empty overvi
   expect(await ui.find({ text: "Loading sessions…" })).toBeDefined();
   await clock.advance(1000);
   expect(
-    await ui.find({ text: "No Taube sessions for this dispatcher" }),
+    await ui.find({ text: "No Taube sessions for this conversation" }),
   ).toBeDefined();
   await ui.unmount();
 });

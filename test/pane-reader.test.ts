@@ -65,7 +65,15 @@ test("the pane forwards the chosen home under the canonical name", async () => {
     expect(calls).toEqual([
       ...(expected ? [{ argv: [...command, "--version"], init }] : []),
       {
-        argv: [...command, "sessions", "list", "--dispatcher", "claude:sample"],
+        argv: [
+          ...command,
+          "sessions",
+          "list",
+          "--caller-harness",
+          "claude",
+          "--caller-session-id",
+          "sample",
+        ],
         init,
       },
     ]);
@@ -171,17 +179,122 @@ test("truncated output and invalid session IDs cannot produce pane data", async 
   expect(calls).toHaveLength(1);
 });
 
-test("missing and ambiguous Claude identities produce no reader", async () => {
+test("missing Claude identities produce no reader", async () => {
   for (const [id, variables] of [
     ["", {}],
     ["", { TAUBE_DISPATCHER: "shared" }],
-    ["sample", { CODEX_THREAD_ID: "codex" }],
   ] as const) {
     const { api, calls } = host(variables);
     api.session.id = async () => id;
     expect(await reader(api)).toBeUndefined();
     expect(calls).toEqual([]);
   }
+});
+
+test("paired reads use the Claude host ID and exclude foreign and unattributed rows", async () => {
+  const { api, calls } = host({
+    TAUBE_DISPATCHER: "shared",
+    CODEX_THREAD_ID: "inherited",
+  });
+  const caller = {
+    host: "claude",
+    conversationId: "sample",
+    source: "detected",
+  };
+  const row = { status: "running", dispatcher: "shared" };
+  const sessions = [
+    { ...row, id: "own", caller },
+    { ...row, id: "foreign", caller: { ...caller, conversationId: "other" } },
+    { ...row, id: "other-host", caller: { ...caller, host: "codex" } },
+    { ...row, id: "unattributed" },
+    { ...row, id: "legacy", dispatcher: "claude:sample" },
+    { ...row, id: "explicit-null", dispatcher: "claude:sample", caller: null },
+    {
+      ...row,
+      id: "source-missing",
+      dispatcher: "claude:sample",
+      caller: { host: "claude", conversationId: "sample" },
+    },
+    {
+      ...row,
+      id: "unknown",
+      dispatcher: "claude:sample",
+      caller: { host: null, conversationId: null, source: "unknown" },
+    },
+  ];
+  const run = api.process.run;
+  api.process.run = async (argv, init) => ({
+    ...(await run(argv, init)),
+    stdout:
+      argv[2] === "list"
+        ? JSON.stringify({ sessions })
+        : JSON.stringify({ sessionId: "own", available: true, turns: [] }),
+  });
+  const source = await reader(api);
+  if (!source) throw new Error("Missing test caller");
+  const list = await source.sessions();
+  expect(list.rows.map((s) => s.id)).toEqual(["own", "legacy"]);
+  expect(list).toMatchObject({ running: 2, total: 2, legacy: false });
+  expect(await source.turns("own")).toEqual([]);
+  expect(await source.turns("foreign")).toBeUndefined();
+  const filters = [
+    "--caller-harness",
+    "claude",
+    "--caller-session-id",
+    "sample",
+  ];
+  expect(calls.map(({ argv }) => argv)).toEqual([
+    ["taube", "sessions", "list", ...filters],
+    ["taube", "sessions", "turns", "own", ...filters],
+    ["taube", "sessions", "turns", "foreign", ...filters],
+  ]);
+});
+
+test("only explicit unsupported flags allow canonical legacy reads", async () => {
+  const { api, calls } = host({ TAUBE_DISPATCHER: "shared" });
+  const row = { status: "completed", dispatcher: "claude:sample" };
+  const sessions = [
+    { ...row, id: "legacy" },
+    {
+      ...row,
+      id: "foreign",
+      caller: { host: "claude", conversationId: "other" },
+    },
+    { ...row, id: "unknown", caller: { source: "unknown" } },
+    { ...row, id: "arbitrary", dispatcher: "shared" },
+    { ...row, id: "prefix", dispatcher: "claude:sample-other" },
+  ];
+  let failure = "taube: Unknown option '--caller-harness'\n";
+  const run = api.process.run;
+  api.process.run = async (argv, init) => {
+    const result = await run(argv, init);
+    if (argv.includes("--caller-harness"))
+      return { ...result, exitCode: 1, stderr: failure, stdout: "" };
+    return {
+      ...result,
+      stdout:
+        argv[2] === "list"
+          ? JSON.stringify({ sessions })
+          : JSON.stringify({ sessionId: "legacy", available: true, turns: [] }),
+    };
+  };
+  const source = await reader(api);
+  if (!source) throw new Error("Missing test caller");
+  const list = await source.sessions();
+  expect(list.legacy).toBe(true);
+  expect(list.rows.map((s) => s.id)).toEqual(["legacy"]);
+  expect(await source.turns("legacy", list.legacy)).toEqual([]);
+  expect(await source.turns("foreign", list.legacy)).toBeUndefined();
+  expect(await source.turns("arbitrary", list.legacy)).toBeUndefined();
+  expect(calls.slice(1).map(({ argv }) => argv)).toEqual([
+    ["taube", "sessions", "list", "--dispatcher", "claude:sample"],
+    ["taube", "sessions", "turns", "legacy", "--dispatcher", "claude:sample"],
+  ]);
+
+  failure = "taube: could not read the session store";
+  calls.length = 0;
+  await expect(source.sessions()).rejects.toThrow("Read unavailable");
+  expect(calls).toHaveLength(1);
 });
 
 test("relative homes use the path rules of the host running Taube", async () => {

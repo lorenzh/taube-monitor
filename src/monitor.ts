@@ -69,12 +69,26 @@ export function projectSession(
 ): MonitorSession {
   const selection = isObject(record.selection) ? record.selection : {};
   const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
+  const caller = isObject(record.caller) ? record.caller : {};
+  const host = terminalText(caller.host);
+  const conversationId = terminalText(caller.conversationId);
   const details = {
     acpSessionId: terminalText(record.acpSessionId),
     dispatcherProject: terminalText(record.dispatcherProject),
     dispatcherCwd: terminalText(record.dispatcherCwd),
     requestId: terminalText(record.requestId),
     dispatcher: terminalText(record.dispatcher),
+    caller:
+      caller.source !== "unknown" &&
+      host &&
+      conversationId &&
+      typeof caller.conversationId === "string"
+        ? {
+            host,
+            conversationId: caller.conversationId,
+            source: terminalText(caller.source),
+          }
+        : undefined,
     cwd: terminalText(record.cwd),
     contextWindow: contextWindow(record.contextWindow),
     startedAt: timestamp(record.startedAt),
@@ -99,6 +113,11 @@ async function* sampleEvents(signal: AbortSignal) {
   const first = {
     id: "sample-01",
     acpSessionId: "acp-cat-01",
+    caller: {
+      host: "claude",
+      conversationId: "sample-caller",
+      source: "detected",
+    },
     dispatcherProject: "/demo/projects/catalog",
     dispatcherCwd: "/demo/projects/catalog/tasks",
     requestId: "review-parser",

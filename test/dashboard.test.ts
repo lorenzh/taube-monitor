@@ -190,7 +190,7 @@ test("a legacy record shows an unknown origin and a pending ACP ID independently
   expect(detail).toMatch(/ACP session +—/);
   expect(detail).toMatch(/Taube ID +taube-legacy/);
   expect(detail).toMatch(/Project +unknown/);
-  expect(detail).toMatch(/Caller cwd +unknown/);
+  expect(detail).toMatch(/Invocation cwd +unknown/);
   expect(detail).toMatch(/Target cwd +\/target\/parser/);
   dashboard.key("left");
   expect(selectedRow(draw([{ ...session, requestId: undefined }]))).toMatch(
@@ -519,8 +519,65 @@ test("searches the full ACP ID, Taube ID, alias, dispatcher and harness case-ins
   }
   ui.key("?");
   const help = ui.draw(data, 84, 26);
-  expect(help).toMatch(/Search ACP ID, Taube ID, alias, dispatcher or harness/);
+  expect(help).toMatch(
+    /Search ACP ID, Taube ID, alias, caller, dispatcher or harness/,
+  );
   expect(help).toContain("Clear all filters");
+});
+
+test("filters and searches exact caller conversations independently of dispatcher and invocation", () => {
+  const ui = createDashboard({
+    columns: ["caller", "dispatcher", "project", "directory"],
+  });
+  const rows: MonitorSession[] = [
+    {
+      ...active,
+      dispatcherProject: undefined,
+      dispatcherCwd: "/invocation/catalog-tools",
+      cwd: "/target/parser",
+      caller: {
+        host: "claude",
+        conversationId: "sample-alpha",
+        source: "detected",
+      },
+    },
+    {
+      ...active,
+      id: "rec-y",
+      caller: {
+        host: "claude",
+        conversationId: "sample-beta",
+        source: "provided",
+      },
+    },
+    { ...active, id: "rec-x", dispatcher: "claude:sample-alpha" },
+  ];
+  const render = () => Bun.stripANSI(ui.render(rows, "Offline", 120, 35, now));
+  expect(render()).toMatch(/CALLER +DISPATCHER +PROJECT +TARGET CWD/);
+  expect(render()).toMatch(
+    /claude:sample-alpha +example-router +catalog-tools +\/target\/parser/,
+  );
+  ui.key("a");
+  expect(render()).toContain("1/3 visible");
+  expect(render()).not.toContain("sample-beta");
+  ui.key("right");
+  const detail = render();
+  expect(detail).toMatch(/Caller host +claude/);
+  expect(detail).toMatch(/Caller ID +sample-alpha/);
+  expect(detail).toMatch(/Caller source +detected/);
+  expect(detail).toMatch(/Dispatcher +example-router/);
+  expect(detail).toMatch(/Invocation cwd +\/invocation\/catalog-tools/);
+  expect(detail).toMatch(/Target cwd +\/target\/parser/);
+  ui.key("left");
+  ui.key("a");
+  expect(render()).toContain("sample-beta");
+  ui.key("a");
+  expect(render()).toMatch(/unknown +claude:sample-alpha/);
+  ui.key("c");
+  ui.key("/");
+  ui.key("text:sample-beta");
+  expect(render()).toContain("1/3 visible");
+  expect(render()).not.toContain("sample-alpha");
 });
 
 test("keeps suffixes of long dispatchers and the active search cursor visible", () => {

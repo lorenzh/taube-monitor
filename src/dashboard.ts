@@ -30,10 +30,11 @@ import type { Transcript } from "./turns.ts";
 export type MonitorSession = Session & {
   acpSessionId?: string;
   requestId?: string;
-  // Caller worktree root, or its cwd when dispatched outside a worktree.
+  // Worktree root and cwd recorded when Taube was invoked.
   dispatcherProject?: string;
   dispatcherCwd?: string;
   dispatcher?: string;
+  caller?: { host: string; conversationId: string; source?: string };
   cwd?: string;
   contextWindow?: { used: number; size: number };
   startedAt?: string;
@@ -144,11 +145,20 @@ function localTime(stamp?: string) {
     .join(":");
 }
 
+function projectPath(session: MonitorSession) {
+  return session.dispatcherProject ?? session.dispatcherCwd ?? "unknown";
+}
+
 function projectName(session: MonitorSession) {
-  const path = clean(session.dispatcherProject ?? "");
+  const path = clean(projectPath(session));
   if (!path) return "unknown";
   const paths = path.startsWith("/") ? posix : win32;
   return paths.basename(path) || paths.parse(path).root;
+}
+
+function callerName(session: MonitorSession) {
+  const caller = session.caller;
+  return caller ? `${caller.host}:${caller.conversationId}` : "unknown";
 }
 
 type Column = {
@@ -171,6 +181,7 @@ const minimumWidths = {
   alias: 5,
   project: 7,
   dispatcher: 10,
+  caller: 10,
   harness: 7,
   status: 4,
   directory: 4,
@@ -223,7 +234,7 @@ function columnSizes(
       ? 3
       : name === "session" || name === "project" || name === "alias"
         ? 2
-        : name === "dispatcher" || name === "harness"
+        : name === "dispatcher" || name === "harness" || name === "caller"
           ? 1
           : 0;
   let weights = sizes.reduce((sum, [name]) => sum + weight(name), 0);
@@ -307,6 +318,13 @@ function sessionColumn(name: ColumnName, cells: number, now: number): Column {
         ...column,
         title: cells >= 10 ? "Dispatcher" : "Disp.",
         value: (s) => clean(s.dispatcher ?? "—"),
+        fit: clipMiddle,
+      };
+    case "caller":
+      return {
+        ...column,
+        title: "Caller",
+        value: (s) => clean(callerName(s)),
         fit: clipMiddle,
       };
     case "project":
@@ -682,9 +700,12 @@ function detailMetadata(session: MonitorSession, width: number, now: number) {
     ["Taube ID", session.id],
     ["Alias", session.requestId],
     ["Dispatcher", session.dispatcher],
-    ["Project", session.dispatcherProject ?? "unknown", "project"],
-    ["Caller cwd", session.dispatcherCwd ?? "unknown"],
+    ["Project", projectPath(session), "project"],
+    ["Invocation cwd", session.dispatcherCwd ?? "unknown"],
     ["Target cwd", session.cwd],
+    ["Caller host", session.caller?.host ?? "unknown"],
+    ["Caller ID", session.caller?.conversationId],
+    ["Caller source", session.caller && (session.caller.source ?? "unknown")],
   ] as const;
   const fields = (
     entries: readonly (readonly [string, string | number | undefined, Tone?])[],
@@ -747,6 +768,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     `${primary("statusFilter")} status`,
     `${primary("harnessFilter")} harness`,
     `${primary("dispatcherFilter")} dispatcher`,
+    ...(primary("callerFilter") ? [`${primary("callerFilter")} caller`] : []),
   ];
   const clearHint = `${primary("clearFilters")} clear`;
   function footer(
@@ -825,6 +847,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   let statusIndex = 0;
   let harness: string | undefined;
   let dispatcher: string | undefined;
+  let caller: string | undefined;
   let query = "";
   let beforeSearch:
     | {
@@ -946,8 +969,18 @@ export function createDashboard(options: DashboardOptions = {}) {
         (!statusIndex || s.status === statusFilters[statusIndex]) &&
         (harness === undefined || s.target === harness) &&
         (dispatcher === undefined || s.dispatcher === dispatcher) &&
+        (caller === undefined || callerName(s) === caller) &&
         (!needle ||
-          [s.id, s.acpSessionId, s.requestId, s.dispatcher, s.target].some(
+          [
+            s.id,
+            s.acpSessionId,
+            s.requestId,
+            s.dispatcher,
+            s.target,
+            s.caller?.host,
+            s.caller?.conversationId,
+            s.caller && callerName(s),
+          ].some(
             (v) =>
               v !== undefined &&
               clean(v).normalize("NFC").toLowerCase().includes(needle),
@@ -973,12 +1006,13 @@ export function createDashboard(options: DashboardOptions = {}) {
     }
   }
 
-  function cycle(field: "target" | "dispatcher", current?: string) {
+  function cycle(
+    value: (session: MonitorSession) => string | undefined,
+    current?: string,
+  ) {
     const values = [
       ...new Set(
-        ordered
-          .map((s) => s[field])
-          .filter((v): v is string => v !== undefined),
+        ordered.map(value).filter((v): v is string => v !== undefined),
       ),
     ].sort();
     if (current === undefined) return values[0];
@@ -1069,12 +1103,14 @@ export function createDashboard(options: DashboardOptions = {}) {
       statusIndex = 0;
       harness = undefined;
       dispatcher = undefined;
+      caller = undefined;
       query = "";
       refresh();
-    } else if (["f", "h", "d"].includes(key)) {
+    } else if (["f", "h", "d", "a"].includes(key)) {
       if (key === "f") statusIndex = (statusIndex + 1) % statusFilters.length;
-      if (key === "h") harness = cycle("target", harness);
-      if (key === "d") dispatcher = cycle("dispatcher", dispatcher);
+      if (key === "h") harness = cycle((s) => s.target, harness);
+      if (key === "d") dispatcher = cycle((s) => s.dispatcher, dispatcher);
+      if (key === "a") caller = cycle(callerName, caller);
       refresh();
     } else if (
       (key === "right" || key === "enter") &&
@@ -1181,6 +1217,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (statusIndex) entries.push(["Status", statusFilters[statusIndex]]);
     if (harness !== undefined) entries.push(["Harness", harness]);
     if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
+    if (caller !== undefined) entries.push(["Caller", clean(caller)]);
     if (query && !beforeSearch) entries.push(["Search", query]);
     if (inspecting && height >= 3)
       lines.push(

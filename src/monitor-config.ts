@@ -28,6 +28,7 @@ export const columnNames = [
   "harness",
   "status",
   "dispatcher",
+  "caller",
   "started",
   "finished",
   "duration",
@@ -58,6 +59,7 @@ export const commands = {
   statusFilter: "f",
   harnessFilter: "h",
   dispatcherFilter: "d",
+  callerFilter: "a",
   search: "/",
   clearFilters: "c",
   transcriptMode: "m",
@@ -103,6 +105,7 @@ const defaults: Bindings = {
   statusFilter: ["f"],
   harnessFilter: ["h"],
   dispatcherFilter: ["d"],
+  callerFilter: ["a"],
   search: ["/"],
   clearFilters: ["c"],
   transcriptMode: ["m"],
@@ -196,9 +199,10 @@ function resolvePreset(value: unknown): Preset {
   return preset;
 }
 
-const promptFallbacks = [
+const shortcutFallbacks = [
   ["togglePrompt", "P"],
   ["nextPrompt", "n"],
+  ["callerFilter", "A"],
 ] as const;
 
 export function keysForDraft({
@@ -209,9 +213,9 @@ export function keysForDraft({
   for (const [action, keys] of Object.entries(bindings))
     byAction[action as ShortcutAction] = Array.isArray(keys) ? keys : [keys];
 
-  // Only implicit prompt shortcuts yield. Every other assignment keeps its
+  // Only these implicit shortcuts yield. Every other assignment keeps its
   // keys so duplicate validation can report conflicts as before.
-  for (const [action, fallback] of promptFallbacks) {
+  for (const [action, fallback] of shortcutFallbacks) {
     if (Object.hasOwn(bindings, action)) continue;
     const occupied = new Set(
       Object.entries(byAction)

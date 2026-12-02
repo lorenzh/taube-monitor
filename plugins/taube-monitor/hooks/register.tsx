@@ -97,7 +97,7 @@ async function refresh($: EngineInterface, reason: Refresh) {
     const source = await localReader($);
     if (current !== generation) return;
     if (!source || (ending !== undefined && source.conversation === ending)) {
-      clear(source ? "Loading sessions…" : "Local dispatcher unavailable");
+      clear(source ? "Loading sessions…" : "Local caller unavailable");
       return;
     }
     ending = undefined;
@@ -131,7 +131,8 @@ async function refresh($: EngineInterface, reason: Refresh) {
       id &&
       rows.rows.some((row) => row.id === id) &&
       due(request.retry, reason);
-    if (readTurns) turns = await source.turns(id).catch(() => null);
+    if (readTurns)
+      turns = await source.turns(id, rows.legacy).catch(() => null);
     if (current !== generation) return;
 
     // A home, cwd or conversation can change during I/O without a lifecycle
@@ -139,7 +140,7 @@ async function refresh($: EngineInterface, reason: Refresh) {
     const latest = await localReader($);
     if (current !== generation) return;
     if (!latest || latest.scope !== source.scope) {
-      clear(latest ? "Loading sessions…" : "Local dispatcher unavailable");
+      clear(latest ? "Loading sessions…" : "Local caller unavailable");
       if (latest && reason !== "rebind")
         followup = () => {
           void refresh($, "rebind");
@@ -173,7 +174,7 @@ async function refresh($: EngineInterface, reason: Refresh) {
     }
   } catch {
     // The host could not establish the scope. Cached data is unsafe here.
-    if (current === generation) clear("Local dispatcher unavailable");
+    if (current === generation) clear("Local caller unavailable");
   } finally {
     busy = false;
     if (current === generation && before !== view())
@@ -306,7 +307,7 @@ export const register: Register = (on) => {
     (_, e, next) => {
       if (!timer) return next(e);
       const summary = overview
-        ? `Taube ${listRetry.failures ? "stale · " : ""}${overview.running}/${overview.total} running`
+        ? `Taube ${listRetry.failures ? "stale · " : ""}${overview.running}/${overview.total} running${overview.legacy ? " · legacy CLI" : ""}`
         : `Taube · ${notice}`;
       const props =
         e.surface === "terminal"
@@ -405,10 +406,11 @@ export const register: Register = (on) => {
       return (
         <Box flexDirection="column">
           {stale || undefined}
+          {overview.legacy && <Text>Legacy CLI · exact dispatcher only</Text>}
           <Text>
             {overview.total
               ? `${overview.running} running · ${overview.total} ${overview.total === 1 ? "session" : "sessions"}`
-              : "No Taube sessions for this dispatcher"}
+              : "No Taube sessions for this conversation"}
           </Text>
           {overview.rows
             .slice(page * pageSize, (page + 1) * pageSize)

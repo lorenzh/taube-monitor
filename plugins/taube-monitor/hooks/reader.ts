@@ -106,20 +106,22 @@ function resolveHome(
 }
 
 export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
-  const [id, override, codex, preferred, legacy] = await Promise.all([
+  const [id, preferred, legacy] = await Promise.all([
     $.session.id(),
-    $.env.get("TAUBE_DISPATCHER"),
-    $.env.get("CODEX_THREAD_ID"),
     $.env.get("LOSOFT_TAUBE_HOME"),
     $.env.get("LOSOFT_TABE_HOME"),
   ]);
-  if (!id?.trim()) return;
-  const dispatcher = override?.trim()
-    ? override
-    : !codex?.trim()
-      ? `claude:${id.trim()}`
-      : undefined;
-  if (!dispatcher || dispatcher.includes("\0")) return;
+  const conversation = id?.trim();
+  if (!conversation || conversation.includes("\0")) return;
+  const dispatcher = `claude:${conversation}`;
+  const callerFilter = [
+    "--caller-harness",
+    "claude",
+    ...(conversation.startsWith("-")
+      ? [`--caller-session-id=${conversation}`]
+      : ["--caller-session-id", conversation]),
+  ];
+  const legacyFilter = ["--dispatcher", dispatcher];
   const home = preferred?.trim() ? preferred : legacy?.trim() ? legacy : "";
   // Taube resolves a relative home in the child's cwd. Pin that same cwd for
   // both reads, including it in the cache identity so /cd cannot reuse it.
@@ -154,9 +156,6 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
   const cwd = relative || home ? await $.session.cwd() : undefined;
   if (relative && !cwd) return;
 
-  const filter = dispatcher.startsWith("-")
-    ? [`--dispatcher=${dispatcher}`]
-    : ["--dispatcher", dispatcher];
   const init = { env, timeoutMs: 2000, cwd };
   async function probe(flag: string) {
     const result = await $.process
@@ -186,15 +185,14 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
     throw new CustomHomeUnsupported();
   }
   let homeSupport: Promise<void> | undefined;
-  async function read(args: string[]): Promise<unknown> {
+  async function execute(args: string[]) {
     if (home || (legacy && !stripLegacy)) {
       homeSupport ??= checkHomeSupport();
       await homeSupport;
     }
-    const result = await $.process.run(
-      [...taube, "sessions", ...args, ...filter],
-      init,
-    );
+    return $.process.run([...taube, "sessions", ...args], init);
+  }
+  function parse(result: Awaited<ReturnType<typeof execute>>): unknown {
     if (
       result.exitCode !== 0 ||
       result.isStdoutTruncated ||
@@ -204,18 +202,56 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
     return JSON.parse(result.stdout);
   }
 
+  function list(result: Awaited<ReturnType<typeof execute>>) {
+    const data = parse(result);
+    if (!record(data) || !Array.isArray(data.sessions))
+      throw new Error("Invalid sessions");
+    return data.sessions.filter(record);
+  }
+  function legacyMatch(session: Record<string, unknown>) {
+    return (
+      !Object.hasOwn(session, "caller") && session.dispatcher === dispatcher
+    );
+  }
+  function callerMatch(session: Record<string, unknown>) {
+    const caller = session.caller;
+    return (
+      legacyMatch(session) ||
+      (record(caller) &&
+        (caller.source === "detected" || caller.source === "provided") &&
+        caller.host === "claude" &&
+        caller.conversationId === conversation)
+    );
+  }
+
+  let scopedSessions: ReturnType<typeof loadSessions> | undefined;
+  async function loadSessions() {
+    const result = await execute(["list", ...callerFilter]);
+    const legacy =
+      result.exitCode === 1 &&
+      !result.isStderrTruncated &&
+      !result.isStdoutTruncated &&
+      !result.stdout.trim() &&
+      /^taube: Unknown option '--caller-(?:harness|session-id)'\s*$/.test(
+        result.stderr,
+      );
+    const sessions = legacy
+      ? list(await execute(["list", ...legacyFilter]))
+      : list(result);
+    return { sessions, legacy };
+  }
+
   return {
     conversation: id,
-    scope: JSON.stringify([id, dispatcher, env, relative ? cwd : undefined]),
+    scope: JSON.stringify([id, env, relative ? cwd : undefined]),
     async sessions() {
-      const result = await read(["list"]);
-      if (!record(result) || !Array.isArray(result.sessions))
-        throw new Error("Invalid sessions");
+      scopedSessions = loadSessions();
+      const { sessions, legacy } = await scopedSessions;
       let total = 0;
       let running = 0;
       const rows: Session[] = [];
-      for (const s of result.sessions) {
-        if (!record(s) || s.dispatcher !== dispatcher) continue;
+      for (const s of sessions) {
+        if (!(legacy ? legacyMatch(s) : callerMatch(s))) continue;
         if (!validId(s.id) || !status(s.status)) continue;
         total++;
         if (s.status === "running") running++;
@@ -230,14 +266,34 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
           model: record(confirmed) ? text(confirmed.model) : "",
         });
       }
-      return { rows, total, running };
+      return { rows, total, running, legacy };
     },
-    async turns(id: string) {
+    async turns(id: string, legacy = false) {
       if (!validId(id)) throw new Error("Invalid session");
-      const result = await read(["turns", id]).catch((error: unknown) => {
+      if (legacy) {
+        // Old CLIs authorize by dispatcher alone. Check the latest list for
+        // this disclosure before asking the CLI for turns.
+        scopedSessions ??= loadSessions();
+        const current = await scopedSessions;
+        legacy = current.legacy;
+        const session = current.sessions.find(
+          (s) => s.id === id && (!legacy || s.dispatcher === dispatcher),
+        );
+        if (!session || !(legacy ? legacyMatch(session) : callerMatch(session)))
+          return;
+      }
+      const raw = await execute([
+        "turns",
+        id,
+        ...(legacy ? legacyFilter : callerFilter),
+      ]);
+      let result: unknown;
+      try {
+        result = parse(raw);
+      } catch (error) {
         if (error instanceof SyntaxError) return;
         throw error;
-      });
+      }
       if (
         !record(result) ||
         result.sessionId !== id ||
