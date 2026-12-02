@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const name = "@losoft/taube-monitor";
@@ -93,7 +93,7 @@ async function publish() {
   const tag = publishTag(manifest.version, integrity, await registryPackage());
   if (!tag) {
     console.log(`Verified existing ${name}@${manifest.version}`);
-    return;
+    return manifest.version;
   }
   execFileSync(
     "npm",
@@ -109,6 +109,11 @@ async function publish() {
     { stdio: "inherit" },
   );
   await confirmPublication(manifest.version, integrity);
+  return manifest.version;
 }
 
-if (import.meta.main) await publish();
+if (import.meta.main) {
+  const version = await publish();
+  if (process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+}

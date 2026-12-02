@@ -173,6 +173,10 @@ function prepareVersion() {
   }
 
   // A rerun after a successful commit retries this dispatch on the same SHA.
+  api(`${repository}/actions/workflows/pr-title-status.yml/dispatches`, {
+    ref: "main",
+    inputs: { head_sha: head },
+  });
   api(`${repository}/actions/workflows/ci.yml/dispatches`, {
     ref: "main",
     inputs: { pull_request: number, head_sha: head },
