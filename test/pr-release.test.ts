@@ -108,6 +108,7 @@ const prEndpoint = `${repository}/pulls/12`;
 const statusEndpoint = `${repository}/statuses/${head}`;
 const baseManifest = `${repository}/contents/package.json?ref=${base}`;
 const headManifest = `${repository}/contents/package.json?ref=${head}`;
+const titleDispatch = `${repository}/actions/workflows/pr-title-status.yml/dispatches`;
 const dispatch = `${repository}/actions/workflows/ci.yml/dispatches`;
 
 function prepare(
@@ -137,6 +138,7 @@ function prepare(
     [`${repository}/git/blobs/parent-blob`]: file(parent),
     graphql: { data: { createCommitOnBranch: { commit: { oid: newHead } } } },
     [dispatch]: {},
+    [titleDispatch]: {},
   });
 }
 
@@ -146,7 +148,11 @@ test.each([
 ])("prepares %s against the current base", (title, version, expected) => {
   const { exit, requests, stderr } = prepare(title, version);
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
-  const mutation = requests.at(-2);
+  expect(requests.at(-2)).toEqual({
+    endpoint: titleDispatch,
+    body: { ref: "main", inputs: { head_sha: "c".repeat(40) } },
+  });
+  const mutation = requests.at(-3);
   expect(mutation.endpoint).toBe("graphql");
   const input = mutation.body.variables.input;
   expect(input.expectedHeadOid).toBe(head);
@@ -249,4 +255,52 @@ test("guard checks a fork against its live feature title", () => {
   );
   expect(result.exit).toBe(0);
   expect(result.requests.at(-1)?.body.state).toBe("success");
+});
+
+const openPulls = `${repository}/pulls?state=open&base=main&per_page=100&page=`;
+
+test.each([
+  ["ci: run checks", "success"],
+  ["formerly valid title", "failure"],
+  ["fix(cli)!: accept $(echo foo) and `commands`", "success"],
+])("reports the live title %j on the exact head", (title, state) => {
+  const result = runWorkflow("report-title.ts", {
+    [`${openPulls}1`]: [{ ...pr, title }],
+    [statusEndpoint]: {},
+  });
+  expect(
+    result.requests
+      .filter((r) => r.endpoint === statusEndpoint)
+      .map((r) => [r.body.context, r.body.state]),
+  ).toEqual([["Conventional PR title", state]]);
+  expect(result.exit).toBe(state === "success" ? 0 : 1);
+});
+
+test("shared head with an invalid fork title on the next page fails", () => {
+  const result = runWorkflow("report-title.ts", {
+    [`${openPulls}1`]: Array(100).fill(pr),
+    [`${openPulls}2`]: [
+      {
+        ...pr,
+        title: "WIP",
+        head: { ...pr.head, repo: { full_name: "fork/monitor" } },
+      },
+    ],
+    [statusEndpoint]: {},
+  });
+  expect(result.requests.at(-1)?.body.state).toBe("failure");
+});
+
+test.each([
+  {},
+  { [`${openPulls}1`]: [{ ...pr, head: { ...pr.head, sha: base } }] },
+])("lookup failure or stale head leaves a blocking status", (responses) => {
+  const result = runWorkflow("report-title.ts", {
+    ...responses,
+    [statusEndpoint]: {},
+  });
+  expect(result.exit).toBe(1);
+  expect(
+    result.requests.filter((r) => r.body).map((r) => r.body.state),
+  ).toEqual([]);
 });

@@ -93,6 +93,8 @@ jobs:
 
   publish:
     needs: pack
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.pack.outputs.changed == 'true'
     runs-on: ubuntu-latest
     concurrency:
@@ -114,7 +116,32 @@ jobs:
           name: taube-monitor-npm-${{ github.sha }}
           path: ${{ runner.temp }}/publish
       - name: Verify and publish the prepared tarball
+        id: publish
         working-directory: ${{ runner.temp }}/publish
         env:
           INTEGRITY: ${{ needs.pack.outputs.integrity }}
         run: node "$GITHUB_WORKSPACE/.github/scripts/publish-npm.ts"
+
+  release:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-taube-monitor-github
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Release the confirmed package version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: bun .github/scripts/github-release.ts
