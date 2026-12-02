@@ -412,7 +412,7 @@ test("switches transcript presentation within details using the same snapshot", 
   expect(render(8)).toContain("Prompt");
   expect(render(8)).not.toContain(first.id);
   dashboard.key("?");
-  expect(render()).toContain("Switch between Formatted and Plain");
+  expect(render(40)).toContain("Switch between Formatted and Plain");
 });
 
 test("renders Markdown and JSON fences in both roles and restores their plain source", () => {
@@ -583,13 +583,13 @@ test("offline transcripts follow the three synthetic session records", () => {
     expect(finished.turns.at(-1)?.response.startsWith(partial)).toBe(true);
     if (id === "sample-01") {
       const dashboard = createDashboard();
-      dashboard.render([session], "Offline", 56, 42, 0);
+      dashboard.render([session], "Offline", 56, 44, 0);
       dashboard.key("enter");
-      dashboard.render([session], "Offline", 56, 42, 0, finished);
+      dashboard.render([session], "Offline", 56, 44, 0, finished);
       dashboard.key("up");
       dashboard.key("enter");
       const screen = Bun.stripANSI(
-        dashboard.render([session], "Offline", 56, 42, 0, finished),
+        dashboard.render([session], "Offline", 56, 44, 0, finished),
       );
       expect(finished.turns[0].response).toStartWith("## Parser review");
       expect(screen).toContain("Parser review");
@@ -670,14 +670,14 @@ test("puts all session metadata before the first turn and preserves long working
   const identityRows = frame
     .split("\n")
     .filter((row) =>
-      /│ (ACP session |Taube ID |Alias |Dispatcher |Project |Caller cwd |Target cwd )/.test(
+      /│ (ACP session |Taube ID |Alias |Dispatcher |Project |Invocation cwd |Target cwd )/.test(
         row,
       ),
     );
   const valueColumns = identityRows.map(
     (row) =>
       row.match(
-        /^│ (?:ACP session|Taube ID|Alias|Dispatcher|Project|Caller cwd|Target cwd) +/,
+        /^│ (?:ACP session|Taube ID|Alias|Dispatcher|Project|Invocation cwd|Target cwd) +/,
       )?.[0].length,
   );
   expect(identityRows).toHaveLength(7);

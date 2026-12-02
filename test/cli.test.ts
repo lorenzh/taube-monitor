@@ -166,9 +166,9 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).toContain("taube-monitor report [--json] [FILE]");
     expect(help.stdout).toContain("~/.taube/monitor/config.json");
     expect(help.stdout).toContain("LOSOFT_TAUBE_HOME");
-    expect(help.stdout).toContain("legacy LOSOFT_TABE_HOME");
+    expect(help.stdout).not.toContain("LOSOFT_TABE_HOME");
     expect(help.stdout).toContain(
-      "session, alias, project, harness, status, dispatcher, started, finished, duration, directory",
+      "session, alias, project, harness, status, dispatcher, caller, started, finished, duration, directory",
     );
     expect(run(["report", flag]).code).toBe(0);
     expect(run(["--monitor", flag]).code).toBe(0);
@@ -236,6 +236,16 @@ import { appendFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const { LOSOFT_TAUBE_HOME: canonical, LOSOFT_TABE_HOME: legacy } = process.env;
 appendFileSync(${JSON.stringify(invocation)}, JSON.stringify({ args, canonical, legacy }) + "\\n");
+if (args[0] === "--version") {
+  console.log(process.env.TEST_TAUBE_VERSION);
+  process.exit(0);
+}
+if (args[0] === "--print-home") {
+  const behavior = process.env.TEST_TAUBE_PRINT_HOME;
+  if (!behavior) process.exit(1);
+  console.log(behavior === "match" ? canonical : process.env.HOME + "/.taube");
+  process.exit(0);
+}
 if (args[1] === "turns") {
   console.log(JSON.stringify({sessionId: args[2], available: true, turns: []}));
 } else {
@@ -266,7 +276,35 @@ setInterval(() => {}, 1000);
           canonical: " ",
           legacy: "\t",
         },
-        { args: ["--monitor"], scope: ["--all"] },
+        { args: ["--monitor"], scope: ["--all"], cliVersion: "0.1.7" },
+        {
+          args: [],
+          scope: ["--all"],
+          canonical: " custom ",
+          expected: " custom ",
+          cliVersion: "0.1.7",
+          probeHome: true,
+          printHome: "match",
+        },
+        {
+          args: [],
+          scope: ["--all"],
+          canonical: "custom",
+          expected: "custom",
+          cliVersion: "0.1.12-dev",
+          probeHome: true,
+          printHome: "other",
+          blocked: true,
+        },
+        {
+          args: [],
+          scope: ["--all"],
+          canonical: "custom",
+          expected: "custom",
+          cliVersion: "0.1.7",
+          probeHome: true,
+          blocked: true,
+        },
         { args: ["--demo"], scope: null },
       ];
       for (const {
@@ -275,6 +313,10 @@ setInterval(() => {}, 1000);
         canonical,
         legacy,
         expected = ".taube",
+        cliVersion = "0.1.9",
+        probeHome,
+        printHome,
+        blocked,
       } of cases) {
         await rm(invocation, { force: true });
         const ready = scope
@@ -293,6 +335,8 @@ setInterval(() => {}, 1000);
               LOSOFT_TAUBE_HOME: canonical,
               LOSOFT_TABE_HOME: legacy,
               PATH: `${dir}:${process.env.PATH}`,
+              TEST_TAUBE_VERSION: cliVersion,
+              TEST_TAUBE_PRINT_HOME: printHome,
             },
             terminal: {
               cols: 120,
@@ -317,32 +361,45 @@ setInterval(() => {}, 1000);
         );
         const timeout = setTimeout(() => child.kill("SIGKILL"), 2_000);
         try {
-          expect(await child.exited, output).toBe(0);
-          for (const value of ready) expect(output).toContain(value);
+          expect(await child.exited, output).toBe(blocked ? 1 : 0);
+          if (blocked) {
+            expect(output).toContain(
+              "Taube could not verify the configured home",
+            );
+          } else {
+            for (const value of ready) expect(output).toContain(value);
+          }
           if (scope) {
             const calls = (await readFile(invocation, "utf8"))
               .trim()
               .split("\n")
               .map((line) => JSON.parse(line));
             const home = join(dir, expected);
-            expect(calls).toEqual([
-              {
-                args: ["sessions", "watch", ...scope],
-                canonical: home,
-                legacy: home,
-              },
-              {
-                args: [
-                  "sessions",
-                  "turns",
-                  "synthetic-watch",
-                  "--watch",
-                  ...scope,
-                ],
-                canonical: home,
-                legacy: home,
-              },
-            ]);
+            const probes =
+              expected === ".taube"
+                ? []
+                : [{ args: ["--version"], canonical: home }];
+            if (probeHome)
+              probes.push({ args: ["--print-home"], canonical: home });
+            const reads = blocked
+              ? []
+              : [
+                  {
+                    args: ["sessions", "watch", ...scope],
+                    canonical: home,
+                  },
+                  {
+                    args: [
+                      "sessions",
+                      "turns",
+                      "synthetic-watch",
+                      "--watch",
+                      ...scope,
+                    ],
+                    canonical: home,
+                  },
+                ];
+            expect(calls).toEqual([...probes, ...reads]);
           } else {
             expect(await Bun.file(invocation).exists()).toBe(false);
             expect(output).not.toMatch(/sample-0[123]/);

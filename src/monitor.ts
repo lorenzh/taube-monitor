@@ -19,7 +19,11 @@ import {
 } from "./monitor-config.ts";
 import { createMonitorInput } from "./monitor-input.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
-import { taubeCliEnv } from "./taube-home.ts";
+import {
+  cliSupportsCustomHome,
+  defaultTaubeHome,
+  taubeCliEnv,
+} from "./taube-home.ts";
 import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
 import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
 
@@ -59,6 +63,20 @@ function contextWindow(value: unknown): MonitorSession["contextWindow"] {
     return { used, size };
 }
 
+function recordedCaller(value: unknown): MonitorSession["caller"] {
+  if (!isObject(value)) return;
+  const source = terminalText(value.source);
+  if (source === "unknown") return { source };
+  const host = terminalText(value.host);
+  const conversationId = value.conversationId;
+  if (
+    host &&
+    typeof conversationId === "string" &&
+    terminalText(conversationId)
+  )
+    return { host, conversationId, source };
+}
+
 export function projectSession(
   session: Session,
   record: Record<string, unknown>,
@@ -71,6 +89,7 @@ export function projectSession(
     dispatcherCwd: terminalText(record.dispatcherCwd),
     requestId: terminalText(record.requestId),
     dispatcher: terminalText(record.dispatcher),
+    caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
     contextWindow: contextWindow(record.contextWindow),
     startedAt: timestamp(record.startedAt),
@@ -95,6 +114,11 @@ async function* sampleEvents(signal: AbortSignal) {
   const first = {
     id: "sample-01",
     acpSessionId: "acp-cat-01",
+    caller: {
+      host: "claude",
+      conversationId: "sample-caller",
+      source: "detected",
+    },
     dispatcherProject: "/demo/projects/catalog",
     dispatcherCwd: "/demo/projects/catalog/tasks",
     requestId: "review-parser",
@@ -195,6 +219,17 @@ export async function runMonitor(
   document: SettingsDocument,
   presetOverride?: string,
 ) {
+  const env = scope.kind === "demo" ? undefined : taubeCliEnv();
+  if (
+    env &&
+    env.LOSOFT_TAUBE_HOME !== defaultTaubeHome() &&
+    !cliSupportsCustomHome(env)
+  ) {
+    console.error(
+      "Taube could not verify the configured home. Use Taube 0.1.9 or later or a build with --print-home.",
+    );
+    return 1;
+  }
   const { createDashboard } = await import("./dashboard.ts");
   const { stdin, stdout } = process;
   let themes = await loadThemes();
@@ -461,7 +496,7 @@ export async function runMonitor(
       void consume(sampleEvents(abort.signal));
     } else {
       try {
-        child = spawnWatch(scope);
+        child = spawnWatch(scope, env);
         stream = Readable.fromWeb(child.stdout);
         const liveLabel =
           scope.kind === "all"
@@ -525,9 +560,12 @@ export async function runMonitor(
   return exitStatus || (failure || watchFailed ? 1 : 0);
 }
 
-function spawnWatch(scope: WatchScope) {
+function spawnWatch(
+  scope: WatchScope,
+  env: ReturnType<typeof taubeCliEnv> | undefined,
+) {
   return Bun.spawn(watchCommand(scope), {
-    env: taubeCliEnv(),
+    env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",

@@ -237,6 +237,8 @@ test("invalid drafts stay editable and can be corrected after a failed save", ()
   editor.key("Left");
 
   click(editor, "Columns");
+  click(editor, "[ ] caller");
+  expect(editor.draft().columns).toContain("caller");
   for (const column of columnNames) click(editor, `[x] ${column}`);
   expect(editor.draft().columns).toEqual([]);
   expect(click(editor, "[Save")).toBeUndefined();

@@ -1,0 +1,3 @@
+[test]
+# Claude Code runs the mod tests in its own hooks runtime.
+root = "./test"

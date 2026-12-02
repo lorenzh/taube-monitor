@@ -76,9 +76,8 @@ Use --preset NAME to select ${presetNames.join(", ")}. It overrides the file pre
 
 Press F2 in the monitor to edit settings, including Mouse control (on by default).
 Monitor settings: ~/.taube/monitor/config.json. Themes: ~/.taube/themes/.
-Set LOSOFT_TAUBE_HOME to choose the Taube home directory. If unset or blank,
-the monitor uses legacy LOSOFT_TABE_HOME, then ~/.taube if both are blank or unset.
-The monitor passes the absolute path to the Taube CLI under both names.
+Set LOSOFT_TAUBE_HOME to choose the Taube home directory. The default is ~/.taube.
+A custom Taube home needs Taube 0.1.9 or later or a build with --print-home.
 Example: {"preset":"vim","bindings":{"help":["?","F"]},"columns":["session","status"]}
 Bindings replace an action's keys. Use a single key or a nonempty array.
 Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,
@@ -88,7 +87,9 @@ During search, type to filter, Backspace to erase,
 Enter to accept or Esc to cancel.
 Actions: ${Object.keys(commands).join(", ")}.
 Columns (in any order): ${columnNames.join(", ")}.
-session shows the ACP ID, alias the request ID, project the caller project, and directory the target cwd.
+The session column shows the ACP ID. The alias column shows the request ID.
+The project column uses the recorded invocation location. The directory column shows the target cwd.
+The caller column shows the recorded caller host and conversation ID.
 With default bindings, press ? to see shortcuts and q to quit.`;
 
 // Only these diagnostics are safe to print. I/O errors can include the path.

@@ -72,6 +72,11 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
     ...core,
     requestId: "sample-request",
     dispatcher: "sample-dispatcher",
+    caller: {
+      host: "claude",
+      conversationId: "sample-chat",
+      source: "detected",
+    },
     startedAt,
     finishedAt: null,
     exitCode: null,
@@ -119,6 +124,11 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
           dispatcherCwd: "/demo/catalog-tools/src",
           requestId: "sample-request",
           dispatcher: "sample-dispatcher",
+          caller: {
+            host: "claude",
+            conversationId: "sample-chat",
+            source: "detected",
+          },
           cwd: "/work/catalog/parser-01",
           startedAt,
           model: "confirmed-modél",
@@ -135,6 +145,11 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
       status: "completed",
       requestId: "sample-request",
       dispatcher: "sample-dispatcher",
+      caller: {
+        host: "claude",
+        conversationId: "sample-chat",
+        source: "detected",
+      },
       cwd: "/work/catalog/parser-01",
       startedAt,
       finishedAt,
@@ -142,6 +157,12 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
       effort: "high",
     },
   ]);
+  expect(
+    projectSession(core, {
+      dispatcher: "claude:sample-chat",
+      caller: { source: "unknown", host: null, conversationId: null },
+    }).caller,
+  ).toEqual({ source: "unknown" });
 });
 
 test("deduplicates replayed Taube records while keeping shared ACP IDs on separate targets", async () => {

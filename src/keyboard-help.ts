@@ -52,7 +52,11 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["statusFilter", "Cycle status filter"],
       ["harnessFilter", "Cycle harness"],
       ["dispatcherFilter", "Cycle dispatcher"],
-      ["search", "Search ACP ID, Taube ID, alias, dispatcher or harness"],
+      ["callerFilter", "Cycle caller conversation"],
+      [
+        "search",
+        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness",
+      ],
       ["clearFilters", "Clear all filters"],
       [["Backspace"], "Erase a character in search"],
       [["Enter"], "Accept search"],

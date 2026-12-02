@@ -1,6 +1,6 @@
 {
   "name": "@losoft/taube-monitor",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Live terminal monitor and reports for Taube sessions",
   "license": "MIT",
   "type": "module",
@@ -23,7 +23,7 @@
   "scripts": {
     "demo": "bun src/cli.ts report examples/watch.ndjson",
     "monitor": "bun src/cli.ts --monitor",
-    "check": "biome check src test",
+    "check": "biome check src test plugins/taube-monitor/hooks",
     "test": "bun test"
   },
   "devDependencies": {
