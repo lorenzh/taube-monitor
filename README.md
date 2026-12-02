@@ -1,5 +1,9 @@
 # Taube Monitor
 
+[![npm](https://img.shields.io/npm/v/@losoft/taube-monitor)](https://www.npmjs.com/package/@losoft/taube-monitor)
+[![CI](https://github.com/lorenzh/taube-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/lorenzh/taube-monitor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/lorenzh/taube-monitor)](LICENSE)
+
 A terminal dashboard for local [Taube](https://github.com/lorenzh/taube) agent sessions. See which tasks are running, which dispatcher started them, and where each harness is working. Open a session to follow its conversation as new turns arrive.
 
 ![Taube Monitor showing sample agent sessions in the terminal](docs/monitor-demo.gif)
