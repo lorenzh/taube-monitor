@@ -1,6 +1,6 @@
 {
   "name": "@losoft/taube-monitor",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Live terminal monitor and reports for Taube sessions",
   "license": "MIT",
   "type": "module",
