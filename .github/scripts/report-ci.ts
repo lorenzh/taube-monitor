@@ -1,9 +1,4 @@
-import {
-  nextVersion,
-  prepareVersionUpdate,
-  releaseKind,
-} from "../../scripts/version";
-import { api, type PullRequest, packageSource } from "./github";
+import { api, type PullRequest } from "./github";
 
 function reportCI() {
   const {
@@ -50,20 +45,7 @@ function reportCI() {
     return;
   }
 
-  let state = "failure";
-  if (process.env.RESULT === "success") {
-    // A title edit can change the required version without changing the SHA.
-    try {
-      const base = JSON.parse(packageSource(repository, pr.base.sha)).version;
-      const expected = nextVersion(base, releaseKind(pr.title));
-      const source = packageSource(repository, HEAD_SHA);
-      if (prepareVersionUpdate(source, expected).current === expected) {
-        state = "success";
-      }
-    } catch {
-      console.log("Could not verify the package version for the current PR.");
-    }
-  }
+  const state = process.env.RESULT === "success" ? "success" : "failure";
   api(`${repository}/statuses/${HEAD_SHA}`, {
     context: "CI guard",
     state,

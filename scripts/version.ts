@@ -2,13 +2,7 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 type Version = [bigint, bigint, bigint];
-export type ReleaseKind = "patch" | "minor";
-
-export function releaseKind(title: string): ReleaseKind {
-  return /^feat(?:\([^()\r\n\u2028\u2029]+\))?!?:/.test(title)
-    ? "minor"
-    : "patch";
-}
+export type ReleaseKind = "patch" | "minor" | "major";
 
 function parseVersion(value: string): Version {
   const match = stableVersion.exec(value);
@@ -24,9 +18,9 @@ export function patchVersion(base: string): string {
 
 export function nextVersion(base: string, kind: ReleaseKind): string {
   const [major, minor, patch] = parseVersion(base);
-  return kind === "minor"
-    ? `${major}.${minor + 1n}.0`
-    : `${major}.${minor}.${patch + 1n}`;
+  if (kind === "major") return `${major + 1n}.0.0`;
+  if (kind === "minor") return `${major}.${minor + 1n}.0`;
+  return `${major}.${minor}.${patch + 1n}`;
 }
 
 function locateVersion(source: string) {
@@ -65,11 +59,7 @@ function locateVersion(source: string) {
   return version;
 }
 
-export function prepareVersionUpdate(
-  source: string,
-  target: string,
-  replaceVersion?: string,
-) {
+export function prepareVersionUpdate(source: string, target: string) {
   const { text: current, start, end } = locateVersion(source);
   const [major, minor, patch] = parseVersion(current);
   const [targetMajor, targetMinor, targetPatch] = parseVersion(target);
@@ -77,7 +67,7 @@ export function prepareVersionUpdate(
     major > targetMajor ||
     (major === targetMajor &&
       (minor > targetMinor || (minor === targetMinor && patch > targetPatch)));
-  if (newer && current !== replaceVersion) {
+  if (newer) {
     throw new Error(`${current} is newer than expected version ${target}`);
   }
   const updated =
@@ -93,10 +83,10 @@ function main(args: string[]) {
     !base ||
     args.length > 3 ||
     (mode !== "check" && mode !== "write") ||
-    (kind !== "patch" && kind !== "minor")
+    (kind !== "patch" && kind !== "minor" && kind !== "major")
   ) {
     throw new Error(
-      "Usage: bun scripts/version.ts <check|write> <base-version> [patch|minor]",
+      "Usage: bun scripts/version.ts <check|write> <base-version> [patch|minor|major]",
     );
   }
 

@@ -8,7 +8,7 @@ Use `type(scope)!: description` for PR titles. The scope and `!` are optional.
 Use one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`.
 Use a space after the colon and give a nonblank description.
 In the squash commit subject, `!` before the colon marks a breaking change, as in `fix(cli)!: reject empty input`.
-The release notes label that entry **Breaking**. The type still selects the bump. For example, `feat!:` selects minor and `fix!:` selects patch.
+The release notes label that entry **Breaking**.
 Keep the PR title as the squash subject. Topic commits can use WIP subjects.
 
 Use this rollout for both repositories.
@@ -28,61 +28,38 @@ Use this rollout for both repositories.
 
 The read-only title workflow runs on the trusted base. Its run name carries the PR head SHA.
 A separate trusted workflow posts the commit status and checks current titles for that SHA.
-The prepare job dispatches the reporter for heads it creates.
-If a pre-rollout run prepares a new head, dispatch `pr-title-status.yml` on `main` with that `head_sha`.
+The release workflow dispatches the reporter for heads it creates.
 After a title edit, wait for the reporter for that edit before merging.
 GitHub can show the previous status until the reporter starts.
 PRs with the same head SHA share one title status. Closing a PR with an invalid title can leave that status failed.
 Edit the remaining PR's title to refresh the status on the same SHA.
 
-## Preparing a version
+## Release pull request
 
-Start feature PR titles with `feat:` or `feat(scope):` for a minor bump.
-The prefixes `feat!:` and `feat(scope)!:` also select a minor bump.
-All other titles select a patch bump. Both bumps use the version on `main`.
+Leave versions and `CHANGELOG.md` to the release workflow. Each push to `main`
+refreshes the same bot-owned PR from `release/next` and dispatches CI and title
+checks. The PR contains the next version and notes for every change since the
+last published release. A PR with an empty release range stays a draft.
 
-The prepare job updates same-repository branches and dispatches CI.
-Both jobs read the current PR title. If you edit it, check CI on the current head.
-If its signed version-only commit is still at the head, the prepare job can
-lower a minor bump. If the job reports a newer version, review and update it
-manually.
+To change the next version, run **Release** from `main` with `bump` set to
+`patch`, `minor`, or `major`. The selection persists on the release branch
+until merge. Run the workflow with the default `patch` to reset the selection.
 
-For a fork, update your branch from `main`. Run the command with `minor` for a
-feature PR or `patch` for any other PR. Commit and push `package.json`.
-If a title edit changes a fork PR from minor to patch, review the version and
-edit it by hand. The command refuses to lower a version.
-If another change merges first, update your branch from `main` and rerun CI.
+Require branches to be up to date before merging to `main`, and enable **Allow
+GitHub Actions to create and approve pull requests** in the repository Actions
+settings. Use squash merges and keep `release/next` reserved for the workflow.
+When deploying this workflow, update any open PR branches that still carry an
+old automatic version bump.
 
-```sh
-bun scripts/version.ts write "$(git show upstream/main:package.json | jq -r .version)" patch
-```
+## Publishing
 
-## Publishing to npm
+Merge the release PR when the notes and required statuses are ready.
+`prepare-patch.yml` packs and smoke-tests the exact release commit, publishes
+`@losoft/taube-monitor`, verifies its SHA-512 integrity, and creates the GitHub
+Release with the changelog text from that commit. It then opens the next
+patch PR. Wait for successful publication before preparing a second release.
 
-On a push to `main`, `prepare-patch.yml` compares the npm tarballs from both
-ends of the push. Changes to packed source, runtime metadata or install hooks
-trigger publication. Root README, version and development-only changes skip
-publication, so npm versions can have gaps.
-
-Configure the GitHub Actions trusted publisher for `@losoft/taube-monitor`
-with repository `lorenzh/taube-monitor`, workflow filename `prepare-patch.yml`,
-direct publish permission and an empty environment field. Only the publish job
-requests an OIDC token. It verifies the SHA-512 integrity of the tested tarball
-before publishing and waits up to ten minutes for public registry confirmation.
-
-Rerun the publish job on the original push after a timeout. Matching integrity
-completes the run. A different tarball at the same version requires a new patch.
-Older releases use the `backfill` tag to preserve `latest`.
-
-## GitHub Releases
-
-After npm confirms the tarball, the release job creates `v<version>` at the original push SHA.
-A skipped npm publish also skips the release job. Rerunning the publish job runs its dependent release job.
-If only the GitHub step failed, rerun the release job on the original push.
-
-Notes cover first-parent commits since the nearest earlier stable GitHub Release on that history.
-Without an earlier release, notes start after `f9c82fd` (the pre-rollout main commit).
-Skipped documentation changes appear in the next release. Legacy subjects appear under “Other changes”.
-A retry follows the tag to its commit and checks that commit against the original push SHA.
-GitHub can report a branch name in `target_commitish` for an existing tag.
-The retry also checks the release metadata and original notes. A conflict stops the job for manual review.
+Keep `prepare-patch.yml` configured as the npm trusted publisher workflow,
+with direct publish permission and no environment name. Only the npm publish
+job requests an OIDC token. Rerun a failed job on the original release commit
+to retry with the same artifact or finish creating the GitHub Release.
