@@ -1,6 +1,6 @@
 {
   "name": "taube-monitor",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "description": "Inspect this Claude conversation's local Taube sessions.",
   "repository": "https://github.com/lorenzh/taube-monitor",
   "author": { "name": "Taube Monitor contributors" },
