@@ -21,6 +21,7 @@ import {
 } from "./terminal-chrome.ts";
 
 import { builtinNames, initialTheme } from "./themes.ts";
+import { dateTimeFormats } from "./timestamp-display.ts";
 
 type Result = "save" | "cancel" | undefined;
 type Row = {
@@ -198,6 +199,9 @@ export function createSettingsEditor(
 
   function generalRows(): Row[] {
     const preset = settings.preset ?? "default";
+    const dateTimeIndex = dateTimeFormats.findIndex(
+      ({ value }) => value === (settings.dateTimeFormat ?? "system"),
+    );
     return [
       {
         label: "Preset",
@@ -232,6 +236,15 @@ export function createSettingsEditor(
                 : "Unable to preview theme.",
             );
           }
+        },
+      },
+      {
+        label: "Date/time format",
+        value: dateTimeFormats[dateTimeIndex]?.label,
+        activate: (): undefined => {
+          settings.dateTimeFormat =
+            dateTimeFormats[(dateTimeIndex + 1) % dateTimeFormats.length].value;
+          message = "";
         },
       },
     ];

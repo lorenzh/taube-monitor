@@ -17,6 +17,7 @@ import type { Key } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import { isObject } from "./events.ts";
 import { taubeHome } from "./taube-home.ts";
+import { type DateTimeFormat, dateTimeFormats } from "./timestamp-display.ts";
 
 export const presetNames = ["default", "vim", "emacs"] as const;
 type Preset = (typeof presetNames)[number];
@@ -27,6 +28,8 @@ export const columnNames = [
   "project",
   "harness",
   "status",
+  "model",
+  "effort",
   "dispatcher",
   "caller",
   "started",
@@ -72,6 +75,7 @@ export const commands = {
 export type ShortcutAction = keyof typeof commands;
 export type SettingsDraft = {
   theme?: string;
+  dateTimeFormat?: DateTimeFormat;
   mouseEnabled?: boolean;
   preset?: Preset;
   bindings?: Partial<Record<ShortcutAction, string | string[]>>;
@@ -88,6 +92,7 @@ export type Keybindings = {
 
 export type DashboardOptions = {
   mouseEnabled?: boolean;
+  dateTimeFormat?: DateTimeFormat;
   bindings?: Keybindings;
   columns?: readonly ColumnName[];
 };
@@ -286,6 +291,7 @@ export function resolveMonitorConfig(value: unknown, presetOverride?: string) {
   for (const property of Object.keys(value)) {
     if (
       property !== "theme" &&
+      property !== "dateTimeFormat" &&
       property !== "mouseEnabled" &&
       property !== "preset" &&
       property !== "bindings" &&
@@ -307,6 +313,14 @@ export function resolveMonitorConfig(value: unknown, presetOverride?: string) {
     presetOverride === undefined ? filePreset : resolvePreset(presetOverride);
   const columns =
     value.columns === undefined ? undefined : resolveColumns(value.columns);
+  const { dateTimeFormat: format = "system" } = value;
+  const dateTimeFormat = dateTimeFormats.find(
+    (choice) => choice.value === format,
+  );
+  if (!dateTimeFormat)
+    throw new MonitorConfigError(
+      "Config dateTimeFormat must be system, en-US, en-GB, or de-DE.",
+    );
   if (
     value.mouseEnabled !== undefined &&
     typeof value.mouseEnabled !== "boolean"
@@ -315,6 +329,7 @@ export function resolveMonitorConfig(value: unknown, presetOverride?: string) {
   return {
     bindings: resolveBindings(preset, value.bindings),
     columns,
+    dateTimeFormat: dateTimeFormat.value,
     mouseEnabled: value.mouseEnabled ?? true,
   };
 }

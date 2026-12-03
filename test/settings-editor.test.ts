@@ -28,6 +28,22 @@ function click(editor: Editor, label: string, width?: number, height?: number) {
   });
 }
 
+test("General cycles through the date/time choices with the keyboard and mouse", () => {
+  const editor = createSettingsEditor({});
+  expect(editor.render(48, 12)).toContain("System default");
+  editor.key("End");
+  editor.key("Enter");
+  expect(editor.render(48, 12)).toContain("English (US)");
+  click(editor, "Date/time format");
+  expect(editor.render(48, 12)).toContain("English (UK)");
+  editor.key("Enter");
+  expect(editor.render(48, 12)).toContain("German");
+  expect(editor.key("Ctrl+s")).toBe("save");
+  expect(editor.draft().dateTimeFormat).toBe("de-DE");
+  editor.key("Enter");
+  expect(editor.draft().dateTimeFormat).toBe("system");
+});
+
 test("keyboard cycles the preset, reorders and hides columns, then saves", () => {
   const initial: SettingsDraft = { columns: ["started", "session", "status"] };
   const editor = createSettingsEditor(initial);
@@ -44,6 +60,26 @@ test("keyboard cycles the preset, reorders and hides columns, then saves", () =>
   click(editor, "Restore automatic columns");
   expect(editor.draft().columns).toBeUndefined();
   expect(frameLines(editor).join("\n")).toMatch(/Columns +automatic/);
+});
+
+test("model and effort are automatic columns and can be added to custom columns", () => {
+  const automatic = createSettingsEditor({});
+  click(automatic, "Columns");
+  expect(frameLines(automatic).join("\n")).toMatch(
+    /\[x\] model[\s\S]*\[x\] effort/,
+  );
+
+  const explicit = createSettingsEditor({ columns: ["session", "status"] });
+  click(explicit, "Columns");
+  click(explicit, "[ ] effort");
+  click(explicit, "[ ] model");
+  expect(explicit.key("Ctrl+s")).toBe("save");
+  expect(resolveMonitorConfig(explicit.draft()).columns).toEqual([
+    "session",
+    "status",
+    "effort",
+    "model",
+  ]);
 });
 
 test("mouse control defaults on and can be re-enabled with the keyboard", () => {

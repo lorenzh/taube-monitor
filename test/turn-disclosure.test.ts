@@ -6,6 +6,9 @@ import {
 } from "../src/monitor-config.ts";
 import type { Transcript, Turn } from "../src/turns.ts";
 
+const now = new Date(2026, 11, 3, 17).getTime();
+const startedAt = new Date(2026, 11, 3, 16, 32).toISOString();
+
 const session: MonitorSession = {
   id: "catalog-review",
   status: "running",
@@ -15,7 +18,7 @@ const session: MonitorSession = {
 function transcript(prompts: string[], sessionId = session.id) {
   const turns: Turn[] = prompts.map((prompt, index) => ({
     number: index + 1,
-    startedAt: "2026-01-01T10:00:00Z",
+    startedAt,
     finishedAt: null,
     status: "completed",
     stopReason: null,
@@ -26,15 +29,15 @@ function transcript(prompts: string[], sessionId = session.id) {
 }
 
 function inspector(initial: Transcript, options?: DashboardOptions) {
-  const ui = createDashboard(options);
-  const draw = (width = 96, height = 68, view = initial) =>
+  const ui = createDashboard({ dateTimeFormat: "de-DE", ...options });
+  const draw = (width = 96, height = 68, view = initial, time = now) =>
     Bun.stripANSI(
       ui.render(
         [{ ...session, id: view.sessionId }],
         "Offline",
         width,
         height,
-        0,
+        time,
         view,
       ),
     );
@@ -69,7 +72,8 @@ test("a single turn stays open and can be read from first prompt line to last an
   }
   const read = pages.join("\n");
   for (const line of [...prompt, ...answer]) expect(read).toContain(line);
-  expect(read).not.toMatch(/lines hidden|▸|▾|toggle/);
+  expect(read).toContain("▾ Message 1 · completed · 16:32");
+  expect(read).not.toMatch(/lines hidden|▸|toggle/);
   const last = frame();
   ui.key("up");
   expect(frame()).not.toBe(last);
@@ -82,6 +86,7 @@ test.each(["default", "vim", "emacs"])(
   (preset) => {
     const options = resolveMonitorConfig({
       preset,
+      dateTimeFormat: "de-DE",
       bindings: { toggleDetails: "Space", togglePrompt: "x", nextPrompt: "z" },
     });
     const { ui, draw } = inspector(transcript(prompts), options);
@@ -92,20 +97,22 @@ test.each(["default", "vim", "emacs"])(
     };
     const initial = draw();
     expect(initial).toMatch(
-      /▸ Turn 1 · First request\. First detail\. {2}\d\d:\d\d/,
+      /▸ Message 1 · completed · 16:32 · First request\. First detail\./,
     );
-    expect(initial).toMatch(/› ▾ Turn 3 · completed {2}\d\d:\d\d/);
+    expect(initial).toMatch(/› ▾ Message 3 · completed · 16:32 ━/);
     expect(initial).not.toMatch(/Answer to turn [12]/);
     expect(initial).toContain("Answer to turn 3.");
     expect(press("Enter")).toBe(initial);
-    expect(press(options.bindings.byAction.moveUp[0])).toContain("› ▸ Turn 2");
+    expect(press(options.bindings.byAction.moveUp[0])).toContain(
+      "› ▸ Message 2",
+    );
     expect(press("Space")).toContain("Answer to turn 2.");
     expect(draw()).toContain("Answer to turn 3.");
     expect(press("x")).not.toContain("Answer to turn 2.");
     expect(press(options.bindings.byAction.moveDown[0])).toContain(
-      "› ▾ Turn 3",
+      "› ▾ Message 3",
     );
-    expect(press("z")).toContain("› ▸ Turn 1");
+    expect(press("z")).toContain("› ▸ Message 1");
     expect(press("x")).toContain("Answer to turn 1.");
     expect(press(options.bindings.byAction.back[0])).toContain(
       "Active sessions",
@@ -124,18 +131,18 @@ test("clicks target only current header rows and respect disabled mouse", () => 
     ui.mouse({ kind: "click", x, y });
   };
   const initial = draw();
-  click("Turn 1", 1);
+  click("Message 1", 1);
   click("Answer to turn 3.", 8);
   expect(draw()).toBe(initial);
-  ui.configure({ mouseEnabled: false });
-  click("Turn 1", 8);
+  ui.configure({ mouseEnabled: false, dateTimeFormat: "de-DE" });
+  click("Message 1", 8);
   expect(draw()).toBe(initial);
-  ui.configure({ mouseEnabled: true });
-  click("Turn 1", 8);
-  expect(draw()).toContain("› ▾ Turn 1");
+  ui.configure({ mouseEnabled: true, dateTimeFormat: "de-DE" });
+  click("Message 1", 8);
+  expect(draw()).toContain("› ▾ Message 1");
   expect(draw()).toContain("Answer to turn 3.");
-  click("Turn 3", 32);
-  expect(draw()).toContain("› ▸ Turn 3");
+  click("Message 3", 32);
+  expect(draw()).toContain("› ▸ Message 3");
   expect(draw()).toContain("Answer to turn 1.");
   expect(draw()).not.toContain("Answer to turn 3.");
 });
@@ -159,14 +166,14 @@ test("live snapshots retain the visible answer, focus and explicit choices as tu
   ]);
   two.turns[0].response = one.turns[0].response;
   expect(body(frame(two))).toEqual(reading);
-  expect(draw(96, 130, two)).toContain("› ▾ Turn 1");
+  expect(draw(96, 130, two)).toContain("› ▾ Message 1");
   ui.key("down");
   ui.key("enter");
-  expect(draw(96, 130, two)).toContain("› ▸ Turn 2");
+  expect(draw(96, 130, two)).toContain("› ▸ Message 2");
   const three = { ...two, turns: [...two.turns, transcript(prompts).turns[2]] };
   const arriving = draw(96, 130, three);
-  expect(arriving).toContain("› ▸ Turn 2");
-  expect(arriving).toContain("▾ Turn 3");
+  expect(arriving).toContain("› ▸ Message 2");
+  expect(arriving).toContain("▾ Message 3");
   expect(arriving).toContain("Reading [85]");
   ui.key("up");
   ui.key("enter");
@@ -174,8 +181,8 @@ test("live snapshots retain the visible answer, focus and explicit choices as tu
   ui.key("left");
   ui.key("right");
   const reopened = draw(96, 130, three);
-  expect(reopened).toContain("› ▾ Turn 3");
-  expect(reopened).toContain("▸ Turn 1");
+  expect(reopened).toContain("› ▾ Message 3");
+  expect(reopened).toContain("▸ Message 1");
 });
 
 test("earlier turn growth and follow-up delivery do not displace a later answer", () => {
@@ -201,7 +208,7 @@ test("earlier turn growth and follow-up delivery do not displace a later answer"
   ).toBe(before);
   ui.mouse({ kind: "wheelDown", x: 5, y: 5 });
   expect(page(updated)).not.toBe(before);
-  expect(draw(96, 150, updated)).toContain("› ▾ Turn 1");
+  expect(draw(96, 150, updated)).toContain("› ▾ Message 1");
 });
 
 test("collapsed preview fits one row while the open prompt retains Unicode and newlines", () => {
@@ -209,14 +216,14 @@ test("collapsed preview fits one row while the open prompt retains Unicode and n
   const { ui, draw } = inspector(
     transcript([`${prompt}\nLast detail.`, "Next"]),
   );
-  const narrow = draw(32, 90);
+  const narrow = draw(45, 90);
   expect(narrow.split("\n").filter((line) => line.includes("界"))).toHaveLength(
     1,
   );
   expect(narrow).not.toContain("Last detail.");
   ui.key("up");
   ui.key("enter");
-  const open = draw(32, 90);
+  const open = draw(45, 90);
   expect(
     open
       .split("\n")
@@ -225,9 +232,64 @@ test("collapsed preview fits one row while the open prompt retains Unicode and n
       .join(""),
   ).toBe(prompt);
   expect(open).toContain("Last detail.");
-  expect(open.split("\n").every((line) => Bun.stringWidth(line) === 32)).toBe(
+  expect(open.split("\n").every((line) => Bun.stringWidth(line) === 45)).toBe(
     true,
   );
+});
+
+test("message headers preserve status, use local dates and refresh on midnight or settings changes", () => {
+  const view = transcript([
+    "Review the draft.\nKeep the title.",
+    "Read the sample.",
+  ]);
+  view.turns[0].status = "running";
+  view.turns[0].messageId = "d98f96af-ec0c-4884-8cb3-90a159ef90dd";
+  view.turns[1].startedAt = new Date(2026, 11, 2, 14, 8).toISOString();
+  view.turns[1].finishedAt = new Date(2026, 11, 2, 14, 9, 45).toISOString();
+  const { ui, draw } = inspector(view);
+  const initial = draw();
+  expect(initial).toContain(
+    "▸ Message 1 · running · 16:32 · Review the draft. Keep the title.",
+  );
+  expect(initial).toContain("▾ Message 2 · completed · 02.12.2026 · 14:08 ━");
+  expect(initial).toContain("Finished 02.12.2026 · 14:09:45");
+  expect(initial).not.toContain(view.turns[1].finishedAt);
+  ui.key("enter");
+  expect(draw()).toContain(
+    "▸ Message 2 · completed · 02.12.2026 · 14:08 · Read the sample.",
+  );
+  ui.key("up");
+  ui.key("enter");
+  const expanded = draw();
+  expect(expanded).toMatch(
+    /▾ Message 1 · running · 16:32 ━+ │\n│ {3}Review the draft\./,
+  );
+  expect(expanded).toContain("Answer to turn 1.");
+  expect(expanded).toContain(`Message ID ${view.turns[0].messageId}`);
+  expect(expanded).not.toMatch(/Prompt ━|\bTurn 1\b/);
+  expect(expanded).not.toContain(startedAt);
+
+  const midnight = new Date(2026, 11, 4, 0, 0).getTime();
+  expect(draw(96, 68, view, midnight)).toContain(
+    "› ▾ Message 1 · running · 03.12.2026 · 16:32",
+  );
+  ui.configure({ dateTimeFormat: "en-US" });
+  expect(draw(96, 68, view, midnight)).toContain(
+    "› ▾ Message 1 · running · 12/03/2026 · 4:32 PM",
+  );
+});
+
+test("wraps narrow message headings and accepts a click on the timestamp continuation", () => {
+  const view = transcript(prompts);
+  const { ui, draw } = inspector(view);
+  const frame = draw(27, 60).split("\n");
+  expect(frame.every((line) => Bun.stringWidth(line) === 27)).toBe(true);
+  const header = frame.findIndex((line) => line.includes("▸ Message 1"));
+  expect(header).toBeGreaterThan(0);
+  expect(frame[header + 1]).toContain("16:32");
+  ui.mouse({ kind: "click", x: 8, y: header + 2 });
+  expect(draw(27, 60)).toContain("› ▾ Message 1");
+  expect(draw(27, 60)).toContain("Answer to turn 1.");
 });
 
 test("help shows unbound legacy shortcuts while primary turn controls remain available", () => {

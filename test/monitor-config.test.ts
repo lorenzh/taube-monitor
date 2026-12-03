@@ -411,6 +411,31 @@ test("loads without creating directories and round-trips repeated saves", () =>
     expect(readdirSync(directory)).toEqual(["config.json"]);
   }));
 
+test("loads old settings with the system format and persists a validated date/time choice", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(file, '{"mouseEnabled":false}');
+    const document = await loadSettingsDocument();
+    expect(document.options.dateTimeFormat).toBe("system");
+    const saved = await document.save({
+      ...document.draft,
+      dateTimeFormat: "en-GB",
+    });
+    expect(saved.options.dateTimeFormat).toBe("en-GB");
+    expect((await loadSettingsDocument()).draft.dateTimeFormat).toBe("en-GB");
+    expect(await readMonitorConfig()).toEqual(saved.options);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      mouseEnabled: false,
+      dateTimeFormat: "en-GB",
+    });
+    for (const invalid of ["zz-XX", "", null, 12])
+      expect(() => resolveMonitorConfig({ dateTimeFormat: invalid })).toThrow(
+        /dateTimeFormat/,
+      );
+    await document.save({ ...saved.draft, dateTimeFormat: "system" });
+    expect((await readMonitorConfig()).dateTimeFormat).toBe("system");
+  }));
+
 test.each(["taube-monitor", "flugbuch"])(
   "migrates only on explicit save and preserves stored settings under a CLI preset (%s)",
   (legacyName) =>

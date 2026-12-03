@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import { createDashboard, type MonitorSession } from "../src/dashboard";
 
-const now = Date.parse("2026-01-02T03:04:05Z");
-const local = (stamp: string) => new Date(stamp).toTimeString().slice(0, 5);
+const now = new Date(2026, 0, 2, 3, 4, 5).getTime();
+const localTime = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+});
+const local = (stamp: string) => localTime.format(new Date(stamp));
 const active = {
   id: "rec-z",
   acpSessionId: "acp-z",
@@ -10,7 +14,7 @@ const active = {
   dispatcherCwd: "/caller/catalog/tasks",
   target: "example-worker",
   status: "running",
-  startedAt: "2026-01-02T03:03:00Z",
+  startedAt: new Date(2026, 0, 2, 3, 3, 0).toISOString(),
   requestId: "example-request-01",
   model: "example-model",
   effort: "medium",
@@ -21,13 +25,13 @@ const done = {
   acpSessionId: "acp-a",
   target: "example-build",
   status: "completed",
-  startedAt: "2026-01-02T02:00:55Z",
-  finishedAt: "2026-01-02T02:01:12Z",
+  startedAt: new Date(2026, 0, 2, 2, 0, 55).toISOString(),
+  finishedAt: new Date(2026, 0, 2, 2, 1, 12).toISOString(),
   exitCode: 0,
 } satisfies MonitorSession;
 
 function screen() {
-  const dashboard = createDashboard();
+  const dashboard = createDashboard({ dateTimeFormat: "en-US" });
   return {
     key: dashboard.key,
     isSearching: dashboard.isSearching,
@@ -46,7 +50,7 @@ function selectedRow(frame: string) {
 test("draws stacked session sections with local times, working directories, source and section totals", () => {
   const running = { ...active, target: "example-run" };
   const input = [done, running];
-  const frame = screen().draw(input, 180);
+  const frame = screen().draw(input, 230);
   for (const text of [
     "TAUBE MONITOR",
     "Offline",
@@ -81,15 +85,35 @@ test("draws stacked session sections with local times, working directories, sour
     new RegExp(`${local(active.startedAt)} +—`),
   );
   expect(activeRows).toMatch(
-    /acp-z +example-request-01 +catalog +example-run +● running +example-router/,
+    /acp-z +example-request-01 +catalog +example-run +● running +example-model +medium +example-router/,
   );
   expect(finishedRows).toMatch(
     new RegExp(`${local(done.startedAt)} +${local(done.finishedAt)}`),
   );
   expect(finishedRows).toMatch(
-    /acp-a +— +unknown +example-build +✓ completed +—/,
+    /acp-a +— +unknown +example-build +✓ completed +— +— +—/,
   );
   expect(input).toEqual([done, running]);
+});
+
+test("lists localized dates when they fit and keeps complete clocks in compact columns", () => {
+  const ui = createDashboard({
+    dateTimeFormat: "en-US",
+    columns: ["started", "finished"],
+  });
+  const startedAt = new Date(2026, 11, 2, 14, 8).toISOString();
+  const finishedAt = new Date(2026, 11, 2, 16, 32).toISOString();
+  const sessions = [{ ...done, startedAt, finishedAt }];
+  const beforeMidnight = new Date(2026, 11, 2, 23, 59).getTime();
+  const afterMidnight = new Date(2026, 11, 3, 0, 0).getTime();
+  const draw = (width: number, time: number) =>
+    Bun.stripANSI(ui.render(sessions, "Offline", width, 20, time));
+  expect(draw(70, beforeMidnight)).toMatch(/2:08 PM +4:32 PM/);
+  expect(draw(70, beforeMidnight)).not.toContain("12/02/2026");
+  expect(draw(70, afterMidnight)).toMatch(
+    /12\/02\/2026 · 2:08 PM +12\/02\/2026 · 4:32 PM/,
+  );
+  expect(draw(26, afterMidnight)).toMatch(/2:08 PM +4:32 PM/);
 });
 
 test("shows local times, live and frozen durations, and workdir suffixes on both sections", () => {
@@ -108,8 +132,8 @@ test("shows local times, live and frozen durations, and workdir suffixes on both
     finishedAt: "invalid",
   };
   const sessions = [running, completed, missing];
-  for (const width of [120, 140, 160]) {
-    const ui = createDashboard();
+  for (const width of [150, 160, 170]) {
+    const ui = createDashboard({ dateTimeFormat: "en-US" });
     const draw = (stamp: number) =>
       Bun.stripANSI(ui.render(sessions, "Offline", width, 24, stamp)).split(
         "\n",
@@ -120,7 +144,7 @@ test("shows local times, live and frozen durations, and workdir suffixes on both
       lines.find((line) => line.includes(id));
     expect(
       initial.filter((line) =>
-        /ACP (?:SESSION|ID) +ALIAS +PROJECT +HARNESS +STATUS +DISPATCHER +STARTED +FINISHED +DURATION +TARGET CWD/.test(
+        /ACP (?:SESSION|ID) +ALIAS +PROJECT +HARNESS +STATUS +MODEL +EFFORT +DISPATCHER +STARTED +FINISHED +DURATION +TARGET CWD/.test(
           line,
         ),
       ),
@@ -164,6 +188,31 @@ test("prioritizes project beside harness and keeps ACP identity on compact scree
     );
   }
   expect(selectedRow(ui.draw([running], 32, 18))).toMatch(/acp-z +codex +RUN/);
+});
+
+test("shows model and effort by default as space permits, with placeholders for old records", () => {
+  const running = { ...active, model: "sample-v1", target: "codex" };
+  const ui = screen();
+  for (const width of [46, 64, 160]) {
+    const frame = ui.draw([running, done], width, 25);
+    expect(frame.match(/MODEL +EFFORT/g)).toHaveLength(2);
+    expect(selectedRow(frame)).toMatch(/sample-v1 +medium/);
+    const finishedRow = frame.split("\n").find((row) => row.includes("acp-a"));
+    expect(finishedRow).toMatch(/(?:DONE|completed) +— +—/);
+    expect(
+      frame.split("\n").every((row) => Bun.stringWidth(row) === width),
+    ).toBe(true);
+  }
+  const smallest = ui.draw([running, done], 32);
+  expect(smallest).not.toMatch(/MODEL|EFFORT/);
+  expect(selectedRow(smallest)).toMatch(/acp-z +codex +RUN/);
+
+  ui.key("down");
+  ui.key("right");
+  const detail = ui.draw([running, done], 46, 25);
+  expect(detail).toMatch(/Model +—/);
+  expect(detail).toMatch(/Effort +—/);
+  expect(detail).not.toContain("Confirmed model");
 });
 
 test("a legacy record shows an unknown origin and a pending ACP ID independently of its alias and target cwd", () => {
@@ -285,7 +334,14 @@ test("scrolls the table and the inspector on a short terminal", () => {
   ui.key("enter");
   ui.draw(data, 32, 6);
   for (let i = 0; i < 20; i++) ui.key("down");
-  expect(ui.draw(data, 32, 6)).toContain("2026-01-02T03:03:00Z");
+  const started = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  expect(ui.draw(data, 32, 6)).toContain(
+    started.format(new Date(active.startedAt)),
+  );
   ui.key("escape");
   expect(selectedRow(ui.draw(data, 32, 6))).toContain("acp-8");
 });
@@ -637,7 +693,7 @@ test("a status change keeps focus on its Taube ID across targets and sections wi
     {
       ...active,
       status: "failed",
-      finishedAt: "2026-01-02T03:04:04Z",
+      finishedAt: new Date(2026, 0, 2, 3, 4, 4).toISOString(),
       exitCode: 1,
     },
     done,
@@ -685,7 +741,7 @@ test("finished sessions sort by finish instant across days and time zones, then 
     { ...active, startedAt: undefined },
   ];
   const [activeRows, finishedRows] = screen()
-    .draw(data, 120)
+    .draw(data, 150)
     .split("Finished sessions");
   expect(selectedRow(activeRows)).toMatch(/› acp-z .* — +— +— +— +│$/);
   expect(finishedRows.match(/acp-[a-z]/g)).toEqual([
@@ -884,7 +940,7 @@ test("uses the chosen columns in order on both sections and preserves all detail
     Bun.stripANSI(ui.render(data, "Offline", width, 40, now));
   const frame = render(100);
   expect(frame.match(/TARGET CWD +DURATION +ACP SESSION/g)).toHaveLength(2);
-  for (const heading of ["HARNESS", "DISPATCHER", "STATUS"])
+  for (const heading of ["HARNESS", "DISPATCHER", "STATUS", "MODEL", "EFFORT"])
     expect(frame).not.toContain(heading);
   expect(selectedRow(frame)).toMatch(/\/work\/catalog-check +1m 5s +acp-z/);
   const small = render(14);
