@@ -113,6 +113,24 @@ test("guard reports a failed run for the current fork head", () => {
 
 const openPulls = `${repository}/pulls?state=open&base=main&per_page=100&page=`;
 
+test("the title reporter selects the run head for both status and concurrency", () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/pr-title-status.yml"),
+      "utf8",
+    ),
+  );
+  const selector = `\${{ github.event.workflow_run.head_sha || inputs.head_sha }}`;
+  expect(workflow).toMatchObject({
+    jobs: {
+      report: {
+        env: { HEAD_SHA: selector },
+        concurrency: { group: `pr-title-${selector}` },
+      },
+    },
+  });
+});
+
 test.each([
   ["ci: run checks", "success"],
   ["formerly valid title", "failure"],
@@ -128,6 +146,28 @@ test.each([
       .map((r) => [r.body.context, r.body.state]),
   ).toEqual([["Conventional PR title", state]]);
   expect(result.exit).toBe(state === "success" ? 0 : 1);
+});
+
+test("title edits update the status on the same fork head", () => {
+  const fork = { ...pr.head, repo: { full_name: "fork/monitor" } };
+  for (const [title, state] of [
+    ["fix: report live titles", "success"],
+    ["WIP", "failure"],
+    ["fix: report updated titles", "success"],
+  ]) {
+    const result = runWorkflow(
+      "report-title.ts",
+      {
+        [`${openPulls}1`]: [{ ...pr, title, head: fork }],
+        [statusEndpoint]: {},
+      },
+      { GITHUB_EVENT_NAME: "workflow_run" },
+    );
+    expect(result.requests.at(-1)).toMatchObject({
+      endpoint: statusEndpoint,
+      body: { state },
+    });
+  }
 });
 
 test("shared head with an invalid fork title on the next page fails", () => {

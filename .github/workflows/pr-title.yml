@@ -1,24 +1,15 @@
 name: Validate pull request title
-run-name: ${{ github.event.pull_request.head.sha }}
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   validate:
-    name: Validate title from the base workflow
+    name: Signal the title reporter
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-      - run: bun .github/scripts/conventional.ts
+      - run: echo 'The title reporter checks the current title.'
