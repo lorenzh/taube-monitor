@@ -62,7 +62,7 @@ The plugin checks the current scope every four seconds, including while Claude i
 | → or click a session | Open its details |
 | ← or Esc | Return to the overview |
 | f / h / d / a | Cycle the status, target harness, dispatcher, or caller conversation filter |
-| / | Search by Taube ID, ACP ID, alias, caller, dispatcher, or target harness |
+| / | Search by Taube ID, linked Taube run IDs, ACP ID, alias, caller, dispatcher, or target harness |
 | c | Clear the filters |
 | m | Toggle formatted and plain prompts and answers |
 | Enter | Open session details, or toggle the focused turn in a multi-turn session |
@@ -75,7 +75,7 @@ The plugin checks the current scope every four seconds, including while Claude i
 
 A page in the overview is the number of session rows visible in the selected group. Paging can cross between active and finished sessions.
 
-The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** shows the recorded project root or the invocation directory if no root was recorded. **Harness** identifies the target agent. Details show the invocation cwd and target cwd separately. They also show the caller host, conversation ID and source alongside the dispatcher. Missing caller and invocation data appear as unknown. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each numbered turn labels the prompt and answer. Prompts are indented, and answers use the full text width. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
+The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** shows the recorded project root or the invocation directory if no root was recorded. **Harness** identifies the target agent. Details group **Session / run** (ACP session, Taube ID and alias), **Caller / dispatcher** (caller host, caller ID, caller source and dispatcher) and **Directories** (project, invocation cwd and target cwd). On a wide terminal, **Session / run** and **Caller / dispatcher** sit side by side. On a narrower terminal they stack. Missing caller and invocation data appear as unknown. Times use your local time zone. Open a session for its directories, model and effort, and context usage when the harness reports it. The **Model** field uses `reportedModel` when Taube recorded one, otherwise the confirmed model from the adapter selection. When those two differ, details also show **Confirmed model**. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each turn header reads `Message n`, followed by its status and local start time. Prompts are indented, and answers use the full text width under an **Answer** heading. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
 
 A resume or continuation adds its turns to the same conversation in the
 terminal monitor. Linked runs within the selected scope share one row and a
@@ -92,7 +92,7 @@ Stop requires a Taube CLI with `taube sessions stop` support. It is available
 only in the live terminal monitor. Press q or Ctrl+C to quit the monitor and
 leave Taube runs active.
 
-A single turn always shows its full prompt and answer. When you open a conversation with several turns, the newest starts expanded. Each collapsed header shows the turn number, a one-line prompt preview and the local start time. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
+A single turn always shows its full prompt and answer. When you open a conversation with several turns, the newest starts expanded. Each collapsed header shows `Message n`, its status, the local start time and a one-line prompt preview. A timestamp from an earlier day also includes the date. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
 
 Use Page Up, Page Down or the mouse wheel to read long turns. When a new turn arrives, it opens without moving your focus or closing the turn you are reading. Leaving details resets the disclosure choices.
 
@@ -102,7 +102,9 @@ All three presets support Enter, p and Tab. Under **F2 → Shortcuts**, use **Op
 
 ## Settings
 
-Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (theme, mouse and keyboard preset), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes. Esc cancels and returns to the previous view.
+Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (preset, mouse control, theme and date/time format), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes. Esc cancels and returns to the previous view.
+
+In **F2 → General → Date/time format**, choose **System default**, **English (US)**, **English (UK)** or **German**. The default is the system format, taken from `LC_ALL`, `LC_TIME` or `LANG`. You can also set `"dateTimeFormat"` in `monitor/config.json` to `system`, `en-US`, `en-GB` or `de-DE`. Times stay in your local time zone. A timestamp from an earlier day includes the date.
 
 Press ? for keyboard help. Scroll the shortcut list with ↑/↓ or Page Up/Page Down. Esc returns to the same session and scroll position.
 
@@ -118,7 +120,7 @@ Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. The default is `~/.t
 }
 ```
 
-Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
+Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
 
 If there is no config in Taube home, the monitor reads the old `taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME` (normally `~/.config`). Saving in F2 migrates your settings to Taube home.
 
