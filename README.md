@@ -76,6 +76,11 @@ A page in the overview is the number of session rows visible in the selected gro
 
 The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** shows the recorded project root or the invocation directory if no root was recorded. **Harness** identifies the target agent. Details show the invocation cwd and target cwd separately. They also show the caller host, conversation ID and source alongside the dispatcher. Missing caller and invocation data appear as unknown. Times use your local time zone. Open a session for its full working directory, confirmed model and effort, and context usage when the harness reports it. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each numbered turn labels the prompt and answer. Prompts are indented, and answers use the full text width. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
 
+A resume or continuation adds its turns to the same conversation in the
+terminal monitor. Linked runs within the selected scope share one row and a
+single turn sequence. The row shows the latest run's status. An expanded turn
+shows which Taube run recorded it when the conversation spans several runs.
+
 A single turn always shows its full prompt and answer. When you open a conversation with several turns, the newest starts expanded. Each collapsed header shows the turn number, a one-line prompt preview and the local start time. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
 
 Use Page Up, Page Down or the mouse wheel to read long turns. When a new turn arrives, it opens without moving your focus or closing the turn you are reading. Leaving details resets the disclosure choices.

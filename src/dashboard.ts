@@ -25,10 +25,12 @@ import {
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
-import type { Transcript } from "./turns.ts";
+import { groupConversations, type Transcript } from "./turns.ts";
 
 export type MonitorSession = Session & {
   acpSessionId?: string;
+  resumedFromSessionId?: string;
+  conversationRunIds?: string[];
   requestId?: string;
   // Worktree root and cwd recorded when Taube was invoked.
   dispatcherProject?: string;
@@ -583,6 +585,8 @@ function transcriptLayout(
     return { rows: wrapLine(messages[view?.kind ?? "loading"], width), turns };
   }
   const rows: string[] = [];
+  if (view.incomplete)
+    rows.push(...wrapLine("Some conversation history is unavailable.", width));
   for (const message of view.messages ?? []) {
     if (message.status !== "delivered") {
       rows.push(
@@ -630,6 +634,8 @@ function transcriptLayout(
     let answer = header;
     if (open) {
       rows.push(...wrapLine(time, width));
+      if (turn.runId)
+        rows.push(...wrapLine(`Taube run ${clean(turn.runId)}`, width));
       if (turn.messageId)
         rows.push(...wrapLine(`Message ${clean(turn.messageId)}`, width));
       const indent = width >= 8 ? "  " : "";
@@ -975,6 +981,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         (!needle ||
           [
             s.id,
+            ...(s.conversationRunIds ?? []),
             s.acpSessionId,
             s.requestId,
             s.dispatcher,
@@ -998,7 +1005,12 @@ export function createDashboard(options: DashboardOptions = {}) {
       .filter(([, count]) => count > 0)
       .map(([status, count]) => `${count} ${status}`)
       .join(" · ");
-    const found = visible.findIndex((s) => s.id === selectedId);
+    const found = visible.findIndex(
+      (s) =>
+        s.id === selectedId ||
+        (selectedId !== undefined &&
+          s.conversationRunIds?.includes(selectedId)),
+    );
     select(found < 0 ? index : found);
     if (!visible.length) {
       details = false;
@@ -1178,7 +1190,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   ) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
-      ordered = [...sessions].sort(sessionOrder);
+      ordered = groupConversations(sessions).sort(sessionOrder);
       refresh();
     }
     const { primary } = guide;
@@ -1229,7 +1241,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     const filtered = Boolean(entries.length || query || beforeSearch);
     const feedback =
       filtered && !inspecting
-        ? `${visible.length}/${sessions.length} visible`
+        ? `${visible.length}/${ordered.length} visible`
         : "";
     const room = height - lines.length - Number(footer) - Number(framed);
     const filterRoom = room - (inspecting ? 1 : 4);

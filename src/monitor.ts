@@ -85,6 +85,10 @@ export function projectSession(
   const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
   const details = {
     acpSessionId: terminalText(record.acpSessionId),
+    resumedFromSessionId:
+      typeof record.resumedFromSessionId === "string"
+        ? record.resumedFromSessionId
+        : undefined,
     dispatcherProject: terminalText(record.dispatcherProject),
     dispatcherCwd: terminalText(record.dispatcherCwd),
     requestId: terminalText(record.requestId),
@@ -274,7 +278,8 @@ export async function runMonitor(
   const turns = createTurnReader(scope, redraw);
   function syncInspector() {
     const id = dashboard.inspectedSessionId();
-    turns.inspect(id === undefined ? undefined : sessions.get(id));
+    snapshot ??= [...sessions.values()];
+    turns.inspect(id === undefined ? undefined : sessions.get(id), snapshot);
   }
 
   function redraw() {
