@@ -3,7 +3,12 @@ import type { Key } from "node:readline";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import type { MonitorSession } from "./dashboard.ts";
-import { dialogBounds, dialogMouse, overlayDialog } from "./dialog.ts";
+import {
+  dialogBounds,
+  dialogMouse,
+  overlayDialog,
+  stopConfirmation,
+} from "./dialog.ts";
 import {
   applyEvent,
   InvalidEventError,
@@ -18,6 +23,11 @@ import {
   MonitorConfigError,
 } from "./monitor-config.ts";
 import { createMonitorInput } from "./monitor-input.ts";
+import {
+  createSessionStop,
+  latestStopRun,
+  requestSessionStop,
+} from "./session-stop.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
 import {
   cliSupportsCustomHome,
@@ -276,6 +286,23 @@ export async function runMonitor(
   let failure: string | undefined;
   const { promise: quit, resolve: stop } = Promise.withResolvers<void>();
   const turns = createTurnReader(scope, redraw);
+  const sessionStop = createSessionStop(
+    () => {
+      if (watchFailed || dashboard.isHelping() || dashboard.isSearching())
+        return;
+      snapshot ??= [...sessions.values()];
+      return latestStopRun(dashboard.selectedSessionId(), snapshot);
+    },
+    scope.kind === "demo"
+      ? undefined
+      : (id) => requestSessionStop(scope, id, env),
+    redraw,
+  );
+  const stopControls = {
+    canStop: (run: MonitorSession | undefined) =>
+      !watchFailed && sessionStop.canStop(run),
+    message: sessionStop.message,
+  };
   function syncInspector() {
     const id = dashboard.inspectedSessionId();
     snapshot ??= [...sessions.values()];
@@ -295,7 +322,8 @@ export async function runMonitor(
           stdout.rows,
           Date.now(),
           turns.view,
-          !editor,
+          !editor && sessionStop.confirmation === undefined,
+          stopControls,
         );
         if (editor) {
           editorBounds = dialogBounds(stdout.columns, stdout.rows, 68, 15);
@@ -303,6 +331,17 @@ export async function runMonitor(
           frame = overlayDialog(frame, dialog, editorBounds);
         } else {
           editorBounds = undefined;
+        }
+        sessionStop.validate();
+        if (sessionStop.confirmation !== undefined) {
+          const dialog = stopConfirmation(
+            frame,
+            stdout.columns,
+            stdout.rows,
+            sessionStop.confirmation,
+          );
+          frame = dialog.frame;
+          sessionStop.setShown(dialog.ready);
         }
         syncInspector();
         stdout.write(
@@ -403,7 +442,13 @@ export async function runMonitor(
         if (id) edit(editor.key(id));
         return;
       }
-      if (key.name === "f2" && !key.ctrl && !key.meta && !key.shift) {
+      if (
+        sessionStop.confirmation === undefined &&
+        key.name === "f2" &&
+        !key.ctrl &&
+        !key.meta &&
+        !key.shift
+      ) {
         openSettings();
         return;
       }
@@ -413,7 +458,16 @@ export async function runMonitor(
         dashboard.isSearching(),
         current.options.bindings,
       );
-      if (action === "quit") {
+      if (sessionStop.confirmation !== undefined) {
+        const id = keyId(text, key);
+        if (key.name === "escape") sessionStop.cancel();
+        else if (id === "Enter") sessionStop.confirm();
+        else if (action === "quit") stop();
+        redraw();
+      } else if (key.name === "f3" && !key.ctrl && !key.meta && !key.shift) {
+        sessionStop.open();
+        redraw();
+      } else if (action === "quit") {
         if (!dashboard.isHelping()) stop();
       } else if (action) {
         dashboard.key(action);
@@ -432,10 +486,14 @@ export async function runMonitor(
       if (editor) {
         const local = editorBounds && dialogMouse(event, editorBounds);
         if (local) edit(editor.mouse(local));
-      } else if (dashboard.mouse(event) === "settings") openSettings();
-      else {
-        syncInspector();
-        redraw();
+      } else if (sessionStop.confirmation === undefined) {
+        const action = dashboard.mouse(event);
+        if (action === "settings") openSettings();
+        else {
+          if (action === "stop") sessionStop.open();
+          syncInspector();
+          redraw();
+        }
       }
     } catch {
       failure = "Unable to update monitor.";
@@ -459,6 +517,7 @@ export async function runMonitor(
         if (abort.signal.aborted) return;
         applyEvent(sessions, event);
         snapshot = undefined;
+        sessionStop.validate();
         if (liveLabel && !watchFailed) source = liveLabel;
         redraw();
       }
@@ -478,6 +537,12 @@ export async function runMonitor(
       watchFailed = true;
       child?.kill();
     }
+    sessionStop.validate();
+    redraw();
+  }
+
+  function onResize() {
+    sessionStop.setShown(false);
     redraw();
   }
 
@@ -485,7 +550,7 @@ export async function runMonitor(
   for (const signal of signals) process.on(signal, onSignal);
   stdin.on("error", onTerminalError);
   stdout.on("error", onTerminalError);
-  stdout.on("resize", redraw);
+  stdout.on("resize", onResize);
   const ticker = setInterval(redraw, 1_000);
   try {
     stdin.setRawMode(true);
@@ -513,6 +578,7 @@ export async function runMonitor(
           if (abort.signal.aborted || watchFailed) return;
           source = "Taube watch ended";
           watchFailed = true;
+          sessionStop.validate();
           redraw();
         });
         void consume(stream, liveLabel);
@@ -528,7 +594,7 @@ export async function runMonitor(
     const turnsClosed = turns.close();
     clearInterval(ticker);
     if (drawPending !== undefined) clearImmediate(drawPending);
-    stdout.off("resize", redraw);
+    stdout.off("resize", onResize);
     stdin.off("data", input.write);
     input.close();
     stdin.pause();

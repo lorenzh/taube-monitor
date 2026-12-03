@@ -1,5 +1,14 @@
 import type { MonitorMouseEvent } from "./monitor-input.ts";
-import { graphemes, pad, paint, widthOf } from "./terminal-chrome.ts";
+import {
+  clip,
+  graphemes,
+  pad,
+  paint,
+  rule,
+  terminalFrame,
+  widthOf,
+  wrapText,
+} from "./terminal-chrome.ts";
 
 type DialogBounds = { x: number; y: number; width: number; height: number };
 
@@ -22,6 +31,33 @@ export function dialogBounds(
     y: Math.floor((rows - height) / 2),
     width,
     height,
+  };
+}
+
+export function stopConfirmation(
+  background: string,
+  columns: number,
+  rows: number,
+  id: string,
+) {
+  const { width, height } = dialogBounds(columns, rows, 68, rows);
+  const { framed, inside, row, bottom } = terminalFrame(width, height);
+  const controls = "Enter Stop  Esc Cancel";
+  const idRows = inside >= widthOf(controls) ? wrapText(id, inside) : [];
+  const needed = idRows.length + 2 + Number(framed);
+  const ready = idRows.length > 0 && needed <= height;
+  const lines = ready
+    ? [
+        rule("Stop Taube run?", "", width),
+        ...idRows.map((line) => row(paint(line, "value"))),
+        row(paint(controls, "shortcut")),
+        ...(framed ? [bottom()] : []),
+      ]
+    : [paint(clip("Resize to confirm or press Esc", width), "title")];
+  const bounds = dialogBounds(columns, rows, width, lines.length);
+  return {
+    frame: overlayDialog(background, lines.join("\n"), bounds),
+    ready,
   };
 }
 
