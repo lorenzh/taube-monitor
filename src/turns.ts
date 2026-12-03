@@ -19,6 +19,7 @@ type Delivery = {
 };
 
 export type Turn = {
+  runId?: string;
   messageId?: string;
   number: number;
   startedAt: string;
@@ -30,7 +31,12 @@ export type Turn = {
 };
 
 export type Transcript = { sessionId: string } & (
-  | { kind: "ready"; turns: Turn[]; messages?: Delivery[] }
+  | {
+      kind: "ready";
+      turns: Turn[];
+      messages?: Delivery[];
+      incomplete?: boolean;
+    }
   | { kind: "loading" | "unavailable" | "unsupported" | "error" }
 );
 
@@ -150,6 +156,7 @@ async function watchTurns(
   signal: AbortSignal,
   publish: (view: Transcript) => void,
   spawn: typeof spawnTurns,
+  watch: boolean,
 ) {
   if (!sessionId || sessionId.startsWith("-") || sessionId.includes("\0"))
     throw new Error();
@@ -158,7 +165,7 @@ async function watchTurns(
     "sessions",
     "turns",
     sessionId,
-    "--watch",
+    ...(watch ? ["--watch"] : []),
     ...scopeArgs(scope),
   ]);
   let escalation: ReturnType<typeof setTimeout> | undefined;
@@ -263,28 +270,159 @@ export function sampleTranscript(session: MonitorSession): Transcript {
   };
 }
 
+function conversationRuns(
+  selected: MonitorSession,
+  sessions: readonly MonitorSession[],
+) {
+  if (!selected.acpSessionId)
+    return { ids: [selected.id], incomplete: !!selected.resumedFromSessionId };
+
+  const matching = new Map(
+    sessions
+      .filter(
+        (run) =>
+          run.target === selected.target &&
+          run.acpSessionId === selected.acpSessionId,
+      )
+      .map((run) => [run.id, run]),
+  );
+  matching.set(selected.id, selected);
+  const ancestors = new Set([selected.id]);
+  let root = selected;
+  while (root.resumedFromSessionId) {
+    const parent = matching.get(root.resumedFromSessionId);
+    if (!parent || ancestors.has(parent.id)) break;
+    ancestors.add(parent.id);
+    root = parent;
+  }
+
+  const children = new Map<string, MonitorSession[]>();
+  for (const run of matching.values()) {
+    if (!run.resumedFromSessionId) continue;
+    const siblings = children.get(run.resumedFromSessionId) ?? [];
+    siblings.push(run);
+    children.set(run.resumedFromSessionId, siblings);
+  }
+  const ids = new Set<string>();
+  const pending = [root];
+  while (pending.length) {
+    const run = pending.pop();
+    if (!run || ids.has(run.id)) continue;
+    ids.add(run.id);
+    const next = children.get(run.id);
+    if (next)
+      pending.push(
+        ...next.sort(
+          (a, b) =>
+            (b.startedAt ?? "").localeCompare(a.startedAt ?? "") ||
+            b.id.localeCompare(a.id),
+        ),
+      );
+  }
+  return { ids: [...ids], incomplete: !!root.resumedFromSessionId };
+}
+
+export function groupConversations(sessions: MonitorSession[]) {
+  const byId = new Map(sessions.map((run) => [run.id, run]));
+  const grouped = new Set<string>();
+  const entries: MonitorSession[] = [];
+  for (const run of sessions) {
+    if (!run.resumedFromSessionId || grouped.has(run.id)) continue;
+    const { ids } = conversationRuns(run, sessions);
+    if (ids.length < 2) continue;
+    const latest = byId.get(ids[ids.length - 1]);
+    if (!latest) continue;
+    for (const id of ids) grouped.add(id);
+    entries.push({
+      ...latest,
+      requestId:
+        latest.requestId ??
+        ids.map((id) => byId.get(id)?.requestId).find(Boolean),
+      conversationRunIds: ids,
+    });
+  }
+  return [...sessions.filter((run) => !grouped.has(run.id)), ...entries];
+}
+
+function combinedTranscript(
+  sessionId: string,
+  ids: string[],
+  snapshots: ReadonlyMap<string, Transcript>,
+  missingAncestor: boolean,
+): Transcript {
+  const turns: Turn[] = [];
+  const messages: Delivery[] = [];
+  let ready = false;
+  let incomplete = missingAncestor;
+  for (const id of ids) {
+    const snapshot = snapshots.get(id);
+    if (snapshot?.kind !== "ready") {
+      incomplete ||= snapshot !== undefined;
+      continue;
+    }
+    ready = true;
+    const offset = turns.length;
+    for (const turn of snapshot.turns)
+      turns.push({
+        ...turn,
+        number: offset + turn.number,
+        ...(ids.length > 1 ? { runId: id } : {}),
+      });
+    for (const message of snapshot.messages ?? [])
+      messages.push({
+        ...message,
+        turnNumber:
+          message.turnNumber === null ? null : offset + message.turnNumber,
+      });
+  }
+  if (!ready) {
+    const active = snapshots.get(ids[ids.length - 1]);
+    if (!active || active.kind === "ready")
+      return { sessionId, kind: "loading" };
+    return { sessionId, kind: active.kind };
+  }
+  return {
+    sessionId,
+    kind: "ready",
+    turns,
+    ...(messages.length ? { messages } : {}),
+    ...(incomplete ? { incomplete: true } : {}),
+  };
+}
+
 export function createTurnReader(
   scope: WatchScope | { kind: "demo" },
   redraw: () => void,
   spawn = spawnTurns,
 ) {
   let view: Transcript | undefined;
-  let demoSession: MonitorSession | undefined;
   let controller: AbortController | undefined;
   let job = Promise.resolve();
-  function inspect(session: MonitorSession | undefined) {
+  let selected: MonitorSession | undefined;
+  let knownSessions: readonly MonitorSession[] | undefined;
+  let conversation: ReturnType<typeof conversationRuns> | undefined;
+  function inspect(
+    session: MonitorSession | undefined,
+    sessions?: readonly MonitorSession[],
+  ) {
+    if (session === selected && sessions === knownSessions) return;
+    selected = session;
+    knownSessions = sessions;
+    const next = session && conversationRuns(session, sessions ?? []);
     if (
+      scope.kind !== "demo" &&
       view?.sessionId === session?.id &&
-      (scope.kind !== "demo" || session === demoSession)
+      conversation?.incomplete === next?.incomplete &&
+      conversation?.ids.length === next?.ids.length &&
+      next?.ids.every((id, i) => conversation?.ids[i] === id)
     )
       return;
+    conversation = next;
     controller?.abort();
     controller = undefined;
     view = undefined;
-    demoSession = undefined;
-    if (!session) return;
+    if (!session || !next) return;
     if (scope.kind === "demo") {
-      demoSession = session;
       view = sampleTranscript(session);
       redraw();
       return;
@@ -293,18 +431,33 @@ export function createTurnReader(
     const current = new AbortController();
     controller = current;
     view = { sessionId, kind: "loading" };
-    function publish(next: Transcript) {
+    const snapshots = new Map<string, Transcript>();
+    function publish(snapshot: Transcript) {
       if (current.signal.aborted) return;
-      view = next;
+      snapshots.set(snapshot.sessionId, snapshot);
+      if (snapshot.sessionId !== next.ids[next.ids.length - 1]) return;
+      view =
+        next.ids.length === 1 && !next.incomplete
+          ? snapshot
+          : combinedTranscript(sessionId, next.ids, snapshots, next.incomplete);
       redraw();
     }
     // A replacement may start only after the previous child has exited.
     job = job.then(async () => {
-      if (current.signal.aborted) return;
-      try {
-        await watchTurns(scope, sessionId, current.signal, publish, spawn);
-      } catch {
-        publish({ sessionId, kind: "error" });
+      for (const [index, id] of next.ids.entries()) {
+        if (current.signal.aborted) return;
+        try {
+          await watchTurns(
+            scope,
+            id,
+            current.signal,
+            publish,
+            spawn,
+            index === next.ids.length - 1,
+          );
+        } catch {
+          publish({ sessionId: id, kind: "error" });
+        }
       }
     });
   }
