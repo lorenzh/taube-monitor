@@ -129,7 +129,8 @@ test("keeps a failed theme preview editable and shows the error in the dialog", 
       if (name === "broken") throw new Error("Unable to load theme.");
     },
   );
-  editor.key("End");
+  editor.key("Down");
+  editor.key("Down");
   editor.key("Enter");
   const lines = Bun.stripANSI(editor.render(40, 8)).split("\n");
   expect(lines[1]).toContain("[General]");

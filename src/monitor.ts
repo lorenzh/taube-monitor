@@ -34,6 +34,7 @@ import {
   defaultTaubeHome,
   taubeCliEnv,
 } from "./taube-home.ts";
+import { clean } from "./terminal-chrome.ts";
 import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
 import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
 
@@ -57,6 +58,10 @@ function timestamp(value: unknown) {
   return text !== undefined && Number.isFinite(Date.parse(text))
     ? text
     : undefined;
+}
+
+function selectionText(value: unknown) {
+  return clean(terminalText(value) ?? "").trim() || undefined;
 }
 
 function contextWindow(value: unknown): MonitorSession["contextWindow"] {
@@ -93,6 +98,8 @@ export function projectSession(
 ): MonitorSession {
   const selection = isObject(record.selection) ? record.selection : {};
   const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
+  const confirmedModel = selectionText(confirmed.model);
+  const model = selectionText(record.reportedModel) ?? confirmedModel;
   const details = {
     acpSessionId: terminalText(record.acpSessionId),
     resumedFromSessionId:
@@ -112,8 +119,9 @@ export function projectSession(
       typeof record.exitCode === "number" && Number.isInteger(record.exitCode)
         ? record.exitCode
         : undefined,
-    model: terminalText(confirmed.model),
-    effort: terminalText(confirmed.effort),
+    model,
+    confirmedModel: model !== confirmedModel ? confirmedModel : undefined,
+    effort: selectionText(confirmed.effort),
   };
   return {
     ...session,
@@ -179,6 +187,7 @@ async function* sampleEvents(signal: AbortSignal) {
       type: "status",
       session: {
         ...first,
+        reportedModel: "example-live",
         status: "completed",
         finishedAt: new Date().toISOString(),
         exitCode: 0,

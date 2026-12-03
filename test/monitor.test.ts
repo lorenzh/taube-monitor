@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createDashboard } from "../src/dashboard.ts";
 import { applyEvent, readEvents } from "../src/events.ts";
 import { monitorKey, projectSession, watchCommand } from "../src/monitor.ts";
 
@@ -163,6 +164,115 @@ test("monitor projects confirmed fields, replaces snapshots, and updates by ID",
       caller: { source: "unknown", host: null, conversationId: null },
     }).caller,
   ).toEqual({ source: "unknown" });
+});
+
+test("projects reported models and confirmed selections without treating requests as active", () => {
+  const session = {
+    id: "sample-01",
+    target: "codex",
+    status: "running",
+  } as const;
+  const selection = {
+    requested: { model: "requested-model", effort: "max" },
+    confirmed: { model: "selected-model", effort: "high" },
+  };
+  expect(
+    projectSession(session, {
+      selection,
+      reportedModel: " \x1b[31mreported-model\x1b[0m\u202e ",
+      reportedEffort: "other",
+    }),
+  ).toEqual({
+    ...session,
+    model: "reported-model",
+    confirmedModel: "selected-model",
+    effort: "high",
+  });
+  for (const reportedModel of [
+    undefined,
+    null,
+    42,
+    {},
+    " \u200b ",
+    "\x1b[2J",
+    " selected-model ",
+  ])
+    expect(projectSession(session, { selection, reportedModel })).toEqual({
+      ...session,
+      model: "selected-model",
+      effort: "high",
+    });
+  expect(projectSession(session, { reportedModel: "reported-model" })).toEqual({
+    ...session,
+    model: "reported-model",
+  });
+  for (const record of [
+    {},
+    { model: "legacy-request", effort: "legacy-effort", selection: null },
+    { selection: { requested: selection.requested, confirmed: null } },
+    { selection: { confirmed: { model: null, effort: "\u202e" } } },
+  ])
+    expect(projectSession(session, record)).toEqual(session);
+});
+
+test("refreshes model and effort in open details and the list from successive watch snapshots", async () => {
+  const original = {
+    id: "sample-first",
+    acpSessionId: "sample-acp",
+    target: "codex",
+    status: "completed",
+    selection: { confirmed: { model: "first-model", effort: "medium" } },
+  };
+  const resumed = {
+    id: "sample-resumed",
+    resumedFromSessionId: original.id,
+    acpSessionId: original.acpSessionId,
+    target: original.target,
+    status: "running",
+    selection: {
+      requested: { model: "requested-model", effort: "max" },
+      confirmed: { model: "new-model", effort: "high" },
+    },
+  };
+  const snapshots = [
+    [original],
+    [original, resumed],
+    [original, { ...resumed, reportedModel: "actual-model" }],
+    [original, { ...resumed, selection: undefined }],
+  ];
+  async function* input() {
+    for (const sessions of snapshots)
+      yield Buffer.from(`${JSON.stringify({ type: "snapshot", sessions })}\n`);
+  }
+  const events = readEvents(input(), projectSession);
+  const sessions = new Map<string, ReturnType<typeof projectSession>>();
+  const dashboard = createDashboard();
+  async function advance() {
+    const { value } = await events.next();
+    if (!value) throw new Error("Missing synthetic snapshot");
+    applyEvent(sessions, value);
+    return draw();
+  }
+  const draw = () =>
+    Bun.stripANSI(dashboard.render([...sessions.values()], "Test", 170, 35, 0));
+
+  expect(await advance()).toMatch(/first-model +medium/);
+  dashboard.key("right");
+  expect(draw()).toMatch(/Model +first-model/);
+  const updated = await advance();
+  expect(dashboard.inspectedSessionId()).toBe(resumed.id);
+  expect(updated).toMatch(/Model +new-model/);
+  expect(updated).toMatch(/Effort +high/);
+  expect(updated).not.toMatch(/first-model|requested-model|Confirmed model/);
+  const reported = await advance();
+  expect(reported).toMatch(/Model +actual-model/);
+  expect(reported).toMatch(/Effort +high/);
+  expect(reported).toMatch(/Confirmed model +new-model/);
+  dashboard.key("left");
+  expect(draw()).toMatch(/actual-model +high/);
+  const unknown = await advance();
+  expect(unknown).toMatch(/running +— +—/);
+  expect(unknown).not.toMatch(/first-model|actual-model|medium|high/);
 });
 
 test("deduplicates replayed Taube records while keeping shared ACP IDs on separate targets", async () => {

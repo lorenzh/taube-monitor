@@ -25,6 +25,11 @@ import {
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
+import {
+  createTimestampDisplay,
+  localCalendarDay,
+  type TimestampDisplay,
+} from "./timestamp-display.ts";
 import { groupConversations, type Transcript } from "./turns.ts";
 
 export type MonitorSession = Session & {
@@ -45,6 +50,7 @@ export type MonitorSession = Session & {
   finishedAt?: string;
   exitCode?: number;
   model?: string;
+  confirmedModel?: string;
   effort?: string;
 };
 
@@ -141,14 +147,6 @@ function sessionOrder(a: MonitorSession, b: MonitorSession) {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-function localTime(stamp?: string) {
-  const date = new Date(stamp ?? "");
-  if (!Number.isFinite(date.getTime())) return "—";
-  return [date.getHours(), date.getMinutes()]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":");
-}
-
 function projectPath(session: MonitorSession) {
   return session.dispatcherProject ?? session.dispatcherCwd ?? "unknown";
 }
@@ -188,16 +186,22 @@ const minimumWidths = {
   caller: 10,
   harness: 7,
   status: 4,
+  model: 5,
+  effort: 6,
   directory: 4,
 } as const;
 type ColumnSize = [ColumnName, number];
 
-// Keep identity and caller project visible beside the target harness as space permits.
 function defaultPriority(width: number): ColumnSize[] {
+  const modelColumns: ColumnSize[] = [
+    ["model", width >= 76 ? 12 : 9],
+    ["effort", minimumWidths.effort],
+  ];
   return [
-    ["session", 10],
+    ["session", width >= 60 && width < 64 ? minimumWidths.session : 10],
     ["status", width >= 100 ? 13 : width >= 76 ? 11 : 4],
     ["harness", 7],
+    ...(width >= 42 ? modelColumns : []),
     ["project", 7],
     ["alias", 13],
     ["duration", 8],
@@ -212,6 +216,8 @@ function columnSizes(
   width: number,
   names: readonly ColumnName[] | undefined,
   gap: number,
+  timestamps: TimestampDisplay,
+  showDates: boolean,
 ) {
   const priority = names
     ? names.map((name): ColumnSize => [name, minimumWidths[name]])
@@ -219,9 +225,13 @@ function columnSizes(
   let room = Math.max(1, width - 2);
   const sizes: ColumnSize[] = [];
   for (const [name, minimum] of priority) {
+    const timeColumn = name === "started" || name === "finished";
+    const preferred = timeColumn
+      ? Math.max(minimum, timestamps.clockWidth)
+      : minimum;
     const available = room - (sizes.length ? gap : 0);
-    if (sizes.length && available < minimum) break;
-    const cells = Math.min(available, minimum);
+    if (sizes.length && available < preferred) break;
+    const cells = Math.min(available, preferred);
     sizes.push([name, cells]);
     room = available - cells;
   }
@@ -233,10 +243,23 @@ function columnSizes(
     status[1] += extra;
     room -= extra;
   }
+  if (showDates) {
+    const timeColumns = sizes.filter(
+      ([name]) => name === "started" || name === "finished",
+    );
+    const dateRoom = timeColumns.length * timestamps.dateWidth;
+    if (room >= dateRoom) {
+      for (const column of timeColumns) column[1] += timestamps.dateWidth;
+      room -= dateRoom;
+    }
+  }
   const weight = (name: ColumnName) =>
     name === "directory"
       ? 3
-      : name === "session" || name === "project" || name === "alias"
+      : name === "session" ||
+          name === "project" ||
+          name === "alias" ||
+          name === "model"
         ? 2
         : name === "dispatcher" || name === "harness" || name === "caller"
           ? 1
@@ -270,32 +293,46 @@ const shortStatus = {
 function sessionColumns(
   width: number,
   now: number,
-  names?: readonly ColumnName[],
+  names: readonly ColumnName[] | undefined,
+  timestamps: TimestampDisplay,
+  today: number,
+  showDates: boolean,
 ) {
   const gap = width >= 100 ? 2 : 1;
-  const sizes = columnSizes(width, names, gap);
+  const sizes = columnSizes(width, names, gap, timestamps, showDates);
   return {
     focusColumn: sizes.find(([name]) => name === "session")?.[0] ?? sizes[0][0],
-    columns: sizes.map(([name, cells]) => sessionColumn(name, cells, now)),
+    columns: sizes.map(([name, cells]) =>
+      sessionColumn(name, cells, now, timestamps, today),
+    ),
     gap: " ".repeat(gap),
   };
 }
 
-function sessionColumn(name: ColumnName, cells: number, now: number): Column {
+function sessionColumn(
+  name: ColumnName,
+  cells: number,
+  now: number,
+  timestamps: TimestampDisplay,
+  today: number,
+): Column {
   const column = { width: cells, name };
+  const time = (stamp?: string) => {
+    const full = timestamps.display(stamp, today);
+    return widthOf(full) <= cells ? full : timestamps.display(stamp);
+  };
   switch (name) {
     case "started":
       return {
         ...column,
         title: cells >= 7 ? "Started" : "Start",
-        value: (s) => localTime(s.startedAt),
+        value: (s) => time(s.startedAt),
       };
     case "finished":
       return {
         ...column,
         title: cells >= 8 ? "Finished" : "End",
-        value: (s) =>
-          localTime(s.status === "running" ? undefined : s.finishedAt),
+        value: (s) => time(s.status === "running" ? undefined : s.finishedAt),
       };
     case "duration":
       return {
@@ -345,6 +382,19 @@ function sessionColumn(name: ColumnName, cells: number, now: number): Column {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
         value: (s) => (cells >= 11 ? s.status : shortStatus[s.status]),
+      };
+    case "model":
+      return {
+        ...column,
+        title: "Model",
+        value: (s) => clean(s.model ?? "—"),
+        fit: clipMiddle,
+      };
+    case "effort":
+      return {
+        ...column,
+        title: "Effort",
+        value: (s) => clean(s.effort ?? "—"),
       };
     case "directory":
       return {
@@ -546,6 +596,7 @@ function turnText(
 type TurnRows = {
   number: number;
   header: number;
+  headerEnd: number;
   prompt: number;
   answer: number;
   end: number;
@@ -554,7 +605,11 @@ type TurnRows = {
 function anchoredRow(top: number, previous: TurnRows, current: TurnRows) {
   // The blank separator belongs to the end of the preceding turn.
   if (top === previous.end) return current.end;
-  if (top === previous.header) return current.header;
+  if (top < previous.headerEnd)
+    return Math.min(
+      current.headerEnd - 1,
+      current.header + top - previous.header,
+    );
   const section =
     top >= previous.answer
       ? "answer"
@@ -573,6 +628,8 @@ function transcriptLayout(
   colors: boolean,
   mode: TranscriptMode,
   expanded: ReadonlySet<number>,
+  timestamps: TimestampDisplay,
+  today: number,
 ) {
   const turns: TurnRows[] = [];
   if (view?.kind !== "ready") {
@@ -599,48 +656,36 @@ function transcriptLayout(
   }
   if (!view.turns.length) rows.push(...wrapLine("No turns yet.", width));
 
-  function turnHeading(label: string, tone: "prompt" | "answer") {
-    const title = clip(label, width, "");
-    const ruleWidth = width - widthOf(title) - 1;
-    return (
-      paint(title, tone) +
-      (ruleWidth > 0 ? ` ${paint("━".repeat(ruleWidth), "edge")}` : "")
-    );
-  }
-  const promptHeading = turnHeading("Prompt", "prompt");
-  const answerHeading = turnHeading("Answer", "answer");
+  const answerTitle = clip("Answer", width, "");
+  const answerRule = width - widthOf(answerTitle) - 1;
+  const answerHeading =
+    paint(answerTitle, "answer") +
+    (answerRule > 0 ? ` ${paint("━".repeat(answerRule), "edge")}` : "");
   for (const turn of view.turns) {
     if (rows.length) rows.push("");
-    const time =
-      clean(turn.startedAt) +
-      (turn.finishedAt ? ` → ${clean(turn.finishedAt)}` : "");
     const header = rows.length;
     const multi = view.turns.length > 1;
     const open = !multi || expanded.has(turn.number);
-    const title = `Turn ${turn.number}`;
-    const prefix = multi ? `  ${open ? "▾" : "▸"} ` : "";
-    const clock = localTime(turn.startedAt);
-    const summary = open
-      ? turn.status
-      : clean(turn.prompt).replace(/\s+/gu, " ").trim();
-    const label = prefix + title;
-    const room = width - widthOf(label + clock) - 5;
-    const preview = clip(summary, room);
-    const description = preview
-      ? ` · ${open ? statusText(turn.status, preview) : preview}`
-      : "";
-    rows.push(clip(`${label}${description}  ${clock}`, width));
+    const prefix = multi ? "  " : "";
+    const start = timestamps.display(turn.startedAt, today);
+    const label = `${prefix}${open ? "▾" : "▸"} Message ${turn.number} · ${turn.status} · ${start}`;
+    const previewRoom = width - widthOf(label) - 3;
+    const preview =
+      !open && previewRoom > 0
+        ? clip(clean(turn.prompt).replace(/\s+/gu, " ").trim(), previewRoom)
+        : "";
+    const heading = preview ? `${label} · ${preview}` : label;
+    const headerLines = wrapText(heading, width);
+    const last = headerLines.length - 1;
+    const ruleWidth = width - widthOf(headerLines[last]) - 1;
+    if (open && ruleWidth > 0) headerLines[last] += ` ${"━".repeat(ruleWidth)}`;
+    rows.push(...headerLines);
+    const headerEnd = rows.length;
     let prompt = header;
     let answer = header;
     if (open) {
-      rows.push(...wrapLine(time, width));
-      if (turn.runId)
-        rows.push(...wrapLine(`Taube run ${clean(turn.runId)}`, width));
-      if (turn.messageId)
-        rows.push(...wrapLine(`Message ${clean(turn.messageId)}`, width));
       const indent = width >= 8 ? "  " : "";
       prompt = rows.length;
-      rows.push(promptHeading);
       for (const line of turnText(
         turn.prompt,
         width - indent.length,
@@ -653,10 +698,23 @@ function transcriptLayout(
       rows.push(answerHeading);
       for (const line of turnText(turn.response, width, mode, colors))
         rows.push(line);
+      if (turn.finishedAt || turn.runId || turn.messageId) rows.push("");
+      if (turn.finishedAt)
+        rows.push(
+          ...wrapLine(
+            `Finished ${timestamps.display(turn.finishedAt, today, true)}`,
+            width,
+          ),
+        );
+      if (turn.runId)
+        rows.push(...wrapLine(`Taube run ${clean(turn.runId)}`, width));
+      if (turn.messageId)
+        rows.push(...wrapLine(`Message ID ${clean(turn.messageId)}`, width));
     }
     turns.push({
       number: turn.number,
       header,
+      headerEnd,
       prompt,
       answer,
       end: rows.length,
@@ -690,33 +748,78 @@ function contextSummary(
   return [`${label}${paint(percent, tone)}  ${gauge}  ${count}`];
 }
 
-function detailMetadata(session: MonitorSession, width: number, now: number) {
+type DetailField = readonly [string, string | number | undefined, Tone?];
+
+function directoryFields(session: MonitorSession): DetailField[] {
+  const paths = [
+    ["Project", session.dispatcherProject ?? session.dispatcherCwd],
+    ["Invocation cwd", session.dispatcherCwd],
+    ["Target cwd", session.cwd],
+  ] as const;
+  const directories: { labels: string[]; path: string | undefined }[] = [];
+  for (const [label, path] of paths) {
+    if (path === undefined && label === "Target cwd") continue;
+    const same =
+      path === undefined
+        ? undefined
+        : directories.find((directory) => directory.path === path);
+    if (same) same.labels.push(label);
+    else directories.push({ labels: [label], path });
+  }
+  return directories.map(({ labels, path }) => [
+    labels.join(" + "),
+    path ?? "unknown",
+    labels.includes("Project") ? "project" : undefined,
+  ]);
+}
+
+function detailMetadata(
+  session: MonitorSession,
+  width: number,
+  now: number,
+  timestamps: TimestampDisplay,
+  today: number,
+) {
   const harness = [
     ["Harness", session.target, "harness"],
-    ["Model", session.model],
-    ["Effort", session.effort],
+    ["Model", session.model ?? "—"],
+    ["Effort", session.effort ?? "—"],
+    ["Confirmed model", session.confirmedModel],
   ] as const;
   const status = [
     ["Status", session.status, session.status],
     ["Duration", elapsed(session, now)],
-    ["Started", session.startedAt],
-    ["Finished", session.finishedAt],
+    [
+      "Started",
+      session.startedAt && timestamps.display(session.startedAt, today, true),
+    ],
+    [
+      "Finished",
+      session.finishedAt && timestamps.display(session.finishedAt, today, true),
+    ],
     ["Exit code", session.exitCode],
   ] as const;
-  const identityAndPaths = [
+  const identity = [
     ["ACP session", session.acpSessionId ?? "—", "title"],
     ["Taube ID", session.id],
     ["Alias", session.requestId],
-    ["Dispatcher", session.dispatcher],
-    ["Project", projectPath(session), "project"],
-    ["Invocation cwd", session.dispatcherCwd ?? "unknown"],
-    ["Target cwd", session.cwd],
-    ["Caller host", session.caller?.host ?? "unknown"],
-    ["Caller ID", session.caller?.conversationId],
-    ["Caller source", session.caller && (session.caller.source ?? "unknown")],
+  ] as const;
+  const caller = session.caller;
+  const sharedDispatcher =
+    caller?.host !== undefined &&
+    caller.conversationId !== undefined &&
+    session.dispatcher === `${caller.host}:${caller.conversationId}`;
+  const origin = [
+    ["Caller host", caller?.host ?? "unknown"],
+    ["Caller ID", caller?.conversationId],
+    ["Caller source", caller && (caller.source ?? "unknown")],
+    [
+      "Dispatcher",
+      sharedDispatcher ? "Same as caller (host:ID)" : session.dispatcher,
+    ],
   ] as const;
   const fields = (
-    entries: readonly (readonly [string, string | number | undefined, Tone?])[],
+    entries: readonly DetailField[],
     columns: number,
     labelWidth = columns >= 28 ? 11 : 0,
   ) =>
@@ -736,27 +839,49 @@ function detailMetadata(session: MonitorSession, width: number, now: number) {
       return rows;
     });
 
-  let metadata: string[];
-  // A framed 80-column terminal has 76 cells available for details.
-  if (width >= 76) {
-    const gap = "   ";
-    const leftWidth = Math.ceil((width - gap.length) / 2);
-    const left = fields(harness, leftWidth, 8);
-    const right = fields(status, width - gap.length - leftWidth, 9);
-    metadata = Array.from(
-      { length: Math.max(left.length, right.length) },
-      (_, i) =>
-        i < right.length
-          ? pad(left[i] ?? "", leftWidth) + gap + right[i]
-          : left[i],
+  const gap = "   ";
+  const leftWidth = Math.ceil((width - gap.length) / 2);
+  const rightWidth = width - gap.length - leftWidth;
+  const sideBySide = (left: string[], right: string[]) =>
+    Array.from({ length: Math.max(left.length, right.length) }, (_, i) =>
+      i < right.length
+        ? pad(left[i] ?? "", leftWidth) + gap + right[i]
+        : left[i],
     );
-  } else {
-    metadata = fields([...harness, ...status], width);
-  }
-
+  const group = (
+    title: string,
+    entries: readonly DetailField[],
+    columns: number,
+    labelWidth?: number,
+  ) => [
+    ...wrapText(title, columns).map((line) => paint(line, "accent")),
+    ...fields(entries, columns, labelWidth),
+  ];
+  // Give session and caller identifiers about 48 cells per group on wide terminals.
+  const identification =
+    width >= 96
+      ? sideBySide(
+          group("Session / run", identity, leftWidth),
+          group("Caller / dispatcher", origin, rightWidth, 13),
+        )
+      : [
+          ...group("Session / run", identity, width),
+          ...group("Caller / dispatcher", origin, width, width >= 28 ? 13 : 0),
+        ];
+  // A framed 80-column terminal has 76 cells available for details.
+  const metadata =
+    width >= 76
+      ? sideBySide(fields(harness, leftWidth, 8), fields(status, rightWidth, 9))
+      : fields([...harness, ...status], width);
   return [
     ...contextSummary(session.contextWindow, width),
-    ...fields(identityAndPaths, width, width >= 56 ? 17 : width >= 28 ? 11 : 0),
+    ...identification,
+    ...group(
+      "Directories",
+      directoryFields(session),
+      width,
+      width >= 32 ? 14 : 0,
+    ),
     ...(width >= 76 ? [""] : []),
     ...metadata,
     "",
@@ -850,17 +975,22 @@ const stopLabel = "F3 Stop";
 
 export function createDashboard(options: DashboardOptions = {}) {
   let guide = keyboardGuide(options);
+  let timestamps = createTimestampDisplay(options.dateTimeFormat);
   let settingsFooter: { row: number; column: number } | undefined;
   let stopFooter: typeof settingsFooter;
 
   function configure(next: DashboardOptions) {
     options = next;
     guide = keyboardGuide(next);
+    timestamps = createTimestampDisplay(next.dateTimeFormat);
     cached = undefined;
   }
   let previousSnapshot: MonitorSession[] | undefined;
   let ordered: MonitorSession[] = [];
   let visible: MonitorSession[] = [];
+  let dateColumns:
+    | { sessions: MonitorSession[]; day: number; show: boolean }
+    | undefined;
   let statusIndex = 0;
   let harness: string | undefined;
   let dispatcher: string | undefined;
@@ -908,6 +1038,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         width: number;
         colors: boolean;
         mode: TranscriptMode;
+        today: number;
         layout: ReturnType<typeof transcriptLayout>;
       }
     | undefined;
@@ -929,6 +1060,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   function inspectedLayout(
     sessionId: string,
     width: number,
+    today: number,
     transcript?: Transcript,
   ) {
     if (detailSessionId !== sessionId) resetDetailSession(sessionId);
@@ -948,14 +1080,24 @@ export function createDashboard(options: DashboardOptions = {}) {
       cached?.width !== width ||
       cached.view !== view ||
       cached.mode !== mode ||
-      cached.colors !== colors
+      cached.colors !== colors ||
+      cached.today !== today
     ) {
       cached = {
         width,
         mode,
         colors,
+        today,
         view,
-        layout: transcriptLayout(view, width, colors, mode, expanded),
+        layout: transcriptLayout(
+          view,
+          width,
+          colors,
+          mode,
+          expanded,
+          timestamps,
+          today,
+        ),
       };
     }
     return cached.layout;
@@ -1286,10 +1428,11 @@ export function createDashboard(options: DashboardOptions = {}) {
     const topSpace = spaced && !sourceBelow;
     if (topSpace) lines.push(row(""));
     const capacity = remaining - Number(topSpace) - Number(spaced);
+    const today = localCalendarDay(new Date(now));
     if (inspecting) {
       detailPageSize = Math.max(1, capacity);
-      const layout = inspectedLayout(selected.id, inside, transcript);
-      const metadata = detailMetadata(selected, inside, now);
+      const layout = inspectedLayout(selected.id, inside, today, transcript);
+      const metadata = detailMetadata(selected, inside, now, timestamps, today);
       if (turnRows !== layout.turns || metadataRows !== metadata.length) {
         const top = scroll - metadataRows;
         const previous = turnRows.find(
@@ -1306,23 +1449,54 @@ export function createDashboard(options: DashboardOptions = {}) {
       const window = content.slice(scroll, scroll + capacity);
       for (const turn of turnRows) {
         const offset = metadataRows + turn.header - scroll;
-        if (offset < 0 || offset >= window.length) continue;
         const focused = turnRows.length > 1 && turn.number === focusedTurn;
-        if (turnRows.length > 1)
-          headerHits.set(lines.length + offset + 1, turn.number);
-        const label = window[offset];
-        window[offset] = paint(
-          focused ? clip(`›${label.slice(1)}`, inside) : label,
-          focused ? "focus" : "title",
+        const end = Math.min(
+          window.length,
+          offset + turn.headerEnd - turn.header,
         );
+        for (let line = Math.max(0, offset); line < end; line++) {
+          if (turnRows.length > 1)
+            headerHits.set(lines.length + line + 1, turn.number);
+          const label = window[line];
+          window[line] = paint(
+            focused && line === offset
+              ? clip(`›${label.slice(1)}`, inside)
+              : label,
+            focused ? "focus" : "title",
+          );
+        }
       }
       lines.push(...window.map(row));
     } else {
+      if (dateColumns?.sessions !== visible || dateColumns.day !== today) {
+        const dated = (stamp?: string) => {
+          const date = new Date(stamp ?? "");
+          return (
+            Number.isFinite(date.getTime()) && localCalendarDay(date) !== today
+          );
+        };
+        dateColumns = {
+          sessions: visible,
+          day: today,
+          show: visible.some(
+            (session) =>
+              dated(session.startedAt) ||
+              (session.status !== "running" && dated(session.finishedAt)),
+          ),
+        };
+      }
       const layout: SessionLayout = {
         markSession: (rowOffset, session) =>
           sessionRows.set(lines.length + rowOffset + 1, session.id),
         width: inside,
-        ...sessionColumns(inside, now, options.columns),
+        ...sessionColumns(
+          inside,
+          now,
+          options.columns,
+          timestamps,
+          today,
+          dateColumns.show,
+        ),
         headers: capacity >= 8 && inside >= 14,
         filtered: entries.length > 0 || Boolean(query),
       };

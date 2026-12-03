@@ -4,6 +4,7 @@ import {
   type MonitorSession,
   transcriptText,
 } from "../src/dashboard.ts";
+import { clip } from "../src/terminal-chrome.ts";
 import {
   createTurnReader,
   sampleTranscript,
@@ -24,7 +25,7 @@ const second: MonitorSession = {
 };
 const turn: Turn = {
   number: 1,
-  startedAt: "2026-01-01T10:00:00Z",
+  startedAt: new Date(2026, 0, 1, 10).toISOString(),
   finishedAt: null,
   status: "running",
   stopReason: null,
@@ -109,7 +110,7 @@ test("reads only the inspected ID with the watch scope and drains the final UTF-
     const detail = Bun.stripANSI(
       dashboard.render([first], "local", 92, 40, Date.now(), reader.view),
     );
-    expect(detail).toContain("Message approach");
+    expect(detail).toContain("Message ID approach");
     expect(detail).toContain("Follow-up alternate · discarded");
     for (let n = 0; n < 20; n++)
       reader.inspect({ ...first, status: "completed" });
@@ -281,7 +282,7 @@ test("shows safe diagnostics and keeps empty, legacy, and unsupported states dis
 });
 
 test("renders numbered prompt and answer paragraphs, sanitizes controls and scrolls to the follow-up", () => {
-  const dashboard = createDashboard();
+  const dashboard = createDashboard({ dateTimeFormat: "en-GB" });
   const marker = "Visible café 👩‍💻";
   const lines = Array.from({ length: 80 }, (_, i) => `Sample line ${i + 1}`);
   const transcript: Transcript = {
@@ -306,8 +307,15 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
     ],
   };
   const data = [first, second];
-  function render(view?: Transcript, w = 40, h = 16) {
-    const raw = dashboard.render(data, "Offline", w, h, 0, view);
+  function render(view?: Transcript, w = 40, h = 21) {
+    const raw = dashboard.render(
+      data,
+      "Offline",
+      w,
+      h,
+      Date.parse(turn.startedAt),
+      view,
+    );
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Only dashboard SGR sequences are allowed.
     const frame = raw.replace(/\x1b\[[0-9;]+m/g, "");
     expect(frame.replaceAll("\n", "")).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
@@ -325,7 +333,7 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   dashboard.key("enter");
   const detail = render(transcript, 40, 36);
   expect(detail).toMatch(
-    /│ Prompt ━{29} │\n│ {3}Position +│\n│ +│\n│ {7}four spaces +│\n│ +│\n│ Answer ━{29} │\n│ Visible café/u,
+    /› ▾ Message 1 · completed · 10:00 ━+ │\n│ {3}Position +│\n│ +│\n│ {7}four spaces +│\n│ +│\n│ Answer ━{29} │\n│ Visible café/u,
   );
   const frames: string[] = [];
   for (let i = 0; i < 22; i++) {
@@ -334,22 +342,20 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   }
   const visible = frames.join("\n");
   for (const value of [
-    "Turn 1 · completed",
-    turn.startedAt,
-    "Prompt",
+    "Message 1 · completed",
     "Position",
     "    four spaces",
     "Answer",
     marker,
     ...lines,
-    "Turn 2 · running",
+    "Message 2 · running",
     "Check results",
     "TAIL",
   ])
     expect(visible).toContain(value);
   expect(visible).not.toMatch(/hidden-title|\[2J|\u202e/);
   dashboard.key("home");
-  expect(render(transcript)).toContain("Turn 1 · completed");
+  expect(render(transcript)).toContain("Message 1 · completed");
   dashboard.key("end");
   const scrolled = render(transcript);
   expect(scrolled).toContain("TAIL");
@@ -377,7 +383,7 @@ test("switches transcript presentation within details using the same snapshot", 
     turns: [{ ...turn, prompt, response }],
   };
   const sessions = [first];
-  const render = (height = 30) =>
+  const render = (height = 33) =>
     Bun.stripANSI(
       dashboard.render(sessions, "Offline", 80, height, 0, transcript),
     );
@@ -405,11 +411,11 @@ test("switches transcript presentation within details using the same snapshot", 
 
   dashboard.key("m");
   expect(render()).toBe(formatted);
-  for (let i = 0; i < 10 && !render(8).includes("Prompt"); i++)
+  for (let i = 0; i < 20 && !render(8).includes('"sample"'); i++)
     dashboard.key("down");
-  expect(render(8)).toContain("Prompt");
+  expect(render(8)).toContain('"sample"');
   dashboard.key("m");
-  expect(render(8)).toContain("Prompt");
+  expect(render(8)).toContain(prompt);
   expect(render(8)).not.toContain(first.id);
   dashboard.key("?");
   expect(render(40)).toContain("Switch between Formatted and Plain");
@@ -553,10 +559,10 @@ test("keeps Unicode graphemes intact when a Markdown row wraps", () => {
     kind: "ready",
     turns: [{ ...turn, response: `**${sample}**` }],
   };
-  dashboard.render(sessions, "Offline", 25, 30, 0);
+  dashboard.render(sessions, "Offline", 25, 33, 0);
   dashboard.key("enter");
   const frame = Bun.stripANSI(
-    dashboard.render(sessions, "Offline", 25, 30, 0, view),
+    dashboard.render(sessions, "Offline", 25, 33, 0, view),
   );
   const body = frame
     .split("\n")
@@ -583,13 +589,13 @@ test("offline transcripts follow the three synthetic session records", () => {
     expect(finished.turns.at(-1)?.response.startsWith(partial)).toBe(true);
     if (id === "sample-01") {
       const dashboard = createDashboard();
-      dashboard.render([session], "Offline", 56, 44, 0);
+      dashboard.render([session], "Offline", 56, 47, 0);
       dashboard.key("enter");
-      dashboard.render([session], "Offline", 56, 44, 0, finished);
+      dashboard.render([session], "Offline", 56, 47, 0, finished);
       dashboard.key("up");
       dashboard.key("enter");
       const screen = Bun.stripANSI(
-        dashboard.render([session], "Offline", 56, 44, 0, finished),
+        dashboard.render([session], "Offline", 56, 47, 0, finished),
       );
       expect(finished.turns[0].response).toStartWith("## Parser review");
       expect(screen).toContain("Parser review");
@@ -603,7 +609,7 @@ test("offline transcripts follow the three synthetic session records", () => {
 });
 
 test("puts all session metadata before the first turn and preserves long working paths", () => {
-  const ui = createDashboard();
+  const ui = createDashboard({ dateTimeFormat: "en-GB" });
   const cwd = "/work/projects/checkouts/session-monitor/parser";
   const id = "taube-dispatch-review-0123456789abcdef";
   const callerProject = "/caller/projects/checkouts/session-monitor/planner";
@@ -641,7 +647,7 @@ test("puts all session metadata before the first turn and preserves long working
   draw(90);
   ui.key("right");
   const frame = draw(90);
-  const firstTurn = frame.indexOf("Turn 1");
+  const firstTurn = frame.indexOf("Message 1");
   for (const label of [
     id,
     "acp-review",
@@ -667,28 +673,17 @@ test("puts all session metadata before the first turn and preserves long working
     expect(frame.indexOf(label)).toBeLessThan(firstTurn);
   }
   expect(frame.slice(0, firstTurn)).not.toMatch(/\bTurns\b/);
-  const identityRows = frame
-    .split("\n")
-    .filter((row) =>
-      /│ (ACP session |Taube ID |Alias |Dispatcher |Project |Invocation cwd |Target cwd )/.test(
-        row,
-      ),
-    );
-  const valueColumns = identityRows.map(
-    (row) =>
-      row.match(
-        /^│ (?:ACP session|Taube ID|Alias|Dispatcher|Project|Invocation cwd|Target cwd) +/,
-      )?.[0].length,
-  );
-  expect(identityRows).toHaveLength(7);
-  expect(new Set(valueColumns).size).toBe(1);
-  expect(frame.indexOf("Prompt")).toBeGreaterThan(firstTurn);
-  expect(frame.indexOf("Answer")).toBeGreaterThan(frame.indexOf("Prompt"));
+  expect(frame).toMatch(/│ Session \/ run +│\n│ ACP session +acp-review/);
+  expect(frame).toMatch(/│ Caller \/ dispatcher +│\n│ Caller host +unknown/);
+  expect(frame).toMatch(/│ Directories +│\n│ Project +\/caller/);
+  const firstPrompt = frame.indexOf(view.turns[0].prompt);
+  expect(firstPrompt).toBeGreaterThan(firstTurn);
+  expect(frame.indexOf("Answer")).toBeGreaterThan(firstPrompt);
   for (const width of [80, 100, 120]) {
     const wide = draw(width);
     expect(wide).toMatch(/Harness +test +Status +running/);
     expect(wide).toMatch(/Model +example +Duration +—/);
-    expect(wide).toMatch(/Effort +medium +Started +2026-01-01T10:00:00Z/);
+    expect(wide).toMatch(/Effort +medium +Started +01\/01\/2026 · 10:00:00/);
     expect(wide).toMatch(/Context +0% +┄+ +0 \/ 4,096 tokens/);
     expect(wide.indexOf("Context")).toBeLessThan(wide.indexOf("ACP session"));
     expect(wide).toMatch(/Exit code +0/);
@@ -698,6 +693,9 @@ test("puts all session metadata before the first turn and preserves long working
   expect(narrow).toMatch(/Harness +test +│\n/);
   expect(narrow).toMatch(/│ Status +running/);
   expect(draw(80)).toMatch(/Harness +test +Status +running/);
+  expect(draw(99)).toMatch(/│ Session \/ run +│/);
+  expect(draw(100)).toMatch(/│ Session \/ run +Caller \/ dispatcher/);
+  expect(draw(100)).toMatch(/│ ACP session +acp-review +Caller host +unknown/);
   const rows = draw(27)
     .split("\n")
     .map((row) => row.slice(2, -2).trim())
@@ -705,6 +703,56 @@ test("puts all session metadata before the first turn and preserves long working
   for (const value of [id, cwd, callerProject, callerCwd]) {
     expect(rows).toContain(value);
   }
+});
+
+test("groups only equal directory values and identifies a dispatcher matching the caller", () => {
+  const ui = createDashboard();
+  const path = "/demo/catalog";
+  const callerId = "00000000-0000-4000-8000-000000000001";
+  const dispatcher = `example:${callerId}`;
+  const session: MonitorSession = {
+    ...first,
+    dispatcherProject: path,
+    dispatcherCwd: path,
+    cwd: path,
+    dispatcher,
+    caller: { host: "example", conversationId: callerId, source: "provided" },
+  };
+  const draw = (columns: number, overrides?: Partial<MonitorSession>) =>
+    Bun.stripANSI(
+      ui.render([{ ...session, ...overrides }], "Offline", columns, 50, 0),
+    );
+  draw(120);
+  ui.key("right");
+  const wide = draw(120);
+  expect(wide.matchAll(new RegExp(callerId, "g")).toArray()).toHaveLength(1);
+  expect(wide).toMatch(/Caller ID +00000000/);
+  expect(wide).toMatch(/Caller source +provided/);
+  expect(wide).toMatch(/Dispatcher +Same as caller \(host:ID\)/);
+  expect(wide).toMatch(
+    /Project \+ Invocation cwd \+ Target cwd +\/demo\/catalog/,
+  );
+  expect(wide.split(path)).toHaveLength(2);
+  const narrow = draw(34);
+  expect(narrow).toMatch(
+    /│ Project \+ Invocation cwd \+ +│\n│ Target cwd +\/demo\/catalog/,
+  );
+  expect(narrow.split(path)).toHaveLength(2);
+
+  const different = draw(132, {
+    dispatcher: "secondary:00000000-0000-4000-8000-000000000002",
+    dispatcherCwd: `${path}/tasks`,
+  });
+  expect(different).toContain(callerId);
+  expect(different).toMatch(
+    /Dispatcher +secondary:00000000-0000-4000-8000-000000000002/,
+  );
+  expect(different).toMatch(/Project \+ Target cwd +\/demo\/catalog +│/);
+  expect(different).toMatch(/Invocation cwd +\/demo\/catalog\/tasks/);
+
+  const fallback = draw(120, { dispatcherProject: undefined, cwd: undefined });
+  expect(fallback).toMatch(/Project \+ Invocation cwd +\/demo\/catalog/);
+  expect(fallback).not.toContain("Target cwd");
 });
 
 test("rewraps Unicode detail values in terminal cells and strips controls on resize", () => {
@@ -716,6 +764,7 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
   const dispatcherCwd = `${dispatcherProject}/tasks`;
   const requestId = `req-${unit.repeat(22)}-request`;
   const dispatcher = `router-${unit.repeat(21)}-dispatcher`;
+  const callerId = `caller-${unit.repeat(15)}-conversation`;
   const model = `model-${unit.repeat(19)}-example`;
   const sessions = [
     {
@@ -726,11 +775,12 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
       dispatcherCwd,
       requestId: `\x1b[2J${requestId}`,
       dispatcher,
+      caller: { host: "example", conversationId: callerId },
       target: `\x1b]0;injected-title\x07${unit}`,
       model,
     },
   ];
-  const draw = (width: number) => ui.render(sessions, "Offline", width, 80, 0);
+  const draw = (width: number) => ui.render(sessions, "Offline", width, 100, 0);
   draw(80);
   ui.key("right");
   for (const width of [80, 27, 120, 79, 80]) {
@@ -741,18 +791,35 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
     const rows = plain.split("\n");
     expect(rows.every((row) => Bun.stringWidth(row) === width)).toBe(true);
     const body = rows.filter((row) => row.startsWith("│ "));
-    const text = body.map((row) => row.slice(2, -2).trim()).join("");
-    for (const value of [
-      id,
-      cwd,
-      dispatcherProject,
-      dispatcherCwd,
-      requestId,
-      dispatcher,
-    ]) {
-      expect(text).toContain(value);
+    const content = body.map((row) => row.slice(2, -2));
+    const sessionRow = content.findIndex((row) => row.startsWith("Session /"));
+    const directoryRow = content.findIndex((row) =>
+      row.startsWith("Directories"),
+    );
+    const identification = content.slice(sessionRow, directoryRow);
+    const callerColumn = content[sessionRow].indexOf("Caller / dispatcher");
+    const join = (lines: string[]) => lines.map((row) => row.trim()).join("");
+    const identity =
+      callerColumn < 0
+        ? join(identification)
+        : join(identification.map((row) => clip(row, callerColumn, "")));
+    const origin =
+      callerColumn < 0
+        ? join(identification)
+        : join(
+            identification.map((row) =>
+              row.slice(clip(row, callerColumn, "").length),
+            ),
+          );
+    expect(identity).toContain(id);
+    expect(identity).toContain(requestId);
+    expect(origin).toContain(callerId);
+    expect(origin).toContain(dispatcher);
+    for (const value of [cwd, dispatcherProject, dispatcherCwd]) {
+      expect(join(content.slice(directoryRow))).toContain(value);
     }
-    expect(plain).not.toMatch(/Effort|Started|Finished|Exit code/);
+    expect(plain).not.toMatch(/Started|Finished|Exit code/);
+    expect(plain).toMatch(/Effort +—/);
     expect(plain).toMatch(/Context +—/);
     const modelRows = body.slice(
       body.findIndex((row) => row.includes("Model")),
