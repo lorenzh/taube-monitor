@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { headings, parseSubject } from "./conventional";
 
 // Last main commit before this release policy. Include skipped merges from rollout.
-const rolloutBase = "f9c82fd65ef39677c34293cbf644b80dcee6654b";
+export const rolloutBase = "f9c82fd65ef39677c34293cbf644b80dcee6654b";
 const shaPattern = /^[a-f0-9]{40}$/;
 const versionTag = /^v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/;
 
@@ -65,7 +65,7 @@ function markdown(value: string) {
     .replace(/[\\`*_{}[\]()~|]/g, "\\$&");
 }
 
-function notes(base: string, head: string) {
+export function notes(base: string, head: string) {
   const groups = new Map<string, string[]>();
   const entries = git(
     "log",
@@ -74,7 +74,7 @@ function notes(base: string, head: string) {
     "--format=%H %s",
     `${base}..${head}`,
   );
-  for (const line of entries.split("\n")) {
+  for (const line of entries ? entries.split("\n") : []) {
     const sha = line.slice(0, 40);
     const subject = line.slice(41);
     const parsed = parseSubject(subject);
@@ -99,6 +99,7 @@ export async function createRelease(
   head: string,
   request: Request,
   bootstrap = rolloutBase,
+  approvedNotes?: string,
 ) {
   const tag = `v${version}`;
   if (
@@ -129,7 +130,7 @@ export async function createRelease(
       existing.draft ||
       existing.prerelease ||
       existing.name !== tag ||
-      existing.body !== notes(base, head)
+      existing.body !== (approvedNotes ?? notes(base, head))
     ) {
       throw new Error(
         `Existing release ${tag} differs from the confirmed release`,
@@ -148,7 +149,7 @@ export async function createRelease(
   base = history.find((commit) => released.has(commit)) ?? bootstrap;
   if (!history.includes(base))
     throw new Error("No reachable release or rollout baseline");
-  const body = notes(base, head);
+  const body = approvedNotes ?? notes(base, head);
   // Claim the ref without force. On a conflict, a retry verifies the winner.
   if (!target)
     await request("git/refs", { ref: `refs/tags/${tag}`, sha: head });
@@ -174,22 +175,28 @@ if (import.meta.main) {
     !VERSION
   )
     throw new Error("Missing GitHub release environment");
-  await createRelease(VERSION, GITHUB_SHA, async (path, body, allowMissing) => {
-    const response = await fetch(
-      `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`,
-      {
-        method: body === undefined ? "GET" : "POST",
-        headers: {
-          Authorization: `Bearer ${GH_TOKEN}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
+  await createRelease(
+    VERSION,
+    GITHUB_SHA,
+    async (path, body, allowMissing) => {
+      const response = await fetch(
+        `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`,
+        {
+          method: body === undefined ? "GET" : "POST",
+          headers: {
+            Authorization: `Bearer ${GH_TOKEN}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      },
-    );
-    if (allowMissing && response.status === 404) return undefined;
-    if (!response.ok)
-      throw new Error(`GitHub ${path}: HTTP ${response.status}`);
-    return response.json();
-  });
+      );
+      if (allowMissing && response.status === 404) return undefined;
+      if (!response.ok)
+        throw new Error(`GitHub ${path}: HTTP ${response.status}`);
+      return response.json();
+    },
+    rolloutBase,
+    process.env.RELEASE_NOTES,
+  );
 }

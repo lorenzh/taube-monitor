@@ -2,25 +2,14 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nextVersion, releaseKind } from "../scripts/version";
+import { nextVersion } from "../scripts/version";
 
 test.each([
-  ["feat: new report", "minor"],
-  ["feat(inspector): new report", "minor"],
-  ["feat!: new report", "minor"],
-  ["feat(inspector)!: new report", "minor"],
-  ["fix: adjust feature", "patch"],
-  ["Feat: new report", "patch"],
-  [" feat: new report", "patch"],
-  ["feat(): new report", "patch"],
-  ["feat(scope)!!: new report", "patch"],
-  ["fix: first line\nfeat: second line", "patch"],
-  ["feat(scope\ninjected): new report", "patch"],
-] as const)("classifies %j as %s", (title, kind) => {
-  expect(releaseKind(title)).toBe(kind);
-  expect(nextVersion("1.2.9", kind)).toBe(
-    kind === "minor" ? "1.3.0" : "1.2.10",
-  );
+  ["patch", "1.2.10"],
+  ["minor", "1.3.0"],
+  ["major", "2.0.0"],
+] as const)("uses the requested %s bump", (bump, expected) => {
+  expect(nextVersion("1.2.9", bump)).toBe(expected);
 });
 
 const repo = "owner/monitor";
@@ -31,21 +20,6 @@ const pr = {
   title: "feat(cli)!: report",
   base: { ref: "main", sha: base },
   head: { ref: "topic", sha: head, repo: { full_name: repo } },
-};
-const bot = { email: "41898282+github-actions[bot]@users.noreply.github.com" };
-const updateNote = "Prepared by Taube Monitor for PR #12.";
-const manifest = (version: string) => `{\n  "version": "${version}"\n}\n`;
-const file = (version: string) => ({
-  encoding: "base64",
-  content: Buffer.from(manifest(version)).toString("base64"),
-});
-const signedMinor = {
-  author: bot,
-  committer: { email: "noreply@github.com" },
-  verification: { verified: true },
-  message: `chore: prepare version 1.3.0\n\n${updateNote}\n`,
-  tree: { sha: "tree" },
-  parents: [{ sha: "parent" }],
 };
 
 function runWorkflow(
@@ -106,135 +80,16 @@ console.log(JSON.stringify(responses[endpoint]));
 const repository = `repos/${repo}`;
 const prEndpoint = `${repository}/pulls/12`;
 const statusEndpoint = `${repository}/statuses/${head}`;
-const baseManifest = `${repository}/contents/package.json?ref=${base}`;
-const headManifest = `${repository}/contents/package.json?ref=${head}`;
-const titleDispatch = `${repository}/actions/workflows/pr-title-status.yml/dispatches`;
-const dispatch = `${repository}/actions/workflows/ci.yml/dispatches`;
-
-function prepare(
-  title: string,
-  version: string,
-  commit = signedMinor,
-  parent = "1.2.9",
-  parentHadExtraFile = false,
-) {
-  const entry = { path: "package.json", mode: "100644", sha: "blob" };
-  const newHead = "c".repeat(40);
-  return runWorkflow("prepare-patch.ts", {
-    [prEndpoint]: { ...pr, title },
-    [baseManifest]: file("1.2.9"),
-    [`${repository}/git/commits/${head}`]: commit,
-    [`${repository}/git/commits/parent`]: { tree: { sha: "parent-tree" } },
-    [`${repository}/git/trees/tree`]: { tree: [entry] },
-    [`${repository}/git/trees/parent-tree`]: {
-      tree: [
-        { ...entry, sha: "parent-blob" },
-        ...(parentHadExtraFile
-          ? [{ path: "README.md", mode: "100644", sha: "readme" }]
-          : []),
-      ],
-    },
-    [`${repository}/git/blobs/blob`]: file(version),
-    [`${repository}/git/blobs/parent-blob`]: file(parent),
-    graphql: { data: { createCommitOnBranch: { commit: { oid: newHead } } } },
-    [dispatch]: {},
-    [titleDispatch]: {},
-  });
-}
-
-test.each([
-  ["feat(cli)!: report", "1.2.10", "1.3.0"],
-  ["fix: report", "1.3.0", "1.2.10"],
-])("prepares %s against the current base", (title, version, expected) => {
-  const { exit, requests, stderr } = prepare(title, version);
-  expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
-  expect(requests.at(-2)).toEqual({
-    endpoint: titleDispatch,
-    body: { ref: "main", inputs: { head_sha: "c".repeat(40) } },
-  });
-  const mutation = requests.at(-3);
-  expect(mutation.endpoint).toBe("graphql");
-  const input = mutation.body.variables.input;
-  expect(input.expectedHeadOid).toBe(head);
-  expect(input.fileChanges.additions).toEqual([
-    { path: "package.json", contents: file(expected).content },
-  ]);
-  expect(requests.at(-1)).toEqual({
-    endpoint: dispatch,
-    body: {
-      ref: "main",
-      inputs: { pull_request: "12", head_sha: "c".repeat(40) },
-    },
-  });
-});
-
-test("retries dispatch on the already prepared head", () => {
-  const { exit, requests } = prepare(pr.title, "1.3.0");
-  expect(exit).toBe(0);
-  expect(requests.at(-1)?.body.inputs.head_sha).toBe(head);
-  expect(requests.some(({ endpoint }) => endpoint === "graphql")).toBe(false);
-});
-
-test.each([
-  ["1.3.1", signedMinor, "1.2.9"],
-  ["1.3.0", { ...signedMinor, verification: { verified: false } }, "1.2.9"],
-  [
-    "1.3.0",
-    { ...signedMinor, committer: { email: "user@example.test" } },
-    "1.2.9",
-  ],
-  [
-    "1.3.0",
-    { ...signedMinor, message: "chore: prepare version 1.3.0" },
-    "1.2.9",
-  ],
-  ["1.3.0", signedMinor, "1.2.11"],
-])("preserves unrelated newer version %s", (version, commit, parent) => {
-  const { exit, requests, stderr } = prepare(
-    "fix: report",
-    version,
-    commit,
-    parent,
-  );
-  expect(exit).toBe(1);
-  expect(stderr).toContain("newer than expected version 1.2.10");
-  expect(requests.some(({ body }) => body !== undefined)).toBe(false);
-});
-
-test("trusted prepare leaves fork branches to the contributor", () => {
-  const fork = { ...pr.head, repo: { full_name: "fork/monitor" } };
-  const result = runWorkflow("prepare-patch.ts", {
-    [prEndpoint]: { ...pr, head: fork },
-  });
-  expect(result.exit).toBe(0);
-  expect(result.requests).toEqual([{ endpoint: prEndpoint }]);
-});
-
-test("prepare refuses to lower the version if the signed commit changed other files", () => {
-  const { exit, requests, stderr } = prepare(
-    "fix: report",
-    "1.3.0",
-    signedMinor,
-    "1.2.9",
-    true,
-  );
-  expect(exit).toBe(1);
-  expect(stderr).toContain("newer than expected version 1.2.10");
-  expect(requests.some(({ body }) => body !== undefined)).toBe(false);
-});
-
-test("guard uses the live title when reporting a successful dispatch", () => {
+test("guard posts a successful result on the current dispatch head", () => {
   const result = runWorkflow("report-ci.ts", {
-    [prEndpoint]: { ...pr, title: "fix: report" },
-    [baseManifest]: file("1.2.9"),
-    [headManifest]: file("1.3.0"),
+    [prEndpoint]: pr,
     [statusEndpoint]: {},
   });
   expect(result.exit).toBe(0);
-  expect(result.requests.at(-1)?.body.state).toBe("failure");
+  expect(result.requests.at(-1)?.body.state).toBe("success");
 });
 
-test("guard checks a fork against its live feature title", () => {
+test("guard reports a failed run for the current fork head", () => {
   const fork = { ...pr.head, repo: { full_name: "fork/monitor" } };
   const result = runWorkflow(
     "report-ci.ts",
@@ -242,8 +97,6 @@ test("guard checks a fork against its live feature title", () => {
       [`${repository}/pulls?state=open&base=main&head=fork%3Atopic`]: [
         { ...pr, head: fork },
       ],
-      [baseManifest]: file("1.2.9"),
-      [headManifest]: file("1.3.0"),
       [statusEndpoint]: {},
     },
     {
@@ -251,10 +104,11 @@ test("guard checks a fork against its live feature title", () => {
       HEAD_REPO: "fork/monitor",
       HEAD_OWNER: "fork",
       HEAD_BRANCH: "topic",
+      RESULT: "failure",
     },
   );
   expect(result.exit).toBe(0);
-  expect(result.requests.at(-1)?.body.state).toBe("success");
+  expect(result.requests.at(-1)?.body.state).toBe("failure");
 });
 
 const openPulls = `${repository}/pulls?state=open&base=main&per_page=100&page=`;

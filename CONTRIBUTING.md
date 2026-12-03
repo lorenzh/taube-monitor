@@ -40,17 +40,7 @@ Use `type(scope)!: description` in the pull request title. The scope and
 colon and give a short description. Use `!` for a breaking change. GitHub
 uses the pull request title as the squash commit subject.
 
-The version bot prepares branches in this repository. For a fork, update
-your branch from upstream `main`. Run the following command and commit the
-resulting `package.json` change. This example uses a remote named `upstream`
-and needs `jq`.
-
-```sh
-bun scripts/version.ts write "$(git show upstream/main:package.json | jq -r .version)" patch
-```
-
-Use `minor` for a `feat` title, including scoped or breaking features. Use
-`patch` for every other title. Check that `CI guard` and
+Leave the package version, Claude plugin version, and changelog to the
+[release workflow](AGENTS.md#release-pull-request). Check that `CI guard` and
 `Conventional PR title` pass on the current pull request head. Recheck after
-a title change or a new commit from the version bot. See
-[AGENTS.md](AGENTS.md#preparing-a-version) for version preparation details.
+a title change or a new commit.
