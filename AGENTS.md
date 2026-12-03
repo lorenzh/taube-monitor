@@ -26,8 +26,10 @@ Use this rollout for both repositories.
    Check a bot-prepared head too. Require that exact context and keep `CI guard`.
    Select GitHub Actions as the source. Refresh existing PRs by editing their titles.
 
-The read-only title workflow runs on the trusted base. Its run name carries the PR head SHA.
-A separate trusted workflow posts the commit status and checks current titles for that SHA.
+The `pull_request` title workflow signals the reporter without a checkout.
+The reporter runs from `main`.
+It gets the PR head SHA from the `workflow_run` metadata.
+It checks every open PR to `main` that shares that SHA.
 The release workflow dispatches the reporter for heads it creates.
 After a title edit, wait for the reporter for that edit before merging.
 GitHub can show the previous status until the reporter starts.
