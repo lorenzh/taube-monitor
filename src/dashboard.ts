@@ -784,6 +784,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     view: "overview" | "details",
     filtered: boolean,
     multi: boolean,
+    canStop: boolean,
   ) {
     const back = `${primary("back")} back`;
     const navigation: string[] = [];
@@ -806,6 +807,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         else group.pop();
       }
     }
+    if (canStop) offer(tools, stopLabel, true);
     if (view === "overview") {
       offer(tools, helpHint, true);
       offer(navigation, detailsHint);
@@ -814,7 +816,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       offer(navigation, `${movement} move`, true);
     } else {
       navigation.push(
-        clip(back, width - (tools.length ? widthOf(settingsLabel) + 2 : 0)),
+        clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
       );
       if (multi) offer(navigation, `${primary("toggleDetails")} toggle`);
       offer(navigation, `${movement} ${multi ? "turn" : "scroll"}`);
@@ -826,12 +828,17 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     if (view === "overview")
       for (const hint of filterHints) offer(filters, hint);
     const right = tools.join("  ");
+    const stopIndex = tools.indexOf(stopLabel);
     const hint = left() || (right ? "" : clip(helpHint, width));
     return {
       line: footerLine(pad(hint, width - widthOf(right)) + right, width),
       settingsColumn: tools.includes(settingsLabel)
         ? width - widthOf(settingsLabel) + 1
         : undefined,
+      stopColumn:
+        stopIndex < 0
+          ? undefined
+          : width - widthOf(tools.slice(stopIndex).join("  ")) + 1,
       backWidth: view === "overview" ? 0 : widthOf(navigation[0]),
     };
   }
@@ -839,10 +846,12 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
 }
 
 const settingsLabel = "F2 settings";
+const stopLabel = "F3 Stop";
 
 export function createDashboard(options: DashboardOptions = {}) {
   let guide = keyboardGuide(options);
   let settingsFooter: { row: number; column: number } | undefined;
+  let stopFooter: typeof settingsFooter;
 
   function configure(next: DashboardOptions) {
     options = next;
@@ -1144,6 +1153,14 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (beforeSearch) return;
     if (
       event.kind === "click" &&
+      stopFooter &&
+      event.y === stopFooter.row &&
+      event.x >= stopFooter.column &&
+      event.x < stopFooter.column + stopLabel.length
+    )
+      return "stop";
+    if (
+      event.kind === "click" &&
       settingsFooter &&
       event.y === settingsFooter.row &&
       event.x >= settingsFooter.column &&
@@ -1187,6 +1204,10 @@ export function createDashboard(options: DashboardOptions = {}) {
     now: number,
     transcript?: Transcript,
     showHelp = true,
+    stopControls?: {
+      canStop: (run: MonitorSession | undefined) => boolean;
+      message: (run: MonitorSession | undefined) => string | undefined;
+    },
   ) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
@@ -1198,6 +1219,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     headerHits.clear();
     activeRows = 0;
     settingsFooter = undefined;
+    stopFooter = undefined;
     backRow = 0;
     const width = Math.floor(columns);
     const height = Math.floor(rows);
@@ -1238,18 +1260,28 @@ export function createDashboard(options: DashboardOptions = {}) {
           : clip(mode, width),
       );
     const footer = height >= 3 || (beforeSearch !== undefined && height >= 2);
+    const bodyEnd = height - Number(footer) - Number(framed);
+    const stopMessage = stopControls?.message(selected);
+    const messageRows =
+      stopMessage && width >= 2 && !beforeSearch
+        ? wrapText(stopMessage, inside).slice(
+            0,
+            Math.max(0, bodyEnd - lines.length - 1),
+          )
+        : [];
+    const contentEnd = bodyEnd - messageRows.length;
     const filtered = Boolean(entries.length || query || beforeSearch);
     const feedback =
       filtered && !inspecting
         ? `${visible.length}/${ordered.length} visible`
         : "";
-    const room = height - lines.length - Number(footer) - Number(framed);
+    const room = contentEnd - lines.length;
     const filterRoom = room - (inspecting ? 1 : 4);
     if (filterRoom > 0)
       lines.push(
         ...filterLines(entries, inside, feedback).slice(0, filterRoom).map(row),
       );
-    const remaining = height - lines.length - Number(footer) - Number(framed);
+    const remaining = contentEnd - lines.length;
     const spaced = !inspecting && height >= 14 && remaining >= 10;
     const topSpace = spaced && !sourceBelow;
     if (topSpace) lines.push(row(""));
@@ -1320,8 +1352,8 @@ export function createDashboard(options: DashboardOptions = {}) {
           ).map(row),
         );
     }
-    while (lines.length < height - Number(footer) - Number(framed))
-      lines.push(row(""));
+    while (lines.length < contentEnd) lines.push(row(""));
+    lines.push(...messageRows.map((line) => row(paint(line, "title"))));
     if (framed) lines.push(bottom());
     if (beforeSearch)
       lines.push(paint(searchPrompt(query, width, primary("search")), "title"));
@@ -1331,11 +1363,15 @@ export function createDashboard(options: DashboardOptions = {}) {
         inspecting ? "details" : "overview",
         filtered,
         turnRows.length > 1,
+        stopControls?.canStop(selected) ?? false,
       );
       if (bar.backWidth) backRow = lines.length + 1;
       backWidth = bar.backWidth;
       if (bar.settingsColumn !== undefined) {
         settingsFooter = { row: lines.length + 1, column: bar.settingsColumn };
+      }
+      if (bar.stopColumn !== undefined) {
+        stopFooter = { row: lines.length + 1, column: bar.stopColumn };
       }
       lines.push(bar.line);
     }
@@ -1351,6 +1387,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     mouse,
     isSearching: () => beforeSearch !== undefined,
     isHelping: () => help !== undefined,
+    selectedSessionId: () => selectedId,
     inspectedSessionId,
   };
 }

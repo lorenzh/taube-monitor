@@ -69,6 +69,7 @@ The plugin checks the current scope every four seconds, including while Claude i
 | p or click a turn header | Toggle the focused or clicked turn |
 | Tab | Focus the next turn, wrapping from last to first |
 | F2 | Open the settings dialog |
+| F3 or click **F3 Stop** | Ask to stop the selected live run |
 | ? | Open keyboard help for the active shortcuts |
 | q | Quit |
 
@@ -80,6 +81,16 @@ A resume or continuation adds its turns to the same conversation in the
 terminal monitor. Linked runs within the selected scope share one row and a
 single turn sequence. The row shows the latest run's status. An expanded turn
 shows which Taube run recorded it when the conversation spans several runs.
+
+To request a graceful stop, select a running session and press F3. If you are
+reading an earlier turn, the dialog still shows the latest Taube run ID.
+Press Enter to confirm or Esc to cancel. If the run changes while you confirm,
+the monitor cancels the request. When Taube reports the final status, the
+monitor shows it in the session list.
+
+Stop requires a Taube CLI with `taube sessions stop` support. It is available
+only in the live terminal monitor. Press q or Ctrl+C to quit the monitor and
+leave Taube runs active.
 
 A single turn always shows its full prompt and answer. When you open a conversation with several turns, the newest starts expanded. Each collapsed header shows the turn number, a one-line prompt preview and the local start time. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
 

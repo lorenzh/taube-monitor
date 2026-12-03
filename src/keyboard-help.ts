@@ -80,6 +80,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["help", "Toggle keyboard help"],
       [["Esc"], "Close help or details"],
       [["F2"], "Open settings"],
+      [["F3"], "Request a stop for the selected live run"],
       ["quit", "Quit from the dashboard or details"],
       [["Ctrl+C"], "Quit anytime"],
     ],

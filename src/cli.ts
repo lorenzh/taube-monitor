@@ -75,6 +75,7 @@ Use --preset NAME to select ${presetNames.join(", ")}. It overrides the file pre
   emacs    Ctrl+P/N/B/F, Alt+V/Ctrl+V to page, Ctrl+S to search
 
 Press F2 in the monitor to edit settings, including Mouse control (on by default).
+Press F3 to request a stop for the selected live run.
 Monitor settings: ~/.taube/monitor/config.json. Themes: ~/.taube/themes/.
 Set LOSOFT_TAUBE_HOME to choose the Taube home directory. The default is ~/.taube.
 A custom Taube home needs Taube 0.1.9 or later or a build with --print-home.
