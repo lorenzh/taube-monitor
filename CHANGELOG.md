@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.6.0
+
+<!-- release-pr minor cd89b4e305ce52e222f4a692ef995619e32a9e48 adc685751825b086268575e7684d3bf6258b0699 -->
+
+## Features
+
+- show resumed runs in one conversation \(#15\) (f599d336)
+- stop a running session from the monitor \(#16\) (e1cd4544)
+- improve session details and model visibility \(#18\) (cd89b4e3)
+
+## Documentation
+
+- add GitHub community standards (e01aca44)
+- add npm, CI and license badges \(#12\) (90aee003)
+
+## Continuous integration
+
+- prepare releases in a dedicated pull request (2c922db4)
+- restore automatic conventional PR title checks (2e2f876c)
+
