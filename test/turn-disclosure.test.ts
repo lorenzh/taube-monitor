@@ -378,3 +378,25 @@ test("colors the jump key like the footer shortcuts", () => {
     else process.env.NO_COLOR = saved;
   }
 });
+
+test("pins the session header above scrolling turns when it fits", () => {
+  const view = transcript(["Read the log."]);
+  view.turns[0].response = numberedLines(80, "Entry").join("\n");
+  const { ui, draw } = inspector(view);
+  const tall = () => draw(60, 40);
+  tall();
+  ui.key("end");
+  const end = tall();
+  expect(end).toContain("Taube ID    catalog-review");
+  expect(end).toContain("Entry [80]");
+  expect(end).not.toContain("Entry [40]");
+  ui.key("pageup");
+  const page = tall();
+  expect(page).toContain("Taube ID    catalog-review");
+  expect(page).not.toContain("Entry [80]");
+  // A short window cannot keep ten rows for turns, so the header scrolls.
+  ui.key("end");
+  const short = draw(60, 24);
+  expect(short).toContain("Entry [80]");
+  expect(short).not.toContain("Taube ID");
+});

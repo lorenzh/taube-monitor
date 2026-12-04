@@ -680,18 +680,18 @@ test("puts all session metadata before the first turn and preserves long working
   expect(frame.indexOf("Answer")).toBeGreaterThan(firstPrompt);
   for (const width of [80, 100, 120]) {
     const wide = draw(width);
-    expect(wide).toMatch(/Harness +test +Status +running/);
-    expect(wide).toMatch(/Model +example +Duration +—/);
-    expect(wide).toMatch(/Effort +medium +Started +01\/01\/2026 · 10:00:00/);
+    expect(wide).toMatch(/Harness test {3}Model example {3}Effort medium/);
+    expect(wide).toMatch(
+      /Status running {3}Duration — {3}Started 01\/01\/2026 · 10:00:00/,
+    );
     expect(wide).toMatch(/Context +0% +┄+ +0 \/ 4,096 tokens/);
     expect(wide.indexOf("Context")).toBeLessThan(wide.indexOf("ACP session"));
     expect(wide).toMatch(/Exit code +0/);
     expect(wide).toContain(view.turns[0].prompt);
   }
   const narrow = draw(79);
-  expect(narrow).toMatch(/Harness +test +│\n/);
-  expect(narrow).toMatch(/│ Status +running/);
-  expect(draw(80)).toMatch(/Harness +test +Status +running/);
+  expect(narrow).toMatch(/│ Harness test {3}Model example {3}Effort medium +│/);
+  expect(narrow).toMatch(/│ Status running {3}Duration —/);
   expect(draw(99)).toMatch(/│ Session \/ run +│/);
   expect(draw(100)).toMatch(/│ Session \/ run +Caller \/ dispatcher/);
   expect(draw(100)).toMatch(/│ ACP session +acp-review +Caller host +unknown/);
@@ -824,15 +824,9 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
       body.findIndex((row) => row.includes("Model")),
     );
     const modelText = modelRows
-      .map((row) => row.slice(2, -2).split("   Duration")[0].trim())
+      .map((row) => row.slice(2, -2).split("   Effort")[0].trim())
       .join("");
     expect(modelText).toContain(model);
-    if (width >= 80) {
-      const harness = body.find((row) => row.includes("Harness")) ?? "";
-      expect(Bun.stringWidth(harness.split("Status")[0])).toBe(
-        2 + Math.ceil((width - 7) / 2) + 3,
-      );
-    }
   }
 });
 
