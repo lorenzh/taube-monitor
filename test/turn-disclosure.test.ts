@@ -304,3 +304,37 @@ test("help shows unbound legacy shortcuts while primary turn controls remain ava
   ui.key("enter");
   expect(draw()).toContain("Answer to turn 2.");
 });
+
+test("follows live answers at the end and offers a centered jump otherwise", () => {
+  const growing = (lines: number) => {
+    const view = transcript(["Watch the answer."]);
+    view.turns[0].status = "running";
+    view.turns[0].response = numberedLines(lines, "Stream").join("\n");
+    return view;
+  };
+  const { ui, draw } = inspector(growing(40));
+  const frame = (lines: number) => draw(60, 20, growing(lines));
+  const jump = / ↓ End latest /u;
+  // The end starts below the visible rows, so the reader keeps their place.
+  expect(draw(60, 20)).toMatch(jump);
+  expect(frame(40)).toMatch(jump);
+  expect(frame(41)).not.toContain("Stream [41]");
+  ui.key("end");
+  expect(frame(41)).toContain("Stream [41]");
+  expect(frame(41)).not.toMatch(jump);
+  // At the end, new text scrolls into view on its own.
+  expect(frame(45)).toContain("Stream [45]");
+  expect(frame(60)).toContain("Stream [60]");
+  // Scrolling up stops following until the reader returns to the end.
+  ui.key("pageup");
+  const reading = frame(61);
+  expect(reading).not.toContain("Stream [61]");
+  expect(reading).toMatch(jump);
+  const row = reading.split("\n").find((line) => jump.test(line)) ?? "";
+  const inner = row.slice(1, -1);
+  const left = inner.indexOf("↓") - 1;
+  const right = inner.length - left - " ↓ End latest ".length;
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+  ui.key("end");
+  expect(frame(62)).toContain("Stream [62]");
+});
