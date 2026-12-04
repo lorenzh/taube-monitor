@@ -656,17 +656,26 @@ function transcriptLayout(
   }
   if (!view.turns.length) rows.push(...wrapLine("No turns yet.", width));
 
-  const answerTitle = clip("Answer", width, "");
-  const answerRule = width - widthOf(answerTitle) - 1;
+  const multi = view.turns.length > 1;
+  // Reserve the focus column even for one turn so text does not shift when
+  // a second turn arrives. The body aligns with the text after ▾.
+  const prefix = width >= 16 ? "  " : "";
+  const indent = `${prefix}${prefix}`;
+  const room = width - indent.length;
+  const answerTitle = clip("Answer", room, "");
+  const answerRule = room - widthOf(answerTitle) - 1;
   const answerHeading =
+    indent +
     paint(answerTitle, "answer") +
     (answerRule > 0 ? ` ${paint("━".repeat(answerRule), "edge")}` : "");
+  const body = (text: string) =>
+    turnText(text, room, mode, colors).map((line) =>
+      line ? indent + line : "",
+    );
   for (const turn of view.turns) {
     if (rows.length) rows.push("");
     const header = rows.length;
-    const multi = view.turns.length > 1;
     const open = !multi || expanded.has(turn.number);
-    const prefix = multi ? "  " : "";
     const start = timestamps.display(turn.startedAt, today);
     const label = `${prefix}${open ? "▾" : "▸"} Message ${turn.number} · ${turn.status} · ${start}`;
     const previewRoom = width - widthOf(label) - 3;
@@ -684,32 +693,19 @@ function transcriptLayout(
     let prompt = header;
     let answer = header;
     if (open) {
-      const indent = width >= 8 ? "  " : "";
       prompt = rows.length;
-      for (const line of turnText(
-        turn.prompt,
-        width - indent.length,
-        mode,
-        colors,
-      ))
-        rows.push(line ? indent + line : "");
-      rows.push("");
+      rows.push(...body(turn.prompt), "");
       answer = rows.length;
-      rows.push(answerHeading);
-      for (const line of turnText(turn.response, width, mode, colors))
-        rows.push(line);
-      if (turn.finishedAt || turn.runId || turn.messageId) rows.push("");
-      if (turn.finishedAt)
-        rows.push(
-          ...wrapLine(
-            `Finished ${timestamps.display(turn.finishedAt, today, true)}`,
-            width,
-          ),
-        );
-      if (turn.runId)
-        rows.push(...wrapLine(`Taube run ${clean(turn.runId)}`, width));
-      if (turn.messageId)
-        rows.push(...wrapLine(`Message ID ${clean(turn.messageId)}`, width));
+      rows.push(answerHeading, ...body(turn.response));
+      const footer = [
+        turn.finishedAt &&
+          `Finished ${timestamps.display(turn.finishedAt, today, true)}`,
+        turn.runId && `Taube run ${clean(turn.runId)}`,
+        turn.messageId && `Message ID ${clean(turn.messageId)}`,
+      ].filter((line): line is string => Boolean(line));
+      if (footer.length) rows.push("");
+      for (const line of footer)
+        rows.push(...wrapLine(line, room).map((part) => indent + part));
     }
     turns.push({
       number: turn.number,
@@ -1068,9 +1064,19 @@ export function createDashboard(options: DashboardOptions = {}) {
     const colors = process.env.NO_COLOR === undefined;
     if (view?.kind === "ready" && view.turns.length !== turnCount) {
       const count = view.turns.length;
-      // A new snapshot can introduce several turns at once. Open the newest
-      // arrival and retain the state of every turn already on screen.
-      if (count > turnCount || count === 1) expanded.add(count);
+      if (turnCount === 0) {
+        // On opening, show the running turn, or the latest one when all
+        // turns have finished.
+        const initial =
+          view.turns.findLast((turn) => turn.status === "running")?.number ??
+          count;
+        expanded.add(initial);
+        focusedTurn = initial;
+      } else if (count > turnCount || count === 1) {
+        // A new snapshot can introduce several turns at once. Open the newest
+        // arrival and retain the state of every turn already on screen.
+        expanded.add(count);
+      }
       for (const number of expanded)
         if (number > count) expanded.delete(number);
       focusedTurn = Math.min(focusedTurn || count, count);
