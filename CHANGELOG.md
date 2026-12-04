@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.0
+
+<!-- release-pr minor af15dcd6fd968dcaf9b39b130ea04f343b5c58ef 150ecf906588b79509f4be26614725e0f32c2a47 -->
+
+## Features
+
+- follow live answers and add Shift+↑/↓ jumps in details \(#29\) (68198552)
+- pin a compact session header and step between sessions in details \(#31\) (f5af94cb)
+
+## Bug fixes
+
+- open the running turn and indent turn bodies in session details \(#25\) (368a62bf)
+
+## Documentation
+
+- slim AGENTS.md and move release steps to docs/releasing.md \(#33\) (af15dcd6)
+
+## Continuous integration
+
+- publish every merge to main under the next dist-tag \(#26\) (9a8c6136)
+- publish next builds nightly or on demand \(#32\) (9bc3504e)
+
 ## 0.6.1
 
 <!-- release-pr patch 1fde2af2b32c8c5feaace25c4eb3f5b5b04ccfef 21b56dc298cefbf914e1d4fee42e4e79a0afce7c -->
