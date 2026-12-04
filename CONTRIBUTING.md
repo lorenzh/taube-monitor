@@ -41,6 +41,6 @@ colon and give a short description. Use `!` for a breaking change. GitHub
 uses the pull request title as the squash commit subject.
 
 Leave the package version, Claude plugin version, and changelog to the
-[release workflow](AGENTS.md#release-pull-request). Check that `CI guard` and
+[release workflow](docs/releasing.md#release-pull-request). Check that `CI guard` and
 `Conventional PR title` pass on the current pull request head. Recheck after
 a title change or a new commit.
