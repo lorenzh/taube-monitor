@@ -1,5 +1,6 @@
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject, type Session, statuses } from "./events.ts";
+import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
 export type WatchScope =
@@ -142,8 +143,9 @@ async function unsupportedStderr(stream: ReadableStream<Uint8Array>) {
 }
 
 function spawnTurns(argv: string[]) {
-  return Bun.spawn(argv, {
-    env: taubeCliEnv(),
+  const env = taubeCliEnv();
+  return Bun.spawn(taubeCommand(argv, env), {
+    env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -161,7 +163,6 @@ async function watchTurns(
   if (!sessionId || sessionId.startsWith("-") || sessionId.includes("\0"))
     throw new Error();
   const child = spawn([
-    "taube",
     "sessions",
     "turns",
     sessionId,

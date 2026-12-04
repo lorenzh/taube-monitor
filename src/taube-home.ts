@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { taubeCommand } from "./taube-cli.ts";
 
 export function taubeHome(): string {
   const { LOSOFT_TAUBE_HOME, LOSOFT_TABE_HOME } = process.env;
@@ -24,7 +25,7 @@ export function taubeCliEnv() {
 
 function cliOutput(flag: string, env: ReturnType<typeof taubeCliEnv>) {
   try {
-    const result = Bun.spawnSync(["taube", flag], {
+    const result = Bun.spawnSync(taubeCommand([flag], env), {
       env,
       stdin: "ignore",
       stderr: "ignore",

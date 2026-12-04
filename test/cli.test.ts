@@ -7,11 +7,12 @@ import {
   open,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { version } from "../package.json";
+import { dependencies, version } from "../package.json";
 
 const root = join(import.meta.dir, "..");
 const home = mkdtempSync(join(tmpdir(), "taube-monitor-cli-home-"));
@@ -166,6 +167,8 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).toContain("taube-monitor report [--json] [FILE]");
     expect(help.stdout).toContain("~/.taube/monitor/config.json");
     expect(help.stdout).toContain("LOSOFT_TAUBE_HOME");
+    expect(help.stdout).toContain("or the installed Taube dependency");
+    expect(help.stdout).not.toContain("requires taube on PATH");
     expect(help.stdout).not.toContain("LOSOFT_TABE_HOME");
     expect(help.stdout).toContain(
       "session, alias, project, harness, status, model, effort, dispatcher, caller, started, finished, duration, directory",
@@ -457,6 +460,31 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       "package.json",
     ]);
 
+    const fixture = join(dir, "taube-fixture");
+    await mkdir(fixture);
+    await writeFile(
+      join(fixture, "package.json"),
+      JSON.stringify({
+        name: "@losoft/taube",
+        version: dependencies["@losoft/taube"],
+        bin: { taube: "fixture.cjs" },
+      }),
+    );
+    await writeFile(
+      join(fixture, "fixture.cjs"),
+      `#!/usr/bin/env node
+const { writeSync } = require("node:fs");
+if (process.argv[2] === "--version") {
+  writeSync(1, ${JSON.stringify(dependencies["@losoft/taube"])});
+} else if (process.argv.slice(2).join(" ") === "sessions watch --all") {
+  writeSync(1, JSON.stringify({ type: "snapshot", sessions: [] }) + "\\n");
+  setInterval(() => {}, 1000);
+}
+`,
+    );
+    const [taubePack] = JSON.parse(
+      await npm(["pack", "--json", "--pack-destination", dir], fixture),
+    );
     await npm(
       [
         "install",
@@ -464,6 +492,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
         "--no-fund",
         "--no-package-lock",
         join(dir, pack.filename),
+        join(dir, taubePack.filename),
       ],
       installed,
     );
@@ -487,6 +516,102 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       expect(result.stdout.toString()).toStartWith(expected);
+    }
+
+    if (process.platform !== "win32") {
+      const runtimePath = join(dir, "runtime");
+      const fallbackPath = join(dir, "fallback-runtime");
+      const node = Bun.which("node");
+      if (!node)
+        throw new Error("Node.js is required for the npm package test.");
+      for (const path of [runtimePath, fallbackPath]) {
+        await mkdir(path);
+        await symlink(node, join(path, "node"));
+        await symlink(process.execPath, join(path, "bun"));
+      }
+
+      const external = join(runtimePath, "taube");
+      await writeFile(
+        external,
+        `#!/usr/bin/env node
+const { writeSync } = require("node:fs");
+const session = { id: "external", acpSessionId: "ext-acp", target: "codex", status: "running" };
+writeSync(1, JSON.stringify({ type: "snapshot", sessions: [session] }) + "\\n");
+setInterval(() => {}, 1000);
+`,
+      );
+      await chmod(external, 0o755);
+
+      const npmBin = Bun.which("npm");
+      if (!npmBin) throw new Error("npm is required for the npm package test.");
+      const npmExec = [
+        npmBin,
+        "exec",
+        "--yes",
+        "--offline",
+        "--cache",
+        cache,
+        "--package",
+        join(dir, pack.filename),
+        "--package",
+        join(dir, taubePack.filename),
+        "--",
+        "taube-monitor",
+      ];
+      const cases = [
+        {
+          argv: [bin],
+          path: fallbackPath,
+          home: join(dir, "synthetic-taube-home"),
+          expected: "Live · all dispatchers",
+        },
+        {
+          argv: npmExec,
+          path: fallbackPath,
+          home: join(dir, ".taube"),
+          expected: "Live · all dispatchers",
+        },
+        {
+          argv: npmExec,
+          path: runtimePath,
+          home: join(dir, ".taube"),
+          expected: "ext-acp",
+        },
+      ];
+      for (const { argv, path, home, expected } of cases) {
+        let output = "";
+        let ready = false;
+        const decoder = new TextDecoder();
+        const child = Bun.spawn(argv, {
+          cwd: dir,
+          env: {
+            ...isolatedEnv(dir),
+            PATH: path,
+            LOSOFT_TAUBE_HOME: home,
+            npm_config_script_shell: "/bin/sh",
+            npm_config_update_notifier: "false",
+          },
+          terminal: {
+            cols: 120,
+            rows: 24,
+            data(terminal, bytes) {
+              output += decoder.decode(bytes, { stream: true });
+              if (!ready && output.includes("Live · all dispatchers")) {
+                ready = true;
+                terminal.write("q");
+              }
+            },
+          },
+        });
+        const timeout = setTimeout(() => child.kill("SIGKILL"), 5_000);
+        try {
+          expect(await child.exited, output).toBe(0);
+          expect(output).toContain(expected);
+        } finally {
+          clearTimeout(timeout);
+          child.terminal?.close();
+        }
+      }
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

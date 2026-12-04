@@ -117,7 +117,6 @@ test("reads only the inspected ID with the watch scope and drains the final UTF-
     await Bun.sleep(10);
     expect(calls).toEqual([
       [
-        "taube",
         "sessions",
         "turns",
         first.id,
@@ -143,7 +142,7 @@ test("reaps each old watcher before a switch, ignores its late output, and keeps
     () => views.push(reader.view),
     (argv) => {
       expect(argv.at(-1)).toBe("--mine");
-      const id = argv[3];
+      const id = argv[2];
       calls.push(id);
       if (children.length) previousExit.push(children.at(-1)?.exitCode ?? null);
       const snapshot = JSON.stringify({
@@ -870,7 +869,7 @@ test("loads scoped linked journals in sequence and renumbers turns and receipts"
     () => {},
     (call) => {
       argv.push(call);
-      const id = call[3];
+      const id = call[2];
       return childFor(
         `console.log(${JSON.stringify(
           JSON.stringify({
@@ -897,8 +896,8 @@ test("loads scoped linked journals in sequence and renumbers turns and receipts"
       messages: [{ turnNumber: 1 }, { turnNumber: 2 }],
     });
     expect(argv).toEqual([
-      ["taube", "sessions", "turns", source.id, "--mine"],
-      ["taube", "sessions", "turns", resumed.id, "--watch", "--mine"],
+      ["sessions", "turns", source.id, "--mine"],
+      ["sessions", "turns", resumed.id, "--watch", "--mine"],
     ]);
   } finally {
     await reader.close();

@@ -170,7 +170,7 @@ const monitorMode =
 async function main() {
   if (isHelp(args)) {
     console.log(
-      `${monitorHelp}\n\n${reportHelp}\n\nRequires Bun on PATH. Live monitoring also requires taube on PATH.\nOther options: --help, -h, --version`,
+      `${monitorHelp}\n\n${reportHelp}\n\nRequires Bun on PATH. Live monitoring uses an existing taube on PATH or the installed Taube dependency. The dependency requires Node.js 22.13 or newer.\nOther options: --help, -h, --version`,
     );
   } else if (args.length === 1 && first === "--version") {
     console.log(version);

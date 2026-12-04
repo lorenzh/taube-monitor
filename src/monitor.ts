@@ -29,6 +29,7 @@ import {
   requestSessionStop,
 } from "./session-stop.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
+import { taubeCommand } from "./taube-cli.ts";
 import {
   cliSupportsCustomHome,
   defaultTaubeHome,
@@ -40,8 +41,8 @@ import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
 
 export type MonitorScope = WatchScope | { kind: "demo" };
 
-export function watchCommand(scope: WatchScope) {
-  return ["taube", "sessions", "watch", ...scopeArgs(scope)];
+export function watchArgs(scope: WatchScope) {
+  return ["sessions", "watch", ...scopeArgs(scope)];
 }
 
 function terminalText(value: unknown) {
@@ -242,9 +243,9 @@ export async function runMonitor(
   document: SettingsDocument,
   presetOverride?: string,
 ) {
-  const env = scope.kind === "demo" ? undefined : taubeCliEnv();
+  const env = taubeCliEnv();
   if (
-    env &&
+    scope.kind !== "demo" &&
     env.LOSOFT_TAUBE_HOME !== defaultTaubeHome() &&
     !cliSupportsCustomHome(env)
   ) {
@@ -640,11 +641,8 @@ export async function runMonitor(
   return exitStatus || (failure || watchFailed ? 1 : 0);
 }
 
-function spawnWatch(
-  scope: WatchScope,
-  env: ReturnType<typeof taubeCliEnv> | undefined,
-) {
-  return Bun.spawn(watchCommand(scope), {
+function spawnWatch(scope: WatchScope, env: ReturnType<typeof taubeCliEnv>) {
+  return Bun.spawn(taubeCommand(watchArgs(scope), env), {
     env,
     stdin: "ignore",
     stdout: "pipe",

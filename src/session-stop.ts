@@ -1,5 +1,6 @@
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject } from "./events.ts";
+import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
 import { groupConversations, scopeArgs, type WatchScope } from "./turns.ts";
@@ -70,7 +71,7 @@ export async function requestSessionStop(
 ): Promise<StopResult> {
   try {
     const child = Bun.spawn(
-      ["taube", "sessions", "stop", sessionId, ...scopeArgs(scope)],
+      taubeCommand(["sessions", "stop", sessionId, ...scopeArgs(scope)], env),
       {
         env,
         stdin: "ignore",
