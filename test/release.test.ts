@@ -9,7 +9,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizePayload } from "../.github/scripts/normalize-payload";
-import { confirmPublication, publishTag } from "../.github/scripts/publish-npm";
+import {
+  confirmPublication,
+  publishedNextHead,
+  publishTag,
+} from "../.github/scripts/publish-npm";
 import { prereleaseVersion } from "../.github/scripts/release-pr";
 import { patchVersion, prepareVersionUpdate } from "../scripts/version";
 
@@ -78,7 +82,7 @@ test("retries matching releases and backfills older versions without moving late
   expect(publishTag(version, integrity, undefined)).toBe("latest");
 });
 
-test("publishes merged pull requests under next without moving latest", () => {
+test("publishes prereleases under next without moving latest", () => {
   expect(prereleaseVersion("1.2.10", "42")).toBe("1.2.11-next.42");
   expect(() => prereleaseVersion("1.2.10", "")).toThrow("run number");
   expect(() => prereleaseVersion("1.2.10", "07")).toThrow("run number");
@@ -113,4 +117,31 @@ test("waits for registry visibility and fails on a conflict or deadline", async 
   await expect(
     confirmPublication(version, integrity, async () => undefined, 10, 5),
   ).rejects.toThrow("Timed out");
+});
+
+test("reads the source commit of the build currently tagged next", async () => {
+  const next = "1.2.11-next.42";
+  const dist = { integrity: "sha512-test" };
+  const versions = {
+    "1.2.10": { dist, gitHead: "stable-source" },
+    [next]: { dist, gitHead: "next-source" },
+  };
+  expect(
+    await publishedNextHead(async () => ({
+      versions,
+      "dist-tags": { latest: "1.2.10", next },
+    })),
+  ).toBe("next-source");
+  expect(
+    await publishedNextHead(async () => ({
+      versions: { [next]: { dist } },
+      "dist-tags": { next },
+    })),
+  ).toBeUndefined();
+  expect(
+    await publishedNextHead(async () => ({
+      versions,
+      "dist-tags": { latest: "1.2.10" },
+    })),
+  ).toBeUndefined();
 });
