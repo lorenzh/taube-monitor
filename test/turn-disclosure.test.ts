@@ -4,6 +4,7 @@ import {
   type DashboardOptions,
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
+import { paint } from "../src/terminal-chrome.ts";
 import type { Transcript, Turn } from "../src/turns.ts";
 
 const now = new Date(2026, 11, 3, 17).getTime();
@@ -337,4 +338,43 @@ test("follows live answers at the end and offers a centered jump otherwise", () 
   expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
   ui.key("end");
   expect(frame(62)).toContain("Stream [62]");
+  // A click on the hint jumps like the key.
+  ui.key("pageup");
+  const rows = frame(62).split("\n");
+  const y = rows.findIndex((line) => jump.test(line));
+  const x = rows[y].indexOf("End") + 1;
+  ui.mouse({ kind: "click", x: x - 5, y: y + 1 });
+  expect(frame(62)).toMatch(jump);
+  ui.mouse({ kind: "click", x, y: y + 1 });
+  expect(frame(62)).not.toMatch(jump);
+  expect(frame(62)).toContain("Stream [62]");
+});
+
+test("colors the jump key like the footer shortcuts", () => {
+  const saved = process.env.NO_COLOR;
+  delete process.env.NO_COLOR;
+  try {
+    const view = transcript(["Watch."]);
+    view.turns[0].response = numberedLines(40, "Stream").join("\n");
+    const ui = createDashboard();
+    const draw = () =>
+      ui.render(
+        [{ ...session, id: view.sessionId }],
+        "Offline",
+        60,
+        20,
+        now,
+        view,
+      );
+    draw();
+    ui.key("enter");
+    const row =
+      draw()
+        .split("\n")
+        .find((line) => Bun.stripANSI(line).includes("↓ End latest")) ?? "";
+    expect(row).toContain(`↓ ${paint("End", "shortcut")} latest`);
+  } finally {
+    if (saved === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = saved;
+  }
 });

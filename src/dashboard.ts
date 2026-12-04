@@ -1020,6 +1020,8 @@ export function createDashboard(options: DashboardOptions = {}) {
   let firstContentColumn = 1;
   let lastContentColumn = 0;
   let backRow = 0;
+  // Terminal row and columns of the jump hint, when it shows.
+  let jumpHit: { row: number; start: number; end: number } | undefined;
   let backWidth = 0;
   let detailSessionId: string | undefined;
   const expanded = new Set<number>();
@@ -1339,6 +1341,13 @@ export function createDashboard(options: DashboardOptions = {}) {
         event.x <= lastContentColumn
       )
         toggleTurn(number);
+      else if (
+        jumpHit &&
+        event.y === jumpHit.row &&
+        event.x >= jumpHit.start &&
+        event.x <= jumpHit.end
+      )
+        scroll = Number.MAX_SAFE_INTEGER;
       else if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
         key("left");
       return;
@@ -1378,6 +1387,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     settingsFooter = undefined;
     stopFooter = undefined;
     backRow = 0;
+    jumpHit = undefined;
     const width = Math.floor(columns);
     const height = Math.floor(rows);
     if (
@@ -1446,7 +1456,8 @@ export function createDashboard(options: DashboardOptions = {}) {
     const today = localCalendarDay(new Date(now));
     if (inspecting) {
       // While the end lies below, the bottom row shows a centered jump.
-      const jump = ` ↓ ${guide.primary("lastLine")} latest `;
+      const jumpKey = guide.primary("lastLine");
+      const jump = ` ↓ ${jumpKey} latest `;
       const reserve = capacity > 2 && widthOf(jump) <= inside;
       detailPageSize = Math.max(1, capacity - Number(reserve));
       const layout = inspectedLayout(selected.id, inside, today, transcript);
@@ -1495,7 +1506,14 @@ export function createDashboard(options: DashboardOptions = {}) {
       }
       if (shown < capacity) {
         const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
-        window.push(margin + paint(jump, "focus"));
+        // Color the key like the footer shortcuts so it reads as a key.
+        window.push(`${margin} ↓ ${paint(jumpKey, "shortcut")} latest`);
+        const start = firstContentColumn + margin.length;
+        jumpHit = {
+          row: lines.length + window.length,
+          start,
+          end: start + widthOf(jump) - 1,
+        };
       }
       lines.push(...window.map(row));
     } else {
