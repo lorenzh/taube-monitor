@@ -68,6 +68,8 @@ export const commands = {
   transcriptMode: "m",
   togglePrompt: "p",
   nextPrompt: "tab",
+  previousSession: "previoussession",
+  nextSession: "nextsession",
   help: "?",
   quit: "quit",
 } as const;
@@ -116,6 +118,8 @@ const defaults: Bindings = {
   transcriptMode: ["m"],
   togglePrompt: ["p"],
   nextPrompt: ["Tab"],
+  previousSession: ["Shift+Left"],
+  nextSession: ["Shift+Right"],
   help: ["?"],
   quit: ["q"],
 };

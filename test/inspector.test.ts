@@ -897,3 +897,30 @@ test("loads scoped linked journals in sequence and renumbers turns and receipts"
     await reader.close();
   }
 });
+
+test("steps to the previous or next listed session while details stay open", () => {
+  const dashboard = createDashboard();
+  const sessions = [
+    { ...first, id: "alpha", requestId: "alpha" },
+    { ...first, id: "beta", requestId: "beta" },
+  ];
+  const render = () =>
+    Bun.stripANSI(dashboard.render(sessions, "Offline", 100, 30, 0));
+  render();
+  dashboard.key("enter");
+  const opened = dashboard.inspectedSessionId();
+  expect(opened).toBeDefined();
+  expect(render()).toContain("⇧←/⇧→ session");
+  dashboard.key("nextsession");
+  const next = dashboard.inspectedSessionId();
+  expect(next).toBeDefined();
+  expect(next).not.toBe(opened);
+  expect(render()).toContain("Session details");
+  dashboard.key("nextsession");
+  expect(dashboard.inspectedSessionId()).toBe(next);
+  dashboard.key("previoussession");
+  expect(dashboard.inspectedSessionId()).toBe(opened);
+  expect(
+    Bun.stripANSI(dashboard.render([sessions[0]], "Offline", 100, 30, 0)),
+  ).not.toContain("session  ");
+});

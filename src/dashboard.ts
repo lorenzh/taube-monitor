@@ -936,6 +936,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     filtered: boolean,
     multi: boolean,
     canStop: boolean,
+    sessions = false,
   ) {
     const back = `${primary("back")} back`;
     const navigation: string[] = [];
@@ -970,6 +971,11 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
       );
       if (multi) offer(navigation, `${primary("toggleDetails")} toggle`);
+      if (sessions)
+        offer(
+          navigation,
+          `${primary("previousSession")}/${primary("nextSession")} session`,
+        );
       offer(navigation, `${movement} ${multi ? "turn" : "scroll"}`);
       offer(filters, modeHint);
       offer(filters, `${primary("pageUp")}/${primary("pageDown")} page`);
@@ -1292,6 +1298,11 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (key === "home" || key === "end") {
       if (details) scroll = key === "home" ? 0 : Number.MAX_SAFE_INTEGER;
       else select(key === "home" ? 0 : visible.length - 1);
+      return;
+    }
+    if (key === "previoussession" || key === "nextsession") {
+      // Step through the filtered list, also while details stay open.
+      select(index + (key === "nextsession" ? 1 : -1));
       return;
     }
     if (details) {
@@ -1627,6 +1638,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         filtered,
         turnRows.length > 1,
         stopControls?.canStop(selected) ?? false,
+        visible.length > 1,
       );
       if (bar.backWidth) backRow = lines.length + 1;
       backWidth = bar.backWidth;
