@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizePayload } from "../.github/scripts/normalize-payload";
 import { confirmPublication, publishTag } from "../.github/scripts/publish-npm";
+import { prereleaseVersion } from "../.github/scripts/release-pr";
 import { patchVersion, prepareVersionUpdate } from "../scripts/version";
 
 test("prepares only the top-level patch, preserving the contributor's bytes", () => {
@@ -75,6 +76,25 @@ test("retries matching releases and backfills older versions without moving late
   expect(publishTag("1.2.9", integrity, published)).toBe("backfill");
   expect(publishTag("1.2.11", integrity, published)).toBe("latest");
   expect(publishTag(version, integrity, undefined)).toBe("latest");
+});
+
+test("publishes merged pull requests under next without moving latest", () => {
+  expect(prereleaseVersion("1.2.10", "42")).toBe("1.2.11-next.42");
+  expect(() => prereleaseVersion("1.2.10", "")).toThrow("run number");
+  expect(() => prereleaseVersion("1.2.10", "07")).toThrow("run number");
+  expect(publishTag("1.2.11-next.42", integrity, published)).toBe("next");
+  expect(publishTag("1.2.11-next.42", integrity, undefined)).toBe("next");
+  const prior = {
+    versions: { "1.2.11-next.42": { dist: { integrity } } },
+    "dist-tags": { latest: version, next: "1.2.11-next.42" },
+  };
+  expect(publishTag("1.2.11-next.42", integrity, prior)).toBeUndefined();
+  expect(() => publishTag("1.2.11-next.42", "other", prior)).toThrow(
+    "different integrity",
+  );
+  expect(() => publishTag("1.2.11-rc.1", integrity, published)).toThrow(
+    "stable or next",
+  );
 });
 
 test("waits for registry visibility and fails on a conflict or deadline", async () => {
