@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
+  keyId,
   loadSettingsDocument,
   readMonitorConfig,
   resolveMonitorConfig,
@@ -845,4 +846,15 @@ test("settings open from their footer and reconfigure the active dashboard in pl
   expect(after).not.toContain("session-A");
   expect(after).toMatch(/TARGET CWD +ACP SESSION/);
   expect(after).not.toContain("HARNESS");
+});
+
+test("treats Shift with navigation keys like the plain key", () => {
+  const shifted = (name: string) =>
+    keyId(undefined, { name, shift: true, ctrl: false, meta: false });
+  expect(shifted("end")).toBe("End");
+  expect(shifted("home")).toBe("Home");
+  expect(shifted("pagedown")).toBe("PageDown");
+  expect(shifted("up")).toBe("Up");
+  expect(shifted("tab")).toBeUndefined();
+  expect(shifted("return")).toBeUndefined();
 });

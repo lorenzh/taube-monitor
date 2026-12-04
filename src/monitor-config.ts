@@ -165,6 +165,17 @@ const namedKeys = new Map([
   ["delete", "Delete"],
 ]);
 
+const shiftedNavigation = new Set([
+  "up",
+  "down",
+  "left",
+  "right",
+  "pageup",
+  "pagedown",
+  "home",
+  "end",
+]);
+
 function normalizeKey(value: unknown) {
   if (typeof value !== "string") return;
   if (/^[!-~]$/.test(value)) return value;
@@ -188,7 +199,9 @@ export function keyId(text: string | undefined, key: Key) {
     return;
   }
   if (text && /^[!-~]$/.test(text)) return text;
-  if (key.shift) return;
+  // Some layouts reach Home, End and the page keys only with Shift, for
+  // example on a shared PageDown/End key. Treat them like the plain key.
+  if (key.shift && !(key.name && shiftedNavigation.has(key.name))) return;
   if (text === " ") return "Space";
   return key.name && namedKeys.get(key.name);
 }
