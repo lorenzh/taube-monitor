@@ -83,6 +83,7 @@ Example: {"preset":"vim","bindings":{"help":["?","F"]},"columns":["session","sta
 Bindings replace an action's keys. Use a single key or a nonempty array.
 Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,
 PageDown, Home, End, Enter, Space, Tab, Backspace, Delete, Ctrl+letter and Alt+letter.
+Shift+ works with the arrow, page, Home and End keys, as in Shift+Down.
 Esc and Ctrl+C are fixed. Use Backspace, Tab and Enter for Ctrl+H/I/J/M.
 During search, type to filter, Backspace to erase,
 Enter to accept or Esc to cancel.

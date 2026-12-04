@@ -17,6 +17,8 @@ import { dirname, join } from "node:path";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
+  defaultBindings,
+  keyId,
   loadSettingsDocument,
   readMonitorConfig,
   resolveMonitorConfig,
@@ -845,4 +847,27 @@ test("settings open from their footer and reconfigure the active dashboard in pl
   expect(after).not.toContain("session-A");
   expect(after).toMatch(/TARGET CWD +ACP SESSION/);
   expect(after).not.toContain("HARNESS");
+});
+
+test("binds Shift with navigation keys and falls back to the plain key", () => {
+  const key = { shift: true, ctrl: false, meta: false };
+  const shifted = (name: string) => keyId(undefined, { ...key, name });
+  expect(shifted("end")).toBe("Shift+End");
+  expect(shifted("down")).toBe("Shift+Down");
+  expect(shifted("tab")).toBeUndefined();
+  expect(shifted("return")).toBeUndefined();
+  const action = (name: string, bindings = defaultBindings) =>
+    monitorKey(undefined, { ...key, name }, false, bindings);
+  // Shift+Up and Shift+Down jump to the top and end by default. Unbound Shift keys act plain.
+  expect(action("down")).toBe("end");
+  expect(action("up")).toBe("home");
+  expect(action("end")).toBe("end");
+  expect(action("pagedown")).toBe("pagedown");
+  expect(action("tab")).toBeUndefined();
+  const custom = resolveMonitorConfig({
+    bindings: { lastLine: "End", firstLine: ["shift+up", "Home"] },
+  }).bindings;
+  expect(custom?.byAction.firstLine).toEqual(["Shift+Up", "Home"]);
+  expect(action("up", custom)).toBe("home");
+  expect(action("down", custom)).toBe("down");
 });

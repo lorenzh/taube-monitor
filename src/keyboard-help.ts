@@ -23,7 +23,9 @@ const keyLabels = new Map([
   ["PageDown", "PgDn"],
 ]);
 
-export function keyLabel(key: string) {
+export function keyLabel(key: string): string {
+  // ⇧ matches the printed Shift key and keeps the help key column narrow.
+  if (key.startsWith("Shift+")) return `⇧${keyLabel(key.slice(6))}`;
   return keyLabels.get(key) ?? key;
 }
 

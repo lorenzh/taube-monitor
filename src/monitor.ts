@@ -233,7 +233,10 @@ export function monitorKey(
     return;
   }
   const id = keyId(text, key);
-  if (id) return bindings.byKey.get(id);
+  if (!id) return;
+  const bound = bindings.byKey.get(id);
+  if (bound || !id.startsWith("Shift+")) return bound;
+  return bindings.byKey.get(id.slice("Shift+".length));
 }
 
 type SettingsDocument = Awaited<ReturnType<typeof loadSettingsDocument>>;

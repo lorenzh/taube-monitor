@@ -1020,6 +1020,8 @@ export function createDashboard(options: DashboardOptions = {}) {
   let firstContentColumn = 1;
   let lastContentColumn = 0;
   let backRow = 0;
+  // Terminal row and columns of the jump hint, when it shows.
+  let jumpHit: { row: number; start: number; end: number } | undefined;
   let backWidth = 0;
   let detailSessionId: string | undefined;
   const expanded = new Set<number>();
@@ -1027,6 +1029,12 @@ export function createDashboard(options: DashboardOptions = {}) {
   let focusedTurn = 0;
   let metadataRows = 0;
   let turnRows: TurnRows[] = [];
+  // Whether the last frame showed the final row, and from which offset.
+  // Live text follows only while the reader has not scrolled since.
+  let atEnd = true;
+  let endScroll: number | undefined;
+  // The snapshot drawn last. Only a new snapshot can bring new text.
+  let shownView: Transcript | undefined;
   const headerHits = new Map<number, number>();
   let cached:
     | {
@@ -1050,6 +1058,9 @@ export function createDashboard(options: DashboardOptions = {}) {
     focusedTurn = 0;
     turnCount = 0;
     turnRows = [];
+    atEnd = true;
+    endScroll = undefined;
+    shownView = undefined;
     cached = undefined;
   }
 
@@ -1330,6 +1341,13 @@ export function createDashboard(options: DashboardOptions = {}) {
         event.x <= lastContentColumn
       )
         toggleTurn(number);
+      else if (
+        jumpHit &&
+        event.y === jumpHit.row &&
+        event.x >= jumpHit.start &&
+        event.x <= jumpHit.end
+      )
+        scroll = Number.MAX_SAFE_INTEGER;
       else if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
         key("left");
       return;
@@ -1369,6 +1387,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     settingsFooter = undefined;
     stopFooter = undefined;
     backRow = 0;
+    jumpHit = undefined;
     const width = Math.floor(columns);
     const height = Math.floor(rows);
     if (
@@ -1436,10 +1455,22 @@ export function createDashboard(options: DashboardOptions = {}) {
     const capacity = remaining - Number(topSpace) - Number(spaced);
     const today = localCalendarDay(new Date(now));
     if (inspecting) {
-      detailPageSize = Math.max(1, capacity);
+      // While the end lies below, the bottom row shows a centered jump.
+      const jumpKey = guide.primary("lastLine");
+      // The key label may already show the arrow, as for ⇧↓.
+      const arrow = jumpKey.includes("↓") ? "" : "↓ ";
+      const jump = ` ${arrow}${jumpKey} latest `;
+      const reserve = capacity > 2 && widthOf(jump) <= inside;
+      detailPageSize = Math.max(1, capacity - Number(reserve));
       const layout = inspectedLayout(selected.id, inside, today, transcript);
       const metadata = detailMetadata(selected, inside, now, timestamps, today);
-      if (turnRows !== layout.turns || metadataRows !== metadata.length) {
+      // Follow live text while the reader sits at the end. A resize, toggle
+      // or mode change keeps the reader's place instead.
+      const fresh = transcript !== shownView;
+      shownView = transcript;
+      if (fresh && endScroll === scroll && turnRows.length > 0)
+        scroll = Number.MAX_SAFE_INTEGER;
+      else if (turnRows !== layout.turns || metadataRows !== metadata.length) {
         const top = scroll - metadataRows;
         const previous = turnRows.find(
           (turn) => turn.header <= top && top <= turn.end,
@@ -1452,7 +1483,10 @@ export function createDashboard(options: DashboardOptions = {}) {
       turnRows = layout.turns;
       const content = metadata.concat(layout.rows);
       scroll = Math.min(scroll, Math.max(0, content.length - capacity));
-      const window = content.slice(scroll, scroll + capacity);
+      atEnd = scroll + capacity >= content.length;
+      endScroll = atEnd ? scroll : undefined;
+      const shown = capacity - Number(reserve && !atEnd);
+      const window = content.slice(scroll, scroll + shown);
       for (const turn of turnRows) {
         const offset = metadataRows + turn.header - scroll;
         const focused = turnRows.length > 1 && turn.number === focusedTurn;
@@ -1471,6 +1505,17 @@ export function createDashboard(options: DashboardOptions = {}) {
             focused ? "focus" : "title",
           );
         }
+      }
+      if (shown < capacity) {
+        const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
+        // Color the key like the footer shortcuts so it reads as a key.
+        window.push(`${margin} ${arrow}${paint(jumpKey, "shortcut")} latest`);
+        const start = firstContentColumn + margin.length;
+        jumpHit = {
+          row: lines.length + window.length,
+          start,
+          end: start + widthOf(jump) - 1,
+        };
       }
       lines.push(...window.map(row));
     } else {

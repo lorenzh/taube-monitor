@@ -563,7 +563,8 @@ export function createSettingsEditor(
     const menu = rows();
     selected = Math.min(selected, menu.length - 1);
     const current = menu[selected];
-    switch (id) {
+    // Shift with a navigation key moves through the menu like the plain key.
+    switch (id.replace(/^Shift\+/, "")) {
       case "Up":
         selected = Math.max(0, selected - 1);
         break;
