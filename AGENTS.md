@@ -1,82 +1,33 @@
-# Working on Taube Monitor
+# Agent Instructions
 
-Use TypeScript and Bun. Keep the monitor compatible with the Taube session watch and turn streams. Use synthetic sessions in fixtures and previews. Run `bun install --frozen-lockfile`, `bun run check`, `bun test`, and `bun run demo` before proposing a change. Verify changes to the terminal layout in a real TTY at narrow and wide sizes.
+## Package Manager
+- Use **Bun** (version in `package.json` `packageManager`): `bun install --frozen-lockfile`
 
-## Squash merges to main
+## Commands
+| Task | Command |
+|------|---------|
+| Test file | `bun test test/<name>.test.ts` |
+| Lint/format check | `bun run check` |
+| All tests | `bun test` |
+| Report demo | `bun run demo` |
+| Interactive demo (TTY) | `bun src/cli.ts --demo` |
+| Plugin checks | `claude plugin validate .claude-plugin/marketplace.json`, `claude plugin validate plugins/taube-monitor`, `claude plugin test plugins/taube-monitor` |
 
-Use `type(scope)!: description` for PR titles. The scope and `!` are optional.
-Use one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`.
-Use a space after the colon and give a nonblank description.
-In the squash commit subject, `!` before the colon marks a breaking change, as in `fix(cli)!: reject empty input`.
-The release notes label that entry **Breaking**.
-Keep the PR title as the squash subject. Topic commits can use WIP subjects.
+Run `bun run check`, `bun test` and `bun run demo` before proposing a change.
 
-Use this rollout for both repositories.
+## External References
+| Need | File |
+|------|------|
+| Contributing, PR rules | `CONTRIBUTING.md` |
+| Usage, settings, plugin | `README.md` |
+| Release, title check, publishing | `docs/releasing.md` |
+| Security policy | `SECURITY.md` |
 
-1. Enable squash merges. Disable merge commits and rebase merges.
-   Set `squash_merge_commit_title=PR_TITLE`.
-   GitHub lets the merger edit the subject. Keep the default subject in the merge dialog.
-2. Require a PR for every update to `main`, including administrator updates.
-3. Merge the workflow rollout using the existing `CI guard` and a conventional title.
-   The new trusted workflows first become available on `main`.
-4. Edit a test PR title from valid to invalid and back without pushing.
-   Read `GET /repos/{owner}/{repo}/commits/{head_sha}/status` after each edit.
-   Check the `Conventional PR title` context for failure and then success.
-   The status must appear on the PR head even when the head SHA stays the same.
-   Check a bot-prepared head too. Require that exact context and keep `CI guard`.
-   Select GitHub Actions as the source. Refresh existing PRs by editing their titles.
-
-The `pull_request` title workflow signals the reporter without a checkout.
-The reporter runs from `main`.
-It gets the PR head SHA from the `workflow_run` metadata.
-It checks every open PR to `main` that shares that SHA.
-The release workflow dispatches the reporter for heads it creates.
-After a title edit, wait for the reporter for that edit before merging.
-GitHub can show the previous status until the reporter starts.
-PRs with the same head SHA share one title status. Closing a PR with an invalid title can leave that status failed.
-Edit the remaining PR's title to refresh the status on the same SHA.
-
-## Release pull request
-
-Leave versions and `CHANGELOG.md` to the release workflow. Each push to `main`
-refreshes the same bot-owned PR from `release/next` and dispatches CI and title
-checks. The PR contains the next version and notes for every change since the
-last published release. A PR with an empty release range stays a draft.
-
-To change the next version, run **Release** from `main` with `bump` set to
-`patch`, `minor`, or `major`. The selection persists on the release branch
-until merge. Run the workflow with the default `patch` to reset the selection.
-
-Require branches to be up to date before merging to `main`, and enable **Allow
-GitHub Actions to create and approve pull requests** in the repository Actions
-settings. Use squash merges and keep `release/next` reserved for the workflow.
-When deploying this workflow, update any open PR branches that still carry an
-old automatic version bump.
-
-## Publishing
-
-Merge the release PR when the notes and required statuses are ready.
-`prepare-patch.yml` packs and smoke-tests the exact release commit, publishes
-`@losoft/taube-monitor`, verifies its SHA-512 integrity, and creates the GitHub
-Release with the changelog text from that commit. It then opens the next
-patch PR. Wait for successful publication before preparing a second release.
-
-The **Release** workflow runs a nightly build at 02:17 UTC. It publishes
-`X.Y.Z-next.N` to `@losoft/taube-monitor@next` when `main` has a new source commit.
-`X.Y.Z` is the next patch and `N` is the workflow run number. The workflow
-skips a commit already on `next` and a commit that publishes a stable release.
-
-To publish `next` early, run **Release** from `main` with `publish_next`
-selected, or run this command:
-
-```sh
-gh workflow run prepare-patch.yml --ref main -f publish_next=true
-```
-
-This mode leaves the release PR and npm `latest` tag alone. To change the
-release PR version, leave `publish_next` cleared and select a `bump`.
-
-Keep `prepare-patch.yml` configured as the npm trusted publisher workflow,
-with direct publish permission and no environment name. Only the npm publish
-job requests an OIDC token. Rerun a failed job on the original release commit
-to retry with the same artifact or finish creating the GitHub Release.
+## Key Conventions
+- Write TypeScript: CLI in `src/` with tests in `test/`; Claude Code plugin hooks in `plugins/taube-monitor/hooks/` with tests beside them.
+- Keep compatible with the Taube session watch and turn streams.
+- Use synthetic sessions in fixtures, examples and previews; never real exports or transcripts.
+- Verify terminal layout changes in a real TTY at narrow and wide sizes.
+- Do not edit versions, plugin versions or `CHANGELOG.md`; the release workflow owns them.
+- Do not push to `release/next`; the release workflow owns it.
+- PR title: `type(scope)!: description` with `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`; it becomes the squash subject.
