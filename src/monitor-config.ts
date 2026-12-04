@@ -106,7 +106,7 @@ const defaults: Bindings = {
   pageUp: ["PageUp"],
   pageDown: ["PageDown"],
   firstLine: ["Home"],
-  lastLine: ["End"],
+  lastLine: ["Shift+Down", "End"],
   statusFilter: ["f"],
   harnessFilter: ["h"],
   dispatcherFilter: ["d"],
@@ -132,7 +132,7 @@ const presets: Record<Preset, Bindings> = {
     pageUp: ["Ctrl+u", "PageUp"],
     pageDown: ["Ctrl+d", "PageDown"],
     firstLine: ["g", "Home"],
-    lastLine: ["G", "End"],
+    lastLine: ["G", "Shift+Down", "End"],
   },
   emacs: {
     ...defaults,
@@ -143,7 +143,7 @@ const presets: Record<Preset, Bindings> = {
     pageUp: ["Alt+v", "PageUp"],
     pageDown: ["Ctrl+v", "PageDown"],
     firstLine: ["Alt+a", "Home"],
-    lastLine: ["Alt+e", "End"],
+    lastLine: ["Alt+e", "Shift+Down", "End"],
     search: ["Ctrl+s", "/"],
   },
 };
@@ -184,6 +184,8 @@ function normalizeKey(value: unknown) {
   if (/^ctrl\+[abdefgklnopqrstuvwxyz]$/.test(lower))
     return `Ctrl+${lower.at(-1)}`;
   if (/^alt\+[a-z]$/.test(lower)) return `Alt+${lower.at(-1)}`;
+  if (lower.startsWith("shift+") && shiftedNavigation.has(lower.slice(6)))
+    return `Shift+${namedKeys.get(lower.slice(6))}`;
   return namedKeys.get(lower);
 }
 
@@ -199,9 +201,13 @@ export function keyId(text: string | undefined, key: Key) {
     return;
   }
   if (text && /^[!-~]$/.test(text)) return text;
-  // Some layouts reach Home, End and the page keys only with Shift, for
-  // example on a shared PageDown/End key. Treat them like the plain key.
-  if (key.shift && !(key.name && shiftedNavigation.has(key.name))) return;
+  if (key.shift) {
+    // Shift with a navigation key can be bound on its own. Unbound, it acts
+    // like the plain key, because some layouts reach End only with Shift.
+    return key.name && shiftedNavigation.has(key.name)
+      ? `Shift+${namedKeys.get(key.name)}`
+      : undefined;
+  }
   if (text === " ") return "Space";
   return key.name && namedKeys.get(key.name);
 }

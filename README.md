@@ -62,7 +62,7 @@ The plugin checks the current scope every four seconds, including while Claude i
 | --- | --- |
 | ↑ / ↓ or k / j | Select the previous or next session or turn. Scroll by line in single-turn details |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
-| Home / End | Select the first or last filtered session, or jump to the top or bottom of details or help |
+| Home / End or ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
 | → or click a session | Open its details |
 | ← or Esc | Return to the overview |
 | f / h / d / a | Cycle the status, target harness, dispatcher, or caller conversation filter |
@@ -78,6 +78,8 @@ The plugin checks the current scope every four seconds, including while Claude i
 | q | Quit |
 
 A page in the overview is the number of session rows visible in the selected group. Paging can cross between active and finished sessions.
+
+While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again. Shift with an arrow, page, Home or End key acts like the plain key unless you bind it in the settings.
 
 The overview groups running and finished sessions. **ACP ID** identifies the session in its harness. **Alias** shows the optional name supplied with Taube’s `--request-id`. **Project** shows the recorded project root or the invocation directory if no root was recorded. **Harness** identifies the target agent. Details group **Session / run** (ACP session, Taube ID and alias), **Caller / dispatcher** (caller host, caller ID, caller source and dispatcher) and **Directories** (project, invocation cwd and target cwd). On a wide terminal, **Session / run** and **Caller / dispatcher** sit side by side. On a narrower terminal they stack. Missing caller and invocation data appear as unknown. Times use your local time zone. Open a session for its directories, model and effort, and context usage when the harness reports it. The **Model** field uses `reportedModel` when Taube recorded one, otherwise the confirmed model from the adapter selection. When those two differ, details also show **Confirmed model**. Context usage appears at the top of the details, with the percentage and exact token counts. A slim gauge appears alongside them when space permits. Each turn header reads `Message n`, followed by its status and local start time. Prompts are indented, and answers use the full text width under an **Answer** heading. Follow-up messages and their delivery state appear with the conversation. The mouse wheel scrolls the active view.
 

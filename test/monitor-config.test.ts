@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
+  defaultBindings,
   keyId,
   loadSettingsDocument,
   readMonitorConfig,
@@ -848,13 +849,24 @@ test("settings open from their footer and reconfigure the active dashboard in pl
   expect(after).not.toContain("HARNESS");
 });
 
-test("treats Shift with navigation keys like the plain key", () => {
-  const shifted = (name: string) =>
-    keyId(undefined, { name, shift: true, ctrl: false, meta: false });
-  expect(shifted("end")).toBe("End");
-  expect(shifted("home")).toBe("Home");
-  expect(shifted("pagedown")).toBe("PageDown");
-  expect(shifted("up")).toBe("Up");
+test("binds Shift with navigation keys and falls back to the plain key", () => {
+  const key = { shift: true, ctrl: false, meta: false };
+  const shifted = (name: string) => keyId(undefined, { ...key, name });
+  expect(shifted("end")).toBe("Shift+End");
+  expect(shifted("down")).toBe("Shift+Down");
   expect(shifted("tab")).toBeUndefined();
   expect(shifted("return")).toBeUndefined();
+  const action = (name: string, bindings = defaultBindings) =>
+    monitorKey(undefined, { ...key, name }, false, bindings);
+  // Shift+Down jumps to the end by default. Unbound Shift keys act plain.
+  expect(action("down")).toBe("end");
+  expect(action("end")).toBe("end");
+  expect(action("pagedown")).toBe("pagedown");
+  expect(action("tab")).toBeUndefined();
+  const custom = resolveMonitorConfig({
+    bindings: { lastLine: "End", firstLine: ["shift+up", "Home"] },
+  }).bindings;
+  expect(custom?.byAction.firstLine).toEqual(["Shift+Up", "Home"]);
+  expect(action("up", custom)).toBe("home");
+  expect(action("down", custom)).toBe("down");
 });

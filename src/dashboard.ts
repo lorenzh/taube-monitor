@@ -1457,7 +1457,9 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (inspecting) {
       // While the end lies below, the bottom row shows a centered jump.
       const jumpKey = guide.primary("lastLine");
-      const jump = ` ↓ ${jumpKey} latest `;
+      // The key label may already show the arrow, as for ⇧↓.
+      const arrow = jumpKey.includes("↓") ? "" : "↓ ";
+      const jump = ` ${arrow}${jumpKey} latest `;
       const reserve = capacity > 2 && widthOf(jump) <= inside;
       detailPageSize = Math.max(1, capacity - Number(reserve));
       const layout = inspectedLayout(selected.id, inside, today, transcript);
@@ -1507,7 +1509,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       if (shown < capacity) {
         const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
         // Color the key like the footer shortcuts so it reads as a key.
-        window.push(`${margin} ↓ ${paint(jumpKey, "shortcut")} latest`);
+        window.push(`${margin} ${arrow}${paint(jumpKey, "shortcut")} latest`);
         const start = firstContentColumn + margin.length;
         jumpHit = {
           row: lines.length + window.length,

@@ -298,7 +298,7 @@ test("help shows unbound legacy shortcuts while primary turn controls remain ava
   const { ui, draw } = inspector(transcript(prompts), options);
   ui.key("?");
   const help = draw(120, 60);
-  expect(help).toMatch(/Unbound +Expand or collapse the focused turn/);
+  expect(help).toMatch(/Unbound +Expand or collapse the focused/);
   expect(help).toMatch(/Unbound +Focus the next turn/);
   ui.key("escape");
   ui.key("up");
@@ -315,7 +315,7 @@ test("follows live answers at the end and offers a centered jump otherwise", () 
   };
   const { ui, draw } = inspector(growing(40));
   const frame = (lines: number) => draw(60, 20, growing(lines));
-  const jump = / ↓ End latest /u;
+  const jump = / ⇧↓ latest /u;
   // The end starts below the visible rows, so the reader keeps their place.
   expect(draw(60, 20)).toMatch(jump);
   expect(frame(40)).toMatch(jump);
@@ -333,8 +333,8 @@ test("follows live answers at the end and offers a centered jump otherwise", () 
   expect(reading).toMatch(jump);
   const row = reading.split("\n").find((line) => jump.test(line)) ?? "";
   const inner = row.slice(1, -1);
-  const left = inner.indexOf("↓") - 1;
-  const right = inner.length - left - " ↓ End latest ".length;
+  const left = inner.indexOf("⇧") - 1;
+  const right = inner.length - left - " ⇧↓ latest ".length;
   expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
   ui.key("end");
   expect(frame(62)).toContain("Stream [62]");
@@ -342,7 +342,7 @@ test("follows live answers at the end and offers a centered jump otherwise", () 
   ui.key("pageup");
   const rows = frame(62).split("\n");
   const y = rows.findIndex((line) => jump.test(line));
-  const x = rows[y].indexOf("End") + 1;
+  const x = rows[y].indexOf("⇧") + 1;
   ui.mouse({ kind: "click", x: x - 5, y: y + 1 });
   expect(frame(62)).toMatch(jump);
   ui.mouse({ kind: "click", x, y: y + 1 });
@@ -371,8 +371,8 @@ test("colors the jump key like the footer shortcuts", () => {
     const row =
       draw()
         .split("\n")
-        .find((line) => Bun.stripANSI(line).includes("↓ End latest")) ?? "";
-    expect(row).toContain(`↓ ${paint("End", "shortcut")} latest`);
+        .find((line) => Bun.stripANSI(line).includes("⇧↓ latest")) ?? "";
+    expect(row).toContain(` ${paint("⇧↓", "shortcut")} latest`);
   } finally {
     if (saved === undefined) delete process.env.NO_COLOR;
     else process.env.NO_COLOR = saved;
