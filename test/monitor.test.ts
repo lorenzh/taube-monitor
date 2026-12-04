@@ -263,11 +263,11 @@ test("refreshes model and effort in open details and the list from successive wa
   expect(dashboard.inspectedSessionId()).toBe(resumed.id);
   expect(updated).toMatch(/Model +new-model/);
   expect(updated).toMatch(/Effort +high/);
-  expect(updated).not.toMatch(/first-model|requested-model|Confirmed model/);
+  expect(updated).not.toMatch(/first-model|requested-model|Confirmed /);
   const reported = await advance();
   expect(reported).toMatch(/Model +actual-model/);
   expect(reported).toMatch(/Effort +high/);
-  expect(reported).toMatch(/Confirmed model +new-model/);
+  expect(reported).toMatch(/Confirmed new-model/);
   dashboard.key("left");
   expect(draw()).toMatch(/actual-model +high/);
   const unknown = await advance();

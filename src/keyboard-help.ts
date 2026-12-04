@@ -74,6 +74,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ],
       ["togglePrompt", "Expand or collapse the focused turn"],
       ["nextPrompt", "Focus the next turn (wrap at the end)"],
+      ["previousSession", "Show the previous session in the list"],
+      ["nextSession", "Show the next session in the list"],
     ],
   ],
   [

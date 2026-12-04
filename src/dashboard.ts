@@ -591,6 +591,9 @@ function turnText(
   return markdownLines(formatJsonFences(text), width, colors);
 }
 
+// Rows the turns keep below a pinned session header.
+const minimumTurnRows = 10;
+
 // Row offsets within the transcript. The section offsets anchor a reader
 // when an earlier turn grows or a follow-up changes delivery state.
 type TurnRows = {
@@ -780,7 +783,7 @@ function detailMetadata(
     ["Harness", session.target, "harness"],
     ["Model", session.model ?? "—"],
     ["Effort", session.effort ?? "—"],
-    ["Confirmed model", session.confirmedModel],
+    ["Confirmed", session.confirmedModel],
   ] as const;
   const status = [
     ["Status", session.status, session.status],
@@ -864,11 +867,38 @@ function detailMetadata(
           ...group("Session / run", identity, width),
           ...group("Caller / dispatcher", origin, width, width >= 28 ? 13 : 0),
         ];
-  // A framed 80-column terminal has 76 cells available for details.
-  const metadata =
-    width >= 76
-      ? sideBySide(fields(harness, leftWidth, 8), fields(status, rightWidth, 9))
-      : fields([...harness, ...status], width);
+  // Put each group's fields on one row and wrap between whole fields.
+  const inline = (entries: readonly DetailField[]) => {
+    const rows: string[] = [];
+    let line = "";
+    let used = 0;
+    for (const [label, value, role] of entries) {
+      if (value === undefined) continue;
+      const text = `${label} ${clean(String(value))}`;
+      const cells = widthOf(text);
+      if (cells > width) {
+        if (line) rows.push(line);
+        rows.push(...fields([[label, value, role]], width, 0));
+        line = "";
+        used = 0;
+        continue;
+      }
+      const separator = line ? gap : "";
+      if (line && used + separator.length + cells > width) {
+        rows.push(line);
+        line = "";
+        used = 0;
+      }
+      const shown = role
+        ? paint(clean(String(value)), role)
+        : clean(String(value));
+      line += `${line ? gap : ""}${paint(label, "label")} ${shown}`;
+      used += (used ? gap.length : 0) + cells;
+    }
+    if (line) rows.push(line);
+    return rows;
+  };
+  const metadata = [...inline(harness), ...inline(status)];
   return [
     ...contextSummary(session.contextWindow, width),
     ...identification,
@@ -878,7 +908,7 @@ function detailMetadata(
       width,
       width >= 32 ? 14 : 0,
     ),
-    ...(width >= 76 ? [""] : []),
+    "",
     ...metadata,
     "",
   ];
@@ -906,6 +936,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     filtered: boolean,
     multi: boolean,
     canStop: boolean,
+    sessions = false,
   ) {
     const back = `${primary("back")} back`;
     const navigation: string[] = [];
@@ -940,6 +971,11 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
       );
       if (multi) offer(navigation, `${primary("toggleDetails")} toggle`);
+      if (sessions)
+        offer(
+          navigation,
+          `${primary("previousSession")}/${primary("nextSession")} session`,
+        );
       offer(navigation, `${movement} ${multi ? "turn" : "scroll"}`);
       offer(filters, modeHint);
       offer(filters, `${primary("pageUp")}/${primary("pageDown")} page`);
@@ -1264,6 +1300,11 @@ export function createDashboard(options: DashboardOptions = {}) {
       else select(key === "home" ? 0 : visible.length - 1);
       return;
     }
+    if (key === "previoussession" || key === "nextsession") {
+      // Step through the filtered list, also while details stay open.
+      select(index + (key === "nextsession" ? 1 : -1));
+      return;
+    }
     if (details) {
       if (key === "enter" || key === "p") {
         if (detailSessionId === selectedId) toggleTurn(focusedTurn);
@@ -1460,32 +1501,40 @@ export function createDashboard(options: DashboardOptions = {}) {
       // The key label may already show the arrow, as for ⇧↓.
       const arrow = jumpKey.includes("↓") ? "" : "↓ ";
       const jump = ` ${arrow}${jumpKey} latest `;
-      const reserve = capacity > 2 && widthOf(jump) <= inside;
-      detailPageSize = Math.max(1, capacity - Number(reserve));
+      const fits = widthOf(jump) <= inside;
       const layout = inspectedLayout(selected.id, inside, today, transcript);
       const metadata = detailMetadata(selected, inside, now, timestamps, today);
+      // Keep the session header in place while turns scroll beneath it,
+      // as long as enough rows remain for reading the turns.
+      const pinned = capacity - metadata.length >= minimumTurnRows;
+      const prefix = pinned ? 0 : metadata.length;
+      const room = capacity - (pinned ? metadata.length : 0);
+      const reserve = fits && room > 2;
+      detailPageSize = Math.max(1, room - Number(reserve));
       // Follow live text while the reader sits at the end. A resize, toggle
       // or mode change keeps the reader's place instead.
       const fresh = transcript !== shownView;
       shownView = transcript;
       if (fresh && endScroll === scroll && turnRows.length > 0)
         scroll = Number.MAX_SAFE_INTEGER;
-      else if (turnRows !== layout.turns || metadataRows !== metadata.length) {
+      else if (turnRows !== layout.turns || metadataRows !== prefix) {
         const top = scroll - metadataRows;
         const previous = turnRows.find(
           (turn) => turn.header <= top && top <= turn.end,
         );
         const current = previous && layout.turns[previous.number - 1];
         if (previous && current)
-          scroll = metadata.length + anchoredRow(top, previous, current);
+          scroll = prefix + anchoredRow(top, previous, current);
       }
-      metadataRows = metadata.length;
+      // Rows of the session header that scroll with the turns.
+      metadataRows = prefix;
       turnRows = layout.turns;
-      const content = metadata.concat(layout.rows);
-      scroll = Math.min(scroll, Math.max(0, content.length - capacity));
-      atEnd = scroll + capacity >= content.length;
+      if (pinned) lines.push(...metadata.map(row));
+      const content = pinned ? layout.rows : metadata.concat(layout.rows);
+      scroll = Math.min(scroll, Math.max(0, content.length - room));
+      atEnd = scroll + room >= content.length;
       endScroll = atEnd ? scroll : undefined;
-      const shown = capacity - Number(reserve && !atEnd);
+      const shown = room - Number(reserve && !atEnd);
       const window = content.slice(scroll, scroll + shown);
       for (const turn of turnRows) {
         const offset = metadataRows + turn.header - scroll;
@@ -1506,7 +1555,7 @@ export function createDashboard(options: DashboardOptions = {}) {
           );
         }
       }
-      if (shown < capacity) {
+      if (shown < room) {
         const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
         // Color the key like the footer shortcuts so it reads as a key.
         window.push(`${margin} ${arrow}${paint(jumpKey, "shortcut")} latest`);
@@ -1589,6 +1638,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         filtered,
         turnRows.length > 1,
         stopControls?.canStop(selected) ?? false,
+        visible.length > 1,
       );
       if (bar.backWidth) backRow = lines.length + 1;
       backWidth = bar.backWidth;
