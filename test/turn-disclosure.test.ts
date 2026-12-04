@@ -227,7 +227,7 @@ test("collapsed preview fits one row while the open prompt retains Unicode and n
   expect(
     open
       .split("\n")
-      .filter((line) => line.includes("界"))
+      .filter((line) => /界|👩/u.test(line))
       .map((line) => line.slice(2, -2).trim())
       .join(""),
   ).toBe(prompt);
@@ -247,22 +247,20 @@ test("message headers preserve status, use local dates and refresh on midnight o
   view.turns[1].startedAt = new Date(2026, 11, 2, 14, 8).toISOString();
   view.turns[1].finishedAt = new Date(2026, 11, 2, 14, 9, 45).toISOString();
   const { ui, draw } = inspector(view);
-  const initial = draw();
-  expect(initial).toContain(
-    "▸ Message 1 · running · 16:32 · Review the draft. Keep the title.",
-  );
-  expect(initial).toContain("▾ Message 2 · completed · 02.12.2026 · 14:08 ━");
-  expect(initial).toContain("Finished 02.12.2026 · 14:09:45");
-  expect(initial).not.toContain(view.turns[1].finishedAt);
-  ui.key("enter");
-  expect(draw()).toContain(
+  // The running turn opens first, even when a later turn has finished.
+  const expanded = draw();
+  expect(expanded).toContain(
     "▸ Message 2 · completed · 02.12.2026 · 14:08 · Read the sample.",
   );
-  ui.key("up");
+  ui.key("down");
   ui.key("enter");
-  const expanded = draw();
+  const finished = draw();
+  expect(finished).toContain("▾ Message 2 · completed · 02.12.2026 · 14:08 ━");
+  expect(finished).toContain("Finished 02.12.2026 · 14:09:45");
+  expect(finished).not.toContain(view.turns[1].finishedAt);
+  ui.key("up");
   expect(expanded).toMatch(
-    /▾ Message 1 · running · 16:32 ━+ │\n│ {3}Review the draft\./,
+    /▾ Message 1 · running · 16:32 ━+ │\n│ {5}Review the draft\./,
   );
   expect(expanded).toContain("Answer to turn 1.");
   expect(expanded).toContain(`Message ID ${view.turns[0].messageId}`);

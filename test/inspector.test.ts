@@ -332,7 +332,7 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   dashboard.key("enter");
   const detail = render(transcript, 40, 36);
   expect(detail).toMatch(
-    /› ▾ Message 1 · completed · 10:00 ━+ │\n│ {3}Position +│\n│ +│\n│ {7}four spaces +│\n│ +│\n│ Answer ━{29} │\n│ Visible café/u,
+    /› ▾ Message 1 · completed · 10:00 ━+ │\n│ {5}Position +│\n│ +│\n│ {9}four spaces +│\n│ +│\n│ {5}Answer ━{25} │\n│ {5}Visible café/u,
   );
   const frames: string[] = [];
   for (let i = 0; i < 22; i++) {
@@ -561,7 +561,7 @@ test("keeps Unicode graphemes intact when a Markdown row wraps", () => {
   dashboard.render(sessions, "Offline", 25, 33, 0);
   dashboard.key("enter");
   const frame = Bun.stripANSI(
-    dashboard.render(sessions, "Offline", 25, 33, 0, view),
+    dashboard.render(sessions, "Offline", 25, 40, 0, view),
   );
   const body = frame
     .split("\n")
