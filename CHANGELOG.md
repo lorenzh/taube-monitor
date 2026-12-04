@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.1
+
+<!-- release-pr patch 1fde2af2b32c8c5feaace25c4eb3f5b5b04ccfef 21b56dc298cefbf914e1d4fee42e4e79a0afce7c -->
+
+## Bug fixes
+
+- resolve Taube CLI from the monitor package (1fde2af2)
+
+## Documentation
+
+- document message headers, model columns, and date format \(#20\) (6a070375)
+- add the Taube dove logo \(#21\) (a8a6d06b)
+
 ## 0.6.0
 
 <!-- release-pr minor cd89b4e305ce52e222f4a692ef995619e32a9e48 adc685751825b086268575e7684d3bf6258b0699 -->
