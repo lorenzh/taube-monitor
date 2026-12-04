@@ -858,8 +858,9 @@ test("binds Shift with navigation keys and falls back to the plain key", () => {
   expect(shifted("return")).toBeUndefined();
   const action = (name: string, bindings = defaultBindings) =>
     monitorKey(undefined, { ...key, name }, false, bindings);
-  // Shift+Down jumps to the end by default. Unbound Shift keys act plain.
+  // Shift+Up and Shift+Down jump to the top and end by default. Unbound Shift keys act plain.
   expect(action("down")).toBe("end");
+  expect(action("up")).toBe("home");
   expect(action("end")).toBe("end");
   expect(action("pagedown")).toBe("pagedown");
   expect(action("tab")).toBeUndefined();

@@ -62,7 +62,7 @@ The plugin checks the current scope every four seconds, including while Claude i
 | --- | --- |
 | ↑ / ↓ or k / j | Select the previous or next session or turn. Scroll by line in single-turn details |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
-| Home / End or ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
+| Home / End or ⇧↑ / ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
 | → or click a session | Open its details |
 | ← or Esc | Return to the overview |
 | f / h / d / a | Cycle the status, target harness, dispatcher, or caller conversation filter |
