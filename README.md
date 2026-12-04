@@ -20,7 +20,7 @@ Install [Bun](https://bun.sh/) 1.4.2 or newer, then launch the built-in offline 
 npx @losoft/taube-monitor --demo
 ```
 
-To monitor your own dispatches, put a Taube CLI with `sessions watch` on your PATH. Turn inspection also uses `taube sessions turns ID --watch`.
+To monitor your own dispatches, run `npx @losoft/taube-monitor`. The monitor uses `taube` from your `PATH` when available. Otherwise it uses the Taube CLI installed with the monitor. That CLI requires Node.js 22.13 or newer.
 
 ```sh
 npm install --global @losoft/taube-monitor

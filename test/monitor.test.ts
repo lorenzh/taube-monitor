@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDashboard } from "../src/dashboard.ts";
 import { applyEvent, readEvents } from "../src/events.ts";
-import { monitorKey, projectSession, watchCommand } from "../src/monitor.ts";
+import { monitorKey, projectSession, watchArgs } from "../src/monitor.ts";
 
 const configHome = mkdtempSync(join(tmpdir(), "taube-monitor-"));
 afterAll(() => rmSync(configHome, { recursive: true, force: true }));
@@ -57,11 +57,11 @@ test("rejects conflicting scopes and missing dispatcher IDs without echoing argu
 });
 
 test("passes each watch scope as argv", () => {
-  const command = ["taube", "sessions", "watch"];
-  expect(watchCommand({ kind: "all" })).toEqual([...command, "--all"]);
-  expect(watchCommand({ kind: "mine" })).toEqual([...command, "--mine"]);
+  const command = ["sessions", "watch"];
+  expect(watchArgs({ kind: "all" })).toEqual([...command, "--all"]);
+  expect(watchArgs({ kind: "mine" })).toEqual([...command, "--mine"]);
   expect(
-    watchCommand({ kind: "dispatcher", id: "worker with spaces & marks" }),
+    watchArgs({ kind: "dispatcher", id: "worker with spaces & marks" }),
   ).toEqual([...command, "--dispatcher", "worker with spaces & marks"]);
 });
 
