@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2
+
+<!-- release-pr patch 6555fa955fc342e328f1b40ca267f039e0ed5318 6555fa955fc342e328f1b40ca267f039e0ed5318 -->
+
+No changes yet.
+
 ## 0.7.1
 
 <!-- release-pr patch f546816dedd86b49816caf80a13e7640769ab59b 3aa0be4e5e4d778321043b9a99f119f55eb62937 -->
