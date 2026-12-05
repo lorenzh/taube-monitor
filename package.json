@@ -30,6 +30,6 @@
     "@biomejs/biome": "2.6.9"
   },
   "dependencies": {
-    "@losoft/taube": "0.2.0"
+    "@losoft/taube": "0.4.0"
   }
 }

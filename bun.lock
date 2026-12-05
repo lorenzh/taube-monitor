@@ -5,7 +5,7 @@
     "": {
       "name": "@losoft/taube-monitor",
       "dependencies": {
-        "@losoft/taube": "0.2.0",
+        "@losoft/taube": "0.4.0",
       },
       "devDependencies": {
         "@biomejs/biome": "2.6.9",
@@ -37,7 +37,7 @@
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.9", "", { "os": "win32", "cpu": "x64" }, "sha512-mwarNc4GEg5JknsRaJDyJDFr4kICD7snsGM8yYFOoIHimSU1ekWNbcZ44QDa6/30fUZC9077wbBpXE8fp03aug=="],
 
-    "@losoft/taube": ["@losoft/taube@0.2.0", "", { "dependencies": { "@agentclientprotocol/sdk": "1.9.0" }, "bin": { "taube": "dist/cli.js" } }, "sha512-/4GhmOTsUemY/5P6/MhYcJ5JgjBzA4FDPhEn8NXxuDMfYD7SQ98FG1K0vm3IbnTA0BEz21MKrKzBA3rEq0aSFA=="],
+    "@losoft/taube": ["@losoft/taube@0.4.0", "", { "dependencies": { "@agentclientprotocol/sdk": "1.9.0" }, "bin": { "taube": "dist/cli.js", "taube-test-acp": "dist/taube-test-acp.js" } }, "sha512-yc0ubscP6eTXC5B+ScB91Izts8L2wt227Ia1V2S1BbTd2WOEACKoXg1wLOPvmdZvvcjabdM7eyxvQ5TZJ1JoRQ=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
   }
