@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+<!-- release-pr patch f546816dedd86b49816caf80a13e7640769ab59b 3aa0be4e5e4d778321043b9a99f119f55eb62937 -->
+
+## Build
+
+- **deps** · bump @losoft/taube to 0.3.0 \(#38\) (f546816d)
+
 ## 0.7.0
 
 <!-- release-pr minor af15dcd6fd968dcaf9b39b130ea04f343b5c58ef 150ecf906588b79509f4be26614725e0f32c2a47 -->
