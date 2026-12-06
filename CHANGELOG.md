@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+<!-- release-pr minor 97e46c3fb638f2c980ad3226b2101855d76336df 6fa2188cb5f6f18b77c79e95dfa10a4eb21bea70 -->
+
+## Features
+
+- **details** · show session activity as a continuous timeline (97e46c3f)
+
+## Bug fixes
+
+- **deps** · bundle Taube 0.5.0 \(#52\) (b29115a0)
+
 ## 0.7.2
 
 <!-- release-pr patch b3be38c652e5615d07747fe45a7d63136a26bf97 6555fa955fc342e328f1b40ca267f039e0ed5318 -->
