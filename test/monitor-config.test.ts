@@ -861,7 +861,7 @@ test("binds Shift with navigation keys and falls back to the plain key", () => {
   const shifted = (name: string) => keyId(undefined, { ...key, name });
   expect(shifted("end")).toBe("Shift+End");
   expect(shifted("down")).toBe("Shift+Down");
-  expect(shifted("tab")).toBeUndefined();
+  expect(shifted("tab")).toBe("Shift+Tab");
   expect(shifted("return")).toBeUndefined();
   const action = (name: string, bindings = defaultBindings) =>
     monitorKey(undefined, { ...key, name }, false, bindings);
@@ -870,7 +870,7 @@ test("binds Shift with navigation keys and falls back to the plain key", () => {
   expect(action("up")).toBe("home");
   expect(action("end")).toBe("end");
   expect(action("pagedown")).toBe("pagedown");
-  expect(action("tab")).toBeUndefined();
+  expect(action("tab")).toBe("previoustab");
   const custom = resolveMonitorConfig({
     bindings: { lastLine: "End", firstLine: ["shift+up", "Home"] },
   }).bindings;

@@ -25,6 +25,7 @@ import {
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
+import { type TimelineItem, timelineLayout } from "./timeline.ts";
 import {
   createTimestampDisplay,
   localCalendarDay,
@@ -51,6 +52,7 @@ export type MonitorSession = Session & {
   exitCode?: number;
   model?: string;
   confirmedModel?: string;
+  confirmedAt?: string;
   effort?: string;
 };
 
@@ -603,132 +605,45 @@ function turnText(
 // Rows the turns keep below a pinned session header.
 const minimumTurnRows = 10;
 
-// Row offsets within the transcript. The section offsets anchor a reader
-// when an earlier turn grows or a follow-up changes delivery state.
-type TurnRows = {
-  number: number;
-  header: number;
-  headerEnd: number;
-  prompt: number;
-  answer: number;
-  end: number;
-};
-
-function anchoredRow(top: number, previous: TurnRows, current: TurnRows) {
-  // The blank separator belongs to the end of the preceding turn.
-  if (top === previous.end) return current.end;
-  if (top < previous.headerEnd)
-    return Math.min(
-      current.headerEnd - 1,
-      current.header + top - previous.header,
-    );
-  const section =
-    top >= previous.answer
-      ? "answer"
-      : top >= previous.prompt
-        ? "prompt"
-        : "header";
-  return Math.min(
-    current.end - 1,
-    current[section] + (top - previous[section]),
-  );
-}
-
 function transcriptLayout(
   view: Transcript | undefined,
   width: number,
   colors: boolean,
   mode: TranscriptMode,
-  expanded: ReadonlySet<number>,
+  expanded: ReadonlySet<string>,
   timestamps: TimestampDisplay,
   today: number,
+  now: number,
+  session: MonitorSession,
 ) {
-  const turns: TurnRows[] = [];
-  if (view?.kind !== "ready") {
-    const messages = {
-      loading: "Loading turns…",
-      unavailable: "Turn history unavailable for this older session.",
-      unsupported: "Installed Taube does not support sessions turns.",
-      error: "Unable to read session turns.",
-    };
-    return { rows: wrapLine(messages[view?.kind ?? "loading"], width), turns };
-  }
-  const rows: string[] = [];
-  if (view.incomplete)
-    rows.push(...wrapLine("Some conversation history is unavailable.", width));
-  for (const message of view.messages ?? []) {
-    if (message.status !== "delivered") {
-      rows.push(
-        ...wrapLine(
-          `Follow-up ${clean(message.messageId)} · ${message.status}`,
-          width,
-        ),
-      );
-    }
-  }
-  if (!view.turns.length) rows.push(...wrapLine("No turns yet.", width));
-
-  const multi = view.turns.length > 1;
-  // Reserve the focus column even for one turn so text does not shift when
-  // a second turn arrives. The body aligns with the text after ▾.
-  const prefix = width >= 16 ? "  " : "";
-  const indent = `${prefix}${prefix}`;
-  const room = width - indent.length;
-  const answerTitle = clip("Answer", room, "");
-  const answerRule = room - widthOf(answerTitle) - 1;
-  const answerHeading =
-    indent +
-    paint(answerTitle, "answer") +
-    (answerRule > 0 ? ` ${paint("━".repeat(answerRule), "edge")}` : "");
-  const body = (text: string) =>
-    turnText(text, room, mode, colors).map((line) =>
-      line ? indent + line : "",
+  if (view?.kind === "ready")
+    return timelineLayout(
+      view,
+      width,
+      expanded,
+      (stamp) => {
+        const dated = timestamps.display(stamp, today, true);
+        return widthOf(dated) <= width
+          ? dated
+          : timestamps.display(stamp, undefined, true);
+      },
+      (text, room) => turnText(text, room, mode, colors),
+      now,
+      session,
     );
-  for (const turn of view.turns) {
-    if (rows.length) rows.push("");
-    const header = rows.length;
-    const open = !multi || expanded.has(turn.number);
-    const start = timestamps.display(turn.startedAt, today);
-    const label = `${prefix}${open ? "▾" : "▸"} Message ${turn.number} · ${turn.status} · ${start}`;
-    const previewRoom = width - widthOf(label) - 3;
-    const preview =
-      !open && previewRoom > 0
-        ? clip(clean(turn.prompt).replace(/\s+/gu, " ").trim(), previewRoom)
-        : "";
-    const heading = preview ? `${label} · ${preview}` : label;
-    const headerLines = wrapText(heading, width);
-    const last = headerLines.length - 1;
-    const ruleWidth = width - widthOf(headerLines[last]) - 1;
-    if (open && ruleWidth > 0) headerLines[last] += ` ${"━".repeat(ruleWidth)}`;
-    rows.push(...headerLines);
-    const headerEnd = rows.length;
-    let prompt = header;
-    let answer = header;
-    if (open) {
-      prompt = rows.length;
-      rows.push(...body(turn.prompt), "");
-      answer = rows.length;
-      rows.push(answerHeading, ...body(turn.response));
-      const footer = [
-        turn.finishedAt &&
-          `Finished ${timestamps.display(turn.finishedAt, today, true)}`,
-        turn.runId && `Taube run ${clean(turn.runId)}`,
-        turn.messageId && `Message ID ${clean(turn.messageId)}`,
-      ].filter((line): line is string => Boolean(line));
-      if (footer.length) rows.push("");
-      for (const line of footer)
-        rows.push(...wrapLine(line, room).map((part) => indent + part));
-    }
-    turns.push({
-      number: turn.number,
-      header,
-      headerEnd,
-      prompt,
-      answer,
-      end: rows.length,
-    });
-  }
-  return { rows, turns };
+  const messages = {
+    loading: "Loading turns…",
+    unavailable: "Turn history unavailable for this older session.",
+    unsupported: "Installed Taube does not support sessions turns.",
+    incompatible:
+      "Incompatible Taube CLI. Reading this journal requires Taube 0.5.0 or later.",
+    error: "Unable to read session turns.",
+  };
+  return {
+    rows: wrapLine(messages[view?.kind ?? "loading"], width),
+    items: [] as TimelineItem[],
+    ticking: false,
+  };
 }
 
 function contextSummary(
@@ -788,10 +703,13 @@ function detailMetadata(
   timestamps: TimestampDisplay,
   today: number,
 ) {
+  const since = session.confirmedAt
+    ? ` (since ${timestamps.display(session.confirmedAt, today)})`
+    : "";
   const harness = [
     ["Harness", session.target, "harness"],
-    ["Model", session.model ?? "—"],
-    ["Effort", session.effort ?? "—"],
+    ["Model", (session.model ?? "—") + (session.effort ? "" : since)],
+    ["Effort", session.effort ? session.effort + since : "—"],
     ["Confirmed", session.confirmedModel],
   ] as const;
   const status = [
@@ -929,7 +847,7 @@ function detailMetadata(
 
 function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
   const primary = (action: ShortcutAction) =>
-    keyLabel(bindings.byAction[action][0]);
+    keyLabel(bindings.byAction[action][0] ?? "");
   const movement = `${primary("moveUp")}/${primary("moveDown")}`;
   const helpHint = `${primary("help")} help`;
   const searchHint = `${primary("search")} search`;
@@ -947,7 +865,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     width: number,
     view: "overview" | "details",
     filtered: boolean,
-    multi: boolean,
+    expandable: boolean,
     canStop: boolean,
     sessions = false,
   ) {
@@ -983,14 +901,22 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       navigation.push(
         clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
       );
-      if (multi) offer(navigation, `${primary("toggleDetails")} toggle`);
+      if (expandable)
+        offer(
+          navigation,
+          `${bindings.byAction.toggleDetails.map(keyLabel).join("/")} toggle`,
+        );
       if (sessions)
         offer(
           navigation,
           `${primary("previousSession")}/${primary("nextSession")} session`,
         );
-      offer(navigation, `${movement} ${multi ? "turn" : "scroll"}`);
+      offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
       offer(filters, modeHint);
+      const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
+        .filter(Boolean)
+        .join("/");
+      if (messageKeys) offer(navigation, `${messageKeys} message`);
       offer(filters, `${primary("pageUp")}/${primary("pageDown")} page`);
       offer(tools, helpHint, true);
     }
@@ -1073,18 +999,17 @@ export function createDashboard(options: DashboardOptions = {}) {
   let jumpHit: { row: number; start: number; end: number } | undefined;
   let backWidth = 0;
   let detailSessionId: string | undefined;
-  const expanded = new Set<number>();
-  let turnCount = 0;
-  let focusedTurn = 0;
+  const expanded = new Set<string>();
+  let focus: string | undefined;
   let metadataRows = 0;
-  let turnRows: TurnRows[] = [];
+  let items: TimelineItem[] = [];
   // Whether the last frame showed the final row, and from which offset.
   // Live text follows only while the reader has not scrolled since.
   let atEnd = true;
   let endScroll: number | undefined;
   // The snapshot drawn last. Only a new snapshot can bring new text.
   let shownView: Transcript | undefined;
-  const headerHits = new Map<number, number>();
+  const headerHits = new Map<number, TimelineItem>();
   let cached:
     | {
         view?: Transcript;
@@ -1092,6 +1017,9 @@ export function createDashboard(options: DashboardOptions = {}) {
         colors: boolean;
         mode: TranscriptMode;
         today: number;
+        second: number;
+        status: string;
+        finish?: string;
         layout: ReturnType<typeof transcriptLayout>;
       }
     | undefined;
@@ -1104,9 +1032,8 @@ export function createDashboard(options: DashboardOptions = {}) {
     detailSessionId = sessionId;
     scroll = 0;
     expanded.clear();
-    focusedTurn = 0;
-    turnCount = 0;
-    turnRows = [];
+    focus = undefined;
+    items = [];
     atEnd = true;
     endScroll = undefined;
     shownView = undefined;
@@ -1114,39 +1041,24 @@ export function createDashboard(options: DashboardOptions = {}) {
   }
 
   function inspectedLayout(
-    sessionId: string,
+    session: MonitorSession,
+    now: number,
     width: number,
     today: number,
     transcript?: Transcript,
   ) {
+    const sessionId = session.id;
     if (detailSessionId !== sessionId) resetDetailSession(sessionId);
     const view = transcript?.sessionId === sessionId ? transcript : undefined;
     const colors = process.env.NO_COLOR === undefined;
-    if (view?.kind === "ready" && view.turns.length !== turnCount) {
-      const count = view.turns.length;
-      if (turnCount === 0) {
-        // On opening, show the running turn, or the latest one when all
-        // turns have finished.
-        const initial =
-          view.turns.findLast((turn) => turn.status === "running")?.number ??
-          count;
-        expanded.add(initial);
-        focusedTurn = initial;
-      } else if (count > turnCount || count === 1) {
-        // A new snapshot can introduce several turns at once. Open the newest
-        // arrival and retain the state of every turn already on screen.
-        expanded.add(count);
-      }
-      for (const number of expanded)
-        if (number > count) expanded.delete(number);
-      focusedTurn = Math.min(focusedTurn || count, count);
-      turnCount = count;
-    }
     if (
       cached?.width !== width ||
       cached.view !== view ||
       cached.mode !== mode ||
       cached.colors !== colors ||
+      cached.status !== session.status ||
+      cached.finish !== session.finishedAt ||
+      (cached.layout.ticking && cached.second !== Math.floor(now / 1000)) ||
       cached.today !== today
     ) {
       cached = {
@@ -1154,6 +1066,9 @@ export function createDashboard(options: DashboardOptions = {}) {
         mode,
         colors,
         today,
+        second: Math.floor(now / 1000),
+        status: session.status,
+        finish: session.finishedAt,
         view,
         layout: transcriptLayout(
           view,
@@ -1163,22 +1078,24 @@ export function createDashboard(options: DashboardOptions = {}) {
           expanded,
           timestamps,
           today,
+          now,
+          session,
         ),
       };
     }
     return cached.layout;
   }
 
-  function revealTurn(number: number) {
-    focusedTurn = number;
-    const header = metadataRows + turnRows[number - 1].header;
-    if (header < scroll || header >= scroll + detailPageSize) scroll = header;
+  function reveal(item: TimelineItem) {
+    focus = item.key;
+    const start = metadataRows + item.start;
+    if (start < scroll || start + 1 >= scroll + detailPageSize) scroll = start;
   }
 
-  function toggleTurn(number: number) {
-    if (turnRows.length < 2) return;
-    revealTurn(number);
-    if (!expanded.delete(number)) expanded.add(number);
+  function toggle(item?: TimelineItem) {
+    if (!item?.expandable) return;
+    reveal(item);
+    if (!expanded.delete(item.key)) expanded.add(item.key);
     cached = undefined;
   }
 
@@ -1287,13 +1204,24 @@ export function createDashboard(options: DashboardOptions = {}) {
     }
     let step =
       key === "up" || key === "k" ? -1 : key === "down" || key === "j" ? 1 : 0;
-    if (details && turnRows.length > 1 && (step || key === "tab")) {
-      const next =
-        key === "tab"
-          ? (focusedTurn % turnRows.length) + 1
-          : focusedTurn + step;
-      revealTurn(Math.max(1, Math.min(next, turnRows.length)));
-      return;
+    if (details && (step || key === "tab" || key === "previoustab")) {
+      const byMessage = !step;
+      const candidates = items.filter((item) =>
+        byMessage ? item.message : item.expandable,
+      );
+      const current = items.find((item) => item.key === focus);
+      if (candidates.length) {
+        const forward = step > 0 || key === "tab";
+        const next = forward
+          ? candidates.find((item) => item.start > (current?.start ?? -1))
+          : candidates.findLast(
+              (item) => item.start < (current?.start ?? Infinity),
+            );
+        if (next) reveal(next);
+        else if (byMessage)
+          reveal(forward ? candidates[0] : candidates[candidates.length - 1]);
+        return;
+      }
     }
     if (key === "pageup" || key === "pagedown") {
       const sectionRows =
@@ -1320,7 +1248,8 @@ export function createDashboard(options: DashboardOptions = {}) {
     }
     if (details) {
       if (key === "enter" || key === "p") {
-        if (detailSessionId === selectedId) toggleTurn(focusedTurn);
+        if (detailSessionId === selectedId)
+          toggle(items.find((item) => item.key === focus));
         return;
       }
       if (key === "m") {
@@ -1387,14 +1316,14 @@ export function createDashboard(options: DashboardOptions = {}) {
       return;
     }
     if (details) {
-      const number = headerHits.get(event.y);
+      const item = headerHits.get(event.y);
       if (
-        number &&
+        item &&
         detailSessionId === selectedId &&
         event.x >= firstContentColumn &&
         event.x <= lastContentColumn
       )
-        toggleTurn(number);
+        toggle(item);
       else if (
         jumpHit &&
         event.y === jumpHit.row &&
@@ -1515,7 +1444,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       const arrow = jumpKey.includes("↓") ? "" : "↓ ";
       const jump = ` ${arrow}${jumpKey} latest `;
       const fits = widthOf(jump) <= inside;
-      const layout = inspectedLayout(selected.id, inside, today, transcript);
+      const layout = inspectedLayout(selected, now, inside, today, transcript);
       const metadata = detailMetadata(selected, inside, now, timestamps, today);
       // Keep the session header in place while turns scroll beneath it,
       // as long as enough rows remain for reading the turns.
@@ -1527,21 +1456,28 @@ export function createDashboard(options: DashboardOptions = {}) {
       // Follow live text while the reader sits at the end. A resize, toggle
       // or mode change keeps the reader's place instead.
       const fresh = transcript !== shownView;
+      const shownReady = shownView?.kind === "ready";
       shownView = transcript;
-      if (fresh && endScroll === scroll && turnRows.length > 0)
+      if (fresh && endScroll === scroll && shownReady)
         scroll = Number.MAX_SAFE_INTEGER;
-      else if (turnRows !== layout.turns || metadataRows !== prefix) {
+      else if (items !== layout.items || metadataRows !== prefix) {
         const top = scroll - metadataRows;
-        const previous = turnRows.find(
-          (turn) => turn.header <= top && top <= turn.end,
+        const previous = items.find(
+          (item) => item.start <= top && top <= item.end,
         );
-        const current = previous && layout.turns[previous.number - 1];
+        const current =
+          previous && layout.items.find((item) => item.key === previous.key);
         if (previous && current)
-          scroll = prefix + anchoredRow(top, previous, current);
+          scroll =
+            prefix +
+            Math.min(current.end, current.start + top - previous.start);
       }
-      // Rows of the session header that scroll with the turns.
       metadataRows = prefix;
-      turnRows = layout.turns;
+      items = layout.items;
+      if (!items.some((item) => item.key === focus))
+        focus =
+          items.find((item) => item.expandable)?.key ??
+          items.find((item) => item.message)?.key;
       if (pinned) lines.push(...metadata.map(row));
       const content = pinned ? layout.rows : metadata.concat(layout.rows);
       scroll = Math.min(scroll, Math.max(0, content.length - room));
@@ -1549,24 +1485,26 @@ export function createDashboard(options: DashboardOptions = {}) {
       endScroll = atEnd ? scroll : undefined;
       const shown = room - Number(reserve && !atEnd);
       const window = content.slice(scroll, scroll + shown);
-      for (const turn of turnRows) {
-        const offset = metadataRows + turn.header - scroll;
-        const focused = turnRows.length > 1 && turn.number === focusedTurn;
-        const end = Math.min(
-          window.length,
-          offset + turn.headerEnd - turn.header,
-        );
-        for (let line = Math.max(0, offset); line < end; line++) {
-          if (turnRows.length > 1)
-            headerHits.set(lines.length + line + 1, turn.number);
-          const label = window[line];
-          window[line] = paint(
-            focused && line === offset
-              ? clip(`›${label.slice(1)}`, inside)
-              : label,
-            focused ? "focus" : "title",
-          );
+      for (const item of items) {
+        const offset = metadataRows + item.start - scroll;
+        if (item.expandable) {
+          for (
+            let i = Math.max(0, offset);
+            i < Math.min(window.length, metadataRows + item.end - scroll);
+            i++
+          )
+            headerHits.set(lines.length + i + 1, item);
         }
+        if (
+          inside >= 3 &&
+          item.key === focus &&
+          offset >= 0 &&
+          offset < window.length
+        )
+          window[offset] =
+            paint("›", "focus") +
+            " " +
+            paint(clip(Bun.stripANSI(window[offset]), inside - 2), "edge");
       }
       if (shown < room) {
         const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
@@ -1649,7 +1587,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         width,
         inspecting ? "details" : "overview",
         filtered,
-        turnRows.length > 1,
+        items.some((item) => item.expandable),
         stopControls?.canStop(selected) ?? false,
         visible.length > 1,
       );

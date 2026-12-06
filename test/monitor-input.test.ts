@@ -4,7 +4,7 @@ import { createMonitorInput } from "../src/monitor-input.ts";
 
 test("keeps keyboard and mouse events in order across every byte boundary", () => {
   const sequence =
-    "/é🛩\x1b[<0;12;3M\x1b[D\x1b[<64;1;2M\x1b\x1b[C\x1b[<65;4;5M\x7f\r\x03q";
+    "/é🛩\x1b[<0;12;3M\x1b[D\x1b[<64;1;2M\x1b\x1b[C\x1b[<65;4;5M\x1b[Z\x7f\r\x03q";
   const bytes = Buffer.from(sequence);
   for (let split = 0; split <= bytes.length; split++) {
     const actions: unknown[] = [];
@@ -30,6 +30,7 @@ test("keeps keyboard and mouse events in order across every byte boundary", () =
         { kind: "wheelUp", x: 1, y: 2 },
         "right",
         { kind: "wheelDown", x: 4, y: 5 },
+        "previoustab",
         "enter",
         "interrupt",
         "quit",

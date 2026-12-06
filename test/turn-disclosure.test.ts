@@ -56,136 +56,38 @@ const prompts = [
 const numberedLines = (count: number, prefix: string) =>
   Array.from({ length: count }, (_, i) => `${prefix} [${i + 1}]`);
 
-test("a single turn stays open and can be read from first prompt line to last answer line", () => {
-  const prompt = numberedLines(60, "Prompt record");
-  const answer = numberedLines(100, "Answer record");
-  const view = transcript([prompt.join("\n")]);
-  view.turns[0].response = answer.join("\n");
-  const { ui, draw } = inspector(view);
-  const frame = () => draw(42, 16);
-  const first = frame();
-  for (const key of ["enter", "p", "tab"]) ui.key(key);
-  expect(frame()).toBe(first);
-  const pages = [first];
-  while (pages.length < 25 && !pages.at(-1)?.includes(answer[99])) {
-    ui.key("pagedown");
-    pages.push(frame());
-  }
-  const read = pages.join("\n");
-  for (const line of [...prompt, ...answer]) expect(read).toContain(line);
-  expect(read).toContain("▾ Message 1 · completed · 16:32");
-  expect(read).not.toMatch(/lines hidden|▸|toggle/);
-  const last = frame();
-  ui.key("up");
-  expect(frame()).not.toBe(last);
-  ui.mouse({ kind: "wheelDown", x: 8, y: 6 });
-  expect(frame()).toBe(last);
-});
-
-test.each(["default", "vim", "emacs"])(
-  "%s preset navigates and toggles independent headers, including legacy remaps",
-  (preset) => {
-    const options = resolveMonitorConfig({
-      preset,
-      dateTimeFormat: "de-DE",
-      bindings: { toggleDetails: "Space", togglePrompt: "x", nextPrompt: "z" },
-    });
-    const { ui, draw } = inspector(transcript(prompts), options);
-    const press = (key: string) => {
-      const command = options.bindings.byKey.get(key);
-      if (command) ui.key(command);
-      return draw();
-    };
-    const initial = draw();
-    expect(initial).toMatch(
-      /▸ Message 1 · completed · 16:32 · First request\. First detail\./,
-    );
-    expect(initial).toMatch(/› ▾ Message 3 · completed · 16:32 ━/);
-    expect(initial).not.toMatch(/Answer to turn [12]/);
-    expect(initial).toContain("Answer to turn 3.");
-    expect(press("Enter")).toBe(initial);
-    expect(press(options.bindings.byAction.moveUp[0])).toContain(
-      "› ▸ Message 2",
-    );
-    expect(press("Space")).toContain("Answer to turn 2.");
-    expect(draw()).toContain("Answer to turn 3.");
-    expect(press("x")).not.toContain("Answer to turn 2.");
-    expect(press(options.bindings.byAction.moveDown[0])).toContain(
-      "› ▾ Message 3",
-    );
-    expect(press("z")).toContain("› ▸ Message 1");
-    expect(press("x")).toContain("Answer to turn 1.");
-    expect(press(options.bindings.byAction.back[0])).toContain(
-      "Active sessions",
-    );
-  },
-);
-
-test("clicks target only current header rows and respect disabled mouse", () => {
-  const { ui, draw } = inspector(transcript(prompts));
-  const click = (text: string, x: number) => {
-    const y =
-      draw()
-        .split("\n")
-        .findIndex((line) => line.includes(text)) + 1;
-    expect(y).toBeGreaterThan(0);
-    ui.mouse({ kind: "click", x, y });
-  };
-  const initial = draw();
-  click("Message 1", 1);
-  click("Answer to turn 3.", 8);
-  expect(draw()).toBe(initial);
-  ui.configure({ mouseEnabled: false, dateTimeFormat: "de-DE" });
-  click("Message 1", 8);
-  expect(draw()).toBe(initial);
-  ui.configure({ mouseEnabled: true, dateTimeFormat: "de-DE" });
-  click("Message 1", 8);
-  expect(draw()).toContain("› ▾ Message 1");
-  expect(draw()).toContain("Answer to turn 3.");
-  click("Message 3", 32);
-  expect(draw()).toContain("› ▸ Message 3");
-  expect(draw()).toContain("Answer to turn 1.");
-  expect(draw()).not.toContain("Answer to turn 3.");
-});
-
-test("live snapshots retain the visible answer, focus and explicit choices as turns arrive", () => {
-  const one = transcript(["Initial request."]);
-  one.turns[0].response = numberedLines(85, "Reading").join("\n");
-  const { ui, draw } = inspector(one);
-  const frame = (view = one) => draw(44, 13, view);
-  frame();
-  ui.key("end");
-  frame();
-  ui.key("pageup");
-  const body = (s: string) =>
-    s.split("\n").filter((line) => line.includes("Reading"));
-  const reading = body(frame());
-  expect(reading.length).toBeGreaterThan(5);
-  const two = transcript([
-    "Initial request.\nNew prompt detail.",
-    "Next request.",
+test.each(["default", "vim", "emacs"])("timeline controls in %s", (preset) => {
+  const options = resolveMonitorConfig({ preset });
+  const view = transcript([
+    "First\n2\n3\nfirst-tail",
+    "Middle",
+    "Last\n2\n3\nlast-tail",
   ]);
-  two.turns[0].response = one.turns[0].response;
-  expect(body(frame(two))).toEqual(reading);
-  expect(draw(96, 130, two)).toContain("› ▾ Message 1");
-  ui.key("down");
-  ui.key("enter");
-  expect(draw(96, 130, two)).toContain("› ▸ Message 2");
-  const three = { ...two, turns: [...two.turns, transcript(prompts).turns[2]] };
-  const arriving = draw(96, 130, three);
-  expect(arriving).toContain("› ▸ Message 2");
-  expect(arriving).toContain("▾ Message 3");
-  expect(arriving).toContain("Reading [85]");
-  ui.key("up");
-  ui.key("enter");
-  expect(draw(96, 130, three)).not.toContain("Reading [85]");
-  ui.key("left");
-  ui.key("right");
-  const reopened = draw(96, 130, three);
-  expect(reopened).toContain("› ▾ Message 3");
-  expect(reopened).toContain("▸ Message 1");
+  const { ui, draw } = inspector(view, options);
+  const press = (key: string) => {
+    ui.key(options.bindings.byKey.get(key) ?? "");
+    return draw();
+  };
+  expect(draw()).toContain("┃ › First");
+  expect(draw()).not.toContain("Message 1");
+  expect(draw()).toContain("(+1 lines)");
+  expect(press("Space")).toContain("first-tail");
+  expect(press("Enter")).not.toContain("first-tail");
+  press("Down");
+  expect(press("p")).toContain("last-tail");
+  press("Up");
+  expect(press("Enter")).toContain("first-tail");
+  press("Tab"); // short middle message is a jump destination
+  expect(press("Enter")).toContain("first-tail");
+  press("Shift+Tab");
+  expect(press("Enter")).not.toContain("first-tail");
+  const y =
+    draw()
+      .split("\n")
+      .findIndex((line) => line.includes("┃ › First")) + 1;
+  ui.mouse({ kind: "click", x: 7, y });
+  expect(draw()).toContain("first-tail");
 });
-
 test("earlier turn growth and follow-up delivery do not displace a later answer", () => {
   const view = transcript(prompts);
   view.turns[2].response = numberedLines(80, "Result").join("\n");
@@ -209,17 +111,17 @@ test("earlier turn growth and follow-up delivery do not displace a later answer"
   ).toBe(before);
   ui.mouse({ kind: "wheelDown", x: 5, y: 5 });
   expect(page(updated)).not.toBe(before);
-  expect(draw(96, 150, updated)).toContain("› ▾ Message 1");
+  expect(draw(96, 150, updated)).toContain("┃ › First request.");
 });
 
-test("collapsed preview fits one row while the open prompt retains Unicode and newlines", () => {
+test("collapsed preview fits three rows while the open prompt retains Unicode and newlines", () => {
   const prompt = "界👩‍💻e\u0301".repeat(30);
   const { ui, draw } = inspector(
     transcript([`${prompt}\nLast detail.`, "Next"]),
   );
   const narrow = draw(45, 90);
   expect(narrow.split("\n").filter((line) => line.includes("界"))).toHaveLength(
-    1,
+    3,
   );
   expect(narrow).not.toContain("Last detail.");
   ui.key("up");
@@ -229,7 +131,12 @@ test("collapsed preview fits one row while the open prompt retains Unicode and n
     open
       .split("\n")
       .filter((line) => /界|👩/u.test(line))
-      .map((line) => line.slice(2, -2).trim())
+      .map((line) =>
+        line
+          .slice(2, -2)
+          .replace(/^┃ [› ] /u, "")
+          .trim(),
+      )
       .join(""),
   ).toBe(prompt);
   expect(open).toContain("Last detail.");
@@ -238,79 +145,17 @@ test("collapsed preview fits one row while the open prompt retains Unicode and n
   );
 });
 
-test("message headers preserve status, use local dates and refresh on midnight or settings changes", () => {
-  const view = transcript([
-    "Review the draft.\nKeep the title.",
-    "Read the sample.",
-  ]);
-  view.turns[0].status = "running";
-  view.turns[0].messageId = "d98f96af-ec0c-4884-8cb3-90a159ef90dd";
-  view.turns[1].startedAt = new Date(2026, 11, 2, 14, 8).toISOString();
-  view.turns[1].finishedAt = new Date(2026, 11, 2, 14, 9, 45).toISOString();
-  const { ui, draw } = inspector(view);
-  // The running turn opens first, even when a later turn has finished.
-  const expanded = draw();
-  expect(expanded).toContain(
-    "▸ Message 2 · completed · 02.12.2026 · 14:08 · Read the sample.",
-  );
-  ui.key("down");
-  ui.key("enter");
-  const finished = draw();
-  expect(finished).toContain("▾ Message 2 · completed · 02.12.2026 · 14:08 ━");
-  expect(finished).toContain("Finished 02.12.2026 · 14:09:45");
-  expect(finished).not.toContain(view.turns[1].finishedAt);
-  ui.key("up");
-  expect(expanded).toMatch(
-    /▾ Message 1 · running · 16:32 ━+ │\n│ {5}Review the draft\./,
-  );
-  expect(expanded).toContain("Answer to turn 1.");
-  expect(expanded).toContain(`Message ID ${view.turns[0].messageId}`);
-  expect(expanded).not.toMatch(/Prompt ━|\bTurn 1\b/);
-  expect(expanded).not.toContain(startedAt);
-
-  const midnight = new Date(2026, 11, 4, 0, 0).getTime();
-  expect(draw(96, 68, view, midnight)).toContain(
-    "› ▾ Message 1 · running · 03.12.2026 · 16:32",
-  );
-  ui.configure({ dateTimeFormat: "en-US" });
-  expect(draw(96, 68, view, midnight)).toContain(
-    "› ▾ Message 1 · running · 12/03/2026 · 4:32 PM",
-  );
-});
-
-test("wraps narrow message headings and accepts a click on the timestamp continuation", () => {
-  const view = transcript(prompts);
-  const { ui, draw } = inspector(view);
-  const frame = draw(27, 60).split("\n");
-  expect(frame.every((line) => Bun.stringWidth(line) === 27)).toBe(true);
-  const header = frame.findIndex((line) => line.includes("▸ Message 1"));
-  expect(header).toBeGreaterThan(0);
-  expect(frame[header + 1]).toContain("16:32");
-  ui.mouse({ kind: "click", x: 8, y: header + 2 });
-  expect(draw(27, 60)).toContain("› ▾ Message 1");
-  expect(draw(27, 60)).toContain("Answer to turn 1.");
-});
-
-test("help shows unbound legacy shortcuts while primary turn controls remain available", () => {
-  const options = resolveMonitorConfig({
-    bindings: { pageUp: ["p", "P"], pageDown: ["Tab", "n"] },
-  });
-  const { ui, draw } = inspector(transcript(prompts), options);
-  ui.key("?");
-  const help = draw(120, 60);
-  expect(help).toMatch(/Unbound +Expand or collapse the focused/);
-  expect(help).toMatch(/Unbound +Focus the next turn/);
-  ui.key("escape");
-  ui.key("up");
-  ui.key("enter");
-  expect(draw()).toContain("Answer to turn 2.");
-});
-
 test("follows live answers at the end and offers a centered jump otherwise", () => {
   const growing = (lines: number) => {
     const view = transcript(["Watch the answer."]);
     view.turns[0].status = "running";
-    view.turns[0].response = numberedLines(lines, "Stream").join("\n");
+    view.turns[0].events = [
+      {
+        type: "text",
+        at: startedAt,
+        text: numberedLines(lines, "Stream").join("\n"),
+      },
+    ];
     return view;
   };
   const { ui, draw } = inspector(growing(40));
@@ -399,4 +244,178 @@ test("pins the session header above scrolling turns when it fits", () => {
   const short = draw(60, 24);
   expect(short).toContain("Entry [80]");
   expect(short).not.toContain("Taube ID");
+});
+
+test("ordered timeline blocks, times, tool intervals and fallback", () => {
+  const view = transcript(["First message", "Legacy message"]);
+  const t = view.turns[0];
+  const at = (s: number) =>
+    new Date(Date.parse(startedAt) + s * 1000).toISOString();
+  const tool = {
+    type: "tool",
+    toolCallId: "one",
+    startedAt: at(2),
+    finishedAt: at(10),
+    status: "completed",
+    kind: "read",
+    title: "catalog.ts",
+  } as const;
+  t.events = [
+    {
+      type: "selection",
+      at: at(-1),
+      model: { from: "small", to: "large" },
+      effort: { from: "medium", to: "high" },
+    },
+    { type: "text", at: at(-5), text: "Before calls" },
+    tool,
+    {
+      ...tool,
+      toolCallId: "two",
+      startedAt: at(3),
+      finishedAt: at(9),
+      status: "failed",
+    },
+    {
+      type: "permission",
+      requestId: "permit",
+      at: at(5),
+      description: "run tests",
+      outcome: "expired",
+      decidedBy: "expiry",
+    },
+    { ...tool, toolCallId: "three", finishedAt: null, status: "pending" },
+    { type: "text", at: at(14), text: "After calls" },
+  ];
+  t.finishedAt = at(16);
+  t.omittedEvents = 8;
+  const { ui, draw } = inspector(view);
+  const frame = draw(100, 120);
+  const expected = [
+    "◆ Model small → large",
+    "◆ Effort medium → high",
+    "┃ › First message",
+    "Before calls",
+    "▸ 2 tool calls · 1 ✓ 1 ✗ · 8s",
+    "⚑ Permission · run tests · denied (expired)",
+    "1 – interrupted",
+    "After calls",
+    "8 events omitted",
+    "✓ completed · 16s",
+    "────────",
+    "┃ › Legacy message",
+    "Answer to turn 2.",
+  ];
+  let pos = 0;
+  for (const label of expected) {
+    const i = frame.indexOf(label, pos);
+    expect(i).toBeGreaterThanOrEqual(pos);
+    pos = i + label.length;
+  }
+  expect(frame).not.toContain("Answer to turn 1.");
+  expect(frame).toMatch(
+    /16:32:00 +│\n│ ┃ › Legacy message +│\n│ +│\n│ 16:32:00 +│\n│ Answer to turn 2/,
+  );
+  expect(frame).toMatch(/16:31:55 +│\n│ Before calls/);
+  expect(frame).toMatch(/16:32:02 +│\n│ ▸ 2 tool calls/);
+  ui.key("enter");
+  expect(draw(100, 120)).toMatch(
+    /▾ 2 tool calls[^\n]*\n│ +✓ read +catalog.ts +8s +16:32:02[^\n]*\n│ +✗ read +catalog.ts +6s +16:32:03/,
+  );
+  ui.key("p");
+  expect(draw()).not.toContain("catalog.ts");
+});
+
+test("running tool ticks without another snapshot and preserves narrow times", () => {
+  const view = transcript(["Run"]);
+  const t = view.turns[0];
+  t.status = "running";
+  t.events = [
+    {
+      type: "tool",
+      toolCallId: "t",
+      startedAt,
+      finishedAt: null,
+      status: "in_progress",
+      kind: "execute",
+      title: "bun test",
+    },
+  ];
+  const { ui, draw } = inspector(view);
+  const start = Date.parse(startedAt);
+  expect(draw(96, 60, view, start + 5000)).toContain("running: bun test · 5s");
+  expect(draw(96, 60, view, start + 9000)).toContain("running: bun test · 9s");
+  ui.key("enter");
+  const narrow = draw(23, 65, view, start + 9000);
+  expect(narrow).toMatch(/… +9s +16:32:00/);
+  expect(narrow.split("\n").every((row) => Bun.stringWidth(row) === 23)).toBe(
+    true,
+  );
+});
+
+test("deliveries retain status and permissions retain decisions", () => {
+  const view = transcript(["Review"]);
+  view.turns[0].events = [
+    "pending",
+    "selected",
+    "selected",
+    "denied",
+    "cancelled",
+    "cancelled",
+  ].map((outcome, i) => ({
+    type: "permission",
+    at: startedAt,
+    requestId: String(i),
+    description: "Read catalog",
+    outcome,
+    expiresAt: i === 0 ? startedAt : null,
+    decidedAt: i === 1 ? startedAt : null,
+    decidedBy: [null, "allowance", "caller", "deny", "adapter", "runner"][i],
+    optionKind: i === 1 ? "allow_once" : "reject_once",
+  }));
+  const history: Transcript = {
+    ...view,
+    messages: [
+      ...(["queued", "discarded", "unknown"] as const).map((status) => ({
+        messageId: status,
+        queuedAt: startedAt,
+        prompt: `Next ${status}`,
+        status,
+        turnNumber: null,
+      })),
+      { messageId: "old", status: "queued", turnNumber: null },
+    ],
+  };
+  const frame = inspector(history).draw(105, 100);
+  for (const label of [
+    "pending · expires 16:32:00",
+    "allowed (allowance) · 16:32:00",
+    "rejected (caller)",
+    "denied (deny)",
+    "cancelled (adapter)",
+    "cancelled (runner)",
+  ])
+    expect(frame).toContain(label);
+  expect(frame).not.toContain("cancelled (runner) ·");
+  for (const status of ["queued", "discarded", "unknown"]) {
+    expect(frame.indexOf(`┃ › Next ${status}`)).toBeGreaterThan(
+      frame.indexOf("✓ completed"),
+    );
+    expect(frame).toContain(`┃   ${status}`);
+  }
+  expect(frame).toContain("Follow-up old · queued");
+});
+
+test("keyboard help lists both toggle keys and message jumps", () => {
+  const { ui, draw } = inspector(transcript(["Test"]));
+  ui.key("?");
+  const frame = draw(85, 75);
+  for (const label of [
+    "Enter / Space",
+    "⇧Tab",
+    "Jump to your previous message",
+    "Jump to your next message",
+    "focused item",
+  ])
+    expect(frame).toContain(label);
 });

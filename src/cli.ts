@@ -77,6 +77,8 @@ Use --preset NAME to select ${presetNames.join(", ")}. It overrides the file pre
   vim      h/j/k/l, Ctrl+U/Ctrl+D to page, g/G to jump
   emacs    Ctrl+P/N/B/F, Alt+V/Ctrl+V to page, Ctrl+S to search
 
+In the timeline, Up/Down select long messages and tool groups. Enter, Space or p toggles them.
+Tab and Shift+Tab jump to your next and previous messages. Shift+Down follows the latest event.
 Press F2 in the monitor to edit settings, including Mouse control (on by default).
 Press F3 to request a stop for the selected live run.
 Monitor settings: ~/.taube/monitor/config.json. Themes: ~/.taube/themes/.
@@ -86,7 +88,7 @@ Example: {"preset":"vim","bindings":{"help":["?","F"]},"columns":["session","sta
 Bindings replace an action's keys. Use a single key or a nonempty array.
 Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,
 PageDown, Home, End, Enter, Space, Tab, Backspace, Delete, Ctrl+letter and Alt+letter.
-Shift+ works with the arrow, page, Home and End keys, as in Shift+Down.
+Shift+ works with Tab and the arrow, page, Home and End keys, as in Shift+Down.
 Esc and Ctrl+C are fixed. Use Backspace, Tab and Enter for Ctrl+H/I/J/M.
 During search, type to filter, Backspace to erase,
 Enter to accept or Esc to cancel.

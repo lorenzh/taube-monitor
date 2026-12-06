@@ -122,6 +122,7 @@ export function projectSession(
         : undefined,
     model,
     confirmedModel: model !== confirmedModel ? confirmedModel : undefined,
+    confirmedAt: timestamp(selection.confirmedAt),
     effort: selectionText(confirmed.effort),
   };
   return {
