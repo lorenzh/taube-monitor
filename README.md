@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.svg" alt="Taube dove logo" width="128">
+  <img src="https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/logo.svg" alt="Taube dove logo" width="128">
 </p>
 
 # Taube Monitor
@@ -8,10 +8,12 @@
 [![CI](https://github.com/lorenzh/taube-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/lorenzh/taube-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/lorenzh/taube-monitor)](LICENSE)
 
-Taube Monitor shows local [Taube](https://github.com/lorenzh/taube) agent sessions in your terminal.
+Taube Monitor shows local agent sessions in your terminal. It reads them from
+[Taube](https://github.com/lorenzh/taube), a tool that lets coding agents hand tasks to each other.
 
-See which tasks are still running and where each agent is working. Open a
-session to follow the conversation as new turns arrive.
+See which tasks are still running and where each agent is working. Check the
+dispatcher (the identity that owns the run) and the caller (the conversation
+that requested it). Open a session to follow the conversation as new turns arrive.
 
 ![Taube Monitor showing sample agent sessions in the terminal](docs/monitor-demo.gif)
 
@@ -19,8 +21,8 @@ session to follow the conversation as new turns arrive.
 
 ## Quick start
 
-Use a terminal with [Bun](https://bun.sh/) 1.4.2 or newer on your PATH.
-Use npm’s `npx` to run the published package. The `--demo` flag shows sample
+Install [Bun](https://bun.sh/) 1.4.2 or newer with `bun` on your PATH.
+Run the published package with npm’s `npx` in a terminal. The `--demo` flag shows sample
 sessions and needs no Taube setup.
 
 ```sh
@@ -29,13 +31,17 @@ npx @losoft/taube-monitor --demo
 
 Press Enter to open a sample session, Esc to go back, or `q` to quit.
 
-To watch your own Taube sessions, run the same package without flags. If
-`taube` is on your PATH, the monitor uses it. Otherwise it uses the included
-Taube CLI, which needs Node.js 22.13 or newer.
+With no flags, the monitor shows all Taube sessions on this machine. Use
+`--mine` to show only sessions from the calling dispatcher.
+
+If `taube` is on your PATH, the monitor uses it. Otherwise it uses the included
+Taube CLI. The included CLI needs Node.js 22.13 or newer.
 
 ```sh
 npx @losoft/taube-monitor
 ```
+
+An empty live list means no local Taube sessions yet, and the demo shows sample data.
 
 ## What you can do
 
@@ -64,18 +70,15 @@ npx @losoft/taube-monitor
 Use F2 to change the theme, columns or shortcuts. Press Ctrl+S to save.
 See the [full keyboard reference](docs/terminal-monitor.md#keyboard-shortcuts).
 
-<a name="themes"></a>
-<a name="export-a-report"></a>
-<a name="claude-code-plugin"></a>
-
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
 | [Terminal monitor](docs/terminal-monitor.md) | Global install, dispatcher selection, details and transcripts |
-| [Settings and themes](docs/terminal-monitor.md#settings) | Taube home, keyboard presets, columns and palettes |
-| [Export a report](docs/terminal-monitor.md#export-a-report) | Record watch events and make a summary |
-| [Claude Code plugin](docs/claude-code-plugin.md) | Install the plugin and inspect the current conversation |
+| [Settings](docs/terminal-monitor.md#settings) | Taube home, keyboard presets and columns |
+| <a name="themes"></a>[Themes](docs/terminal-monitor.md#themes) | Choose a palette or add your own |
+| <a name="export-a-report"></a>[Export a report](docs/terminal-monitor.md#export-a-report) | Record watch events and make a summary |
+| <a name="claude-code-plugin"></a>[Claude Code plugin](docs/claude-code-plugin.md) | Install the plugin and inspect the current conversation |
 | [Development](docs/development.md) | Run the demos, tests and plugin checks |
 | [Releasing](docs/releasing.md) | Release PRs and publishing |
 

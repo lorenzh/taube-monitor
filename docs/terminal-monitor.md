@@ -64,7 +64,7 @@ show **Confirmed model**. If the harness reports context usage, the top of the
 details shows the percentage and exact token counts. A slim gauge appears
 alongside them when space permits.
 
-![Session details at 100 × 38, including context occupancy, the caller project, and distinct prompt and answer sections](details.png)
+![Session details at 100 × 38, including context occupancy, the caller project, and distinct prompt and answer sections](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
 ## Read a transcript
 

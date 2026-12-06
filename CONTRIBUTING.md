@@ -22,7 +22,7 @@ bun run demo
 
 For terminal layout changes, check the monitor in a real TTY at narrow and wide
 sizes. Run `bun src/cli.ts --demo` for the interactive demo. For Claude Code plugin
-changes, see the [plugin checks](README.md#development).
+changes, see the [plugin checks](docs/development.md#claude-code-plugin-checks).
 
 Use synthetic Taube sessions in fixtures, screenshots, and examples. Keep real
 session exports, transcripts, credentials, and personal data out of public
