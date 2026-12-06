@@ -284,7 +284,8 @@ function syncRelease(requested: string) {
   if (pr && (pr.title !== title || pr.body !== body)) {
     api(`${path}/pulls/${pr.number}`, "PATCH", { title, body });
   }
-  if (pull.draft && changes) {
+  if (!changes) return;
+  if (pull.draft) {
     gh(
       "api",
       "graphql",
