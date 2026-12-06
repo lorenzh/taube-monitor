@@ -5,11 +5,11 @@
     "moduleResolution": "Bundler",
     "moduleDetection": "force",
     "allowImportingTsExtensions": true,
+    "jsx": "preserve",
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src", "test", ".github/scripts"],
-  "exclude": ["test/pane-reader.test.ts"]
+  "include": ["src", "test", ".github/scripts", "plugins/taube-monitor/hooks", "types"]
 }
