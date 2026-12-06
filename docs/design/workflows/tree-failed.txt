@@ -1,0 +1,27 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ────────────────────────────────────────────────────────────────────────────────────────── docs-audit ─┤
+│ Run       wf-88c0d2e1                          Caller host   claude                                                      │
+│ Workflow  docs-audit  (audit.json)             Dispatcher    local                                                       │
+│ Inputs    maxFiles=3  claimsPerFile=4          Project       /work/catalog                                               │
+│                                                                                                                          │
+│ Status ✗ failed   Step extract[1]   Duration 1m 02s   Started 8:41:10 PM   Finished 8:42:12 PM                           │
+│ Dispatches  5/30  ━━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Time 1m / 25m  ━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄   Retries 1   Corrections 0                │
+│                                                                                                                          │
+│ Steps  2 of 9 done · 6 not run ─────────────────────────────────────────────────────────────  [Tree]  Graph  Journal   t │
+│   ✓ discover           agent      claude   16s      1 dispatch    read-only · schema                                     │
+│   ✓ guides             transform           3 items                                                                       │
+│   ▾ ✗ extract          spread     claude   46s      2 of 3 ok · 1 failed · all must succeed                              │
+│         ✓ [0] cli.md                       11s      4 claims                                                             │
+│   ›     ✗ [1] dispatch.md                  46s      2 attempts                                                           │
+│         ✓ [2] install.md                   12s      4 claims                                                             │
+│   ○ claims             transform           not run                                                                       │
+│   ○ verify             spread              not run                                                                       │
+│   ○ adversarial        loop                not run     … 3 more                                                          │
+│                                                                                                                          │
+│ Error · extract[1] ───────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ extract: 1 of 3 elements failed, and 3 must succeed. First error, element 1: adapter exited                              │
+│ Attempt 1  9s   transport closed before the prompt was delivered · sent again                                            │
+│ Attempt 2  37s  adapter exited                                                                                           │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  Enter open session  ↑/↓ step  ←/→ fold  t view  c continue run                           q quit  ? help  F2 settings

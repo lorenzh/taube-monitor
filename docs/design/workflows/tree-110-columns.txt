@@ -1,0 +1,21 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ──────────────────────────────────────────────────────────────────────────── review-fix ─┤
+│ Run wf-3f2a91c4 · review-fix · issue=142 base=main        Caller claude · Dispatcher local                 │
+│ Status ● running   Step rounds#2.review   Duration 4m 12s   Started 9:06:39 PM                             │
+│ Dispatches  4/50  ━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Time 4m / 2h  ━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Retries 0                  │
+│                                                                                                            │
+│ Steps  3 of 6 done · selected rounds#2.review ────────────────────────────────  [Tree]  Graph  Journal   t │
+│   ✓ impl               agent      claude   1m 40s   1 dispatch    edits                                    │
+│   ▾ ● rounds           loop       round 2 of 3 · until no open findings                                    │
+│       ▸ ✓ round 1                          1m 52s   2 dispatches  3 findings open                          │
+│       ▾ ● round 2                          38s      1 dispatch                                             │
+│ ❯         ● review     agent      codex    38s      continues review · read-only                           │
+│           ○ fix        agent      claude            when open findings                                     │
+│   ○ summary            transform                                                                           │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ step  ←/→ fold  Enter details  t view: tree → graph → journal                       q quit  ? help

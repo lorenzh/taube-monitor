@@ -1,0 +1,29 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ────────────────────────────────────────────────────────────────────────────────────────── docs-audit ─┤
+│ Run       wf-88c0d2e1                          Caller host   claude                                                      │
+│ Workflow  docs-audit  (audit.json)             Dispatcher    local                                                       │
+│ Inputs    maxFiles=3  claimsPerFile=4          Project       /work/catalog                                               │
+│                                                                                                                          │
+│ Status ✗ failed   Step extract[1]   Duration 1m 02s   Started 8:41:10 PM   Finished 8:42:12 PM                           │
+│ Dispatches  5/30  ━━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Time 1m / 25m  ━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄   Retries 1   Corrections 0                │
+│                                                                                                                          │
+│ Journal  17 events · all ───────────────────────────────────────────────────────────────────  Tree  Graph  [Journal]   t │
+│ 8:41:10  run started              maxFiles=3  claimsPerFile=4                                                            │
+│ 8:41:10  discover     dispatch    d0001 · claude · read-only · schema                                                    │
+│ 8:41:26  discover     ✓ 16s       4 files                                                                                │
+│ 8:41:26  guides       ✓           3 items                                                                                │
+│ 8:41:26  extract      spread      3 elements · all must succeed                                                          │
+│ 8:41:26  extract[0]   dispatch    d0002 · claude · guides/cli.md                                                         │
+│ 8:41:26  extract[1]   dispatch    d0003 · claude · guides/dispatch.md                                                    │
+│ 8:41:26  extract[2]   dispatch    d0004 · claude · guides/install.md                                                     │
+│ 8:41:35  extract[1]   ✗ 9s        transport closed before the prompt was delivered                                       │
+│ 8:41:35  extract[1]   retry 1     not delivered, so sent again                                                           │
+│ 8:41:35  extract[1]   dispatch    d0005 · claude · guides/dispatch.md                                                    │
+│ 8:41:37  extract[0]   ✓ 11s       4 claims                                                                               │
+│ 8:41:38  extract[2]   ✓ 12s       4 claims                                                                               │
+│ 8:42:12  extract[1]   ✗ 37s       adapter exited                                                                         │
+│ 8:42:12  extract      ✗           1 of 3 failed, 3 must succeed                                                          │
+│ ❯ 8:42:12  run failed   ✗ 1m 02s    extract · exit code 1 · c continue                                                   │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ line  Enter go to step  f this step  End latest  t view  c continue                  q quit  ? help  F2 settings
