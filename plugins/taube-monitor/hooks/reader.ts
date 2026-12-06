@@ -252,7 +252,7 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
       const rows: Session[] = [];
       for (const s of sessions) {
         if (!(legacy ? legacyMatch(s) : callerMatch(s))) continue;
-        if (!validId(s.id) || !status(s.status)) continue;
+        if (!validId(s.id) || typeof s.status !== "string") continue;
         total++;
         if (s.status === "running") running++;
         if (rows.length >= 32) continue;
@@ -260,7 +260,7 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
         rows.push({
           id: s.id,
           alias: text(s.requestId, 60),
-          status: s.status,
+          status: text(s.status),
           target: text(s.target, 40),
           cwd: text(s.cwd),
           model: record(confirmed) ? text(confirmed.model) : "",
