@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   createDashboard,
   type MonitorSession,
   transcriptText,
 } from "../src/dashboard.ts";
+import { projectSession } from "../src/monitor.ts";
 import { clip } from "../src/terminal-chrome.ts";
 import {
   createTurnReader,
@@ -108,12 +112,12 @@ test("reads only the inspected ID with the watch scope and drains the final UTF-
       messages: snapshots[2].messages,
     });
     const dashboard = createDashboard();
-    dashboard.render([first], "local", 92, 40, Date.now());
+    dashboard.render([first], "local", 92, 65, Date.now());
     dashboard.key("enter");
     const detail = Bun.stripANSI(
-      dashboard.render([first], "local", 92, 40, Date.now(), reader.view),
+      dashboard.render([first], "local", 92, 65, Date.now(), reader.view),
     );
-    expect(detail).toContain("Message ID approach");
+    expect(detail).toContain("┃ › And the results?");
     expect(detail).toContain("Follow-up alternate · discarded");
     for (let n = 0; n < 20; n++)
       reader.inspect({ ...first, status: "completed" });
@@ -283,7 +287,7 @@ test("shows safe diagnostics and keeps empty, legacy, and unsupported states dis
   }
 });
 
-test("renders numbered prompt and answer paragraphs, sanitizes controls and scrolls to the follow-up", () => {
+test("renders timestamped prompt and answer paragraphs, sanitizes controls and scrolls to the follow-up", () => {
   const dashboard = createDashboard({ dateTimeFormat: "en-GB" });
   const marker = "Visible café 👩‍💻";
   const lines = Array.from({ length: 80 }, (_, i) => `Sample line ${i + 1}`);
@@ -334,9 +338,9 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   dashboard.key("up");
   dashboard.key("enter");
   const detail = render(transcript, 40, 36);
-  expect(detail).toMatch(
-    /› ▾ Message 1 · completed · 10:00 ━+ │\n│ {5}Position +│\n│ +│\n│ {9}four spaces +│\n│ +│\n│ {5}Answer ━{25} │\n│ {5}Visible café/u,
-  );
+  expect(detail).toContain("┃ › Position");
+  expect(detail).toContain("┃       four spaces");
+  expect(detail).toContain(marker);
   const frames: string[] = [];
   for (let i = 0; i < 22; i++) {
     frames.push(render(transcript));
@@ -344,20 +348,19 @@ test("renders numbered prompt and answer paragraphs, sanitizes controls and scro
   }
   const visible = frames.join("\n");
   for (const value of [
-    "Message 1 · completed",
+    "✓ completed",
     "Position",
     "    four spaces",
-    "Answer",
     marker,
     ...lines,
-    "Message 2 · running",
+
     "Check results",
     "TAIL",
   ])
     expect(visible).toContain(value);
   expect(visible).not.toMatch(/hidden-title|\[2J|\u202e/);
   dashboard.key("home");
-  expect(render(transcript)).toContain("Message 1 · completed");
+  expect(render(transcript, 40, 36)).toContain("┃ › Position");
   dashboard.key("end");
   const scrolled = render(transcript);
   expect(scrolled).toContain("TAIL");
@@ -442,6 +445,8 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
 
   render();
   dashboard.key("enter");
+  render();
+  dashboard.key("enter");
   const formatted = render();
   expect(formatted).toContain("Confirm the sample");
   expect(formatted).not.toContain("**Confirm the sample**");
@@ -461,7 +466,7 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
   ])
     expect(plain).toContain(value);
   dashboard.key("p");
-  expect(render()).toBe(plain);
+  expect(render()).toContain("(+2 lines)");
   expect(transcript.turns[0].prompt).toBe(
     '**Confirm the sample**\n\n```json\n{"module":2}\n```',
   );
@@ -591,13 +596,13 @@ test("offline transcripts follow the three synthetic session records", () => {
     expect(finished.turns.at(-1)?.response.startsWith(partial)).toBe(true);
     if (id === "sample-01") {
       const dashboard = createDashboard();
-      dashboard.render([session], "Offline", 56, 47, 0);
+      dashboard.render([session], "Offline", 56, 75, 0);
       dashboard.key("enter");
-      dashboard.render([session], "Offline", 56, 47, 0, finished);
+      dashboard.render([session], "Offline", 56, 75, 0, finished);
       dashboard.key("up");
       dashboard.key("enter");
       const screen = Bun.stripANSI(
-        dashboard.render([session], "Offline", 56, 47, 0, finished),
+        dashboard.render([session], "Offline", 56, 75, 0, finished),
       );
       expect(finished.turns[0].response).toStartWith("## Parser review");
       expect(screen).toContain("Parser review");
@@ -649,7 +654,7 @@ test("puts all session metadata before the first turn and preserves long working
   draw(90);
   ui.key("right");
   const frame = draw(90);
-  const firstTurn = frame.indexOf("Message 1");
+  const firstTurn = frame.indexOf("┃ ›");
   for (const label of [
     id,
     "acp-review",
@@ -680,7 +685,7 @@ test("puts all session metadata before the first turn and preserves long working
   expect(frame).toMatch(/│ Directories +│\n│ Project +\/caller/);
   const firstPrompt = frame.indexOf(view.turns[0].prompt);
   expect(firstPrompt).toBeGreaterThan(firstTurn);
-  expect(frame.indexOf("Answer")).toBeGreaterThan(firstPrompt);
+  expect(frame.indexOf(turn.response)).toBeGreaterThan(firstPrompt);
   for (const width of [80, 100, 120]) {
     const wide = draw(width);
     expect(wide).toMatch(/Harness test {3}Model example {3}Effort medium/);
@@ -949,4 +954,150 @@ test("steps to the previous or next listed session while details stay open", () 
   expect(
     Bun.stripANSI(dashboard.render([sessions[0]], "Offline", 100, 30, 0)),
   ).not.toContain("session  ");
+});
+
+test.each([
+  [
+    "Invalid record in the selected turn journal.",
+    "0.4.9",
+    "incompatible",
+    true,
+  ],
+  ["Invalid record in the selected turn journal.", "0.5.0", "error", true],
+  ["Session not found.", "0.4.9", "error", false],
+])(
+  "journal compatibility: %s (%s)",
+  async (diagnostic, version, kind, probe) => {
+    const calls: string[][] = [];
+    const reader = createTurnReader(
+      { kind: "all" },
+      () => {},
+      (argv) => {
+        calls.push(argv);
+        return childFor(
+          argv[0] === "--version"
+            ? `console.log(${JSON.stringify(version)})`
+            : `console.error(${JSON.stringify(diagnostic)});process.exit(1)`,
+        );
+      },
+    );
+    try {
+      reader.inspect(first);
+      await until(() => reader.view?.kind === kind);
+      expect(calls.some((args) => args[0] === "--version")).toBe(probe);
+    } finally {
+      await reader.close();
+    }
+  },
+);
+
+test("bundled snapshot preserves setup-only runs, terminal states and selection time", async () => {
+  const home = await mkdtemp(join(tmpdir(), "timeline-"));
+  const parent = {
+    ...first,
+    id: crypto.randomUUID(),
+    status: "failed",
+    startedAt: turn.startedAt,
+  };
+  const child = {
+    ...parent,
+    id: crypto.randomUUID(),
+    resumedFromSessionId: parent.id,
+    status: "completed",
+  };
+  const calls: string[][] = [];
+  const reader = createTurnReader(
+    { kind: "all" },
+    () => {},
+    (argv) => {
+      calls.push(argv);
+      return Bun.spawn(
+        [
+          process.execPath,
+          require
+            .resolve("@losoft/taube/package.json")
+            .replace(/package\.json$/, "dist/cli.js"),
+          ...argv,
+        ],
+        {
+          env: { ...process.env, LOSOFT_TAUBE_HOME: home },
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+    },
+  );
+  try {
+    await mkdir(join(home, "turns"));
+    await mkdir(join(home, "sessions"));
+    for (const run of [parent, child]) {
+      await Bun.write(
+        join(home, "sessions", `${run.id}.json`),
+        JSON.stringify({ session: run }),
+      );
+      const entries: unknown[] = [
+        {
+          type: "text",
+          number: 0,
+          at: turn.startedAt,
+          text: run === parent ? "Connecting" : "Reconnected",
+        },
+      ];
+      if (run === child)
+        entries.push(
+          {
+            type: "start",
+            number: 1,
+            startedAt: turn.startedAt,
+            prompt: "Review",
+          },
+          { type: "text", number: 1, at: turn.startedAt, text: "Done" },
+          {
+            type: "end",
+            number: 1,
+            finishedAt: turn.startedAt,
+            status: "completed",
+            stopReason: "end_turn",
+          },
+        );
+      await Bun.write(
+        join(home, "turns", `${run.id}.ndjson`),
+        `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`,
+      );
+    }
+    reader.inspect(child, [parent, child]);
+    await until(() => reader.view?.kind === "ready");
+    expect(calls).toEqual([
+      ["sessions", "turns", parent.id, "--all"],
+      ["sessions", "turns", child.id, "--watch", "--all"],
+    ]);
+    const dashboard = createDashboard({ dateTimeFormat: "en-GB" });
+    const draw = (since?: string) =>
+      Bun.stripANSI(
+        dashboard.render(
+          [
+            projectSession(child, {
+              selection: { confirmedAt: since, confirmed: { effort: "high" } },
+            }),
+          ],
+          "Offline",
+          102,
+          70,
+          Date.parse(turn.startedAt),
+          reader.view,
+        ),
+      );
+    draw();
+    dashboard.key("enter");
+    expect(draw()).not.toContain("(since");
+    const screen = draw(turn.startedAt);
+    expect(screen).toContain("Effort high (since 10:00)");
+    expect(screen).toMatch(
+      /Connecting[\s\S]*✗ failed[\s\S]*Reconnected[\s\S]*┃ › Review[\s\S]*Done[\s\S]*✓ completed/,
+    );
+  } finally {
+    await reader.close();
+    await rm(home, { recursive: true, force: true });
+  }
 });

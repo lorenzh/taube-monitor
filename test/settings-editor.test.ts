@@ -217,9 +217,9 @@ test("shortcut edits use the effective prompt keys and restore implicit fallback
   });
   click(editor, "Shortcuts");
   const shortcuts = frameLines(editor).join("\n");
-  expect(shortcuts).toMatch(/Toggle turn +P /);
-  expect(shortcuts).toMatch(/Next turn +\(no keys\)/);
-  click(editor, "Toggle turn");
+  expect(shortcuts).toMatch(/Toggle item +P /);
+  expect(shortcuts).toMatch(/Next message +\(no keys\)/);
+  click(editor, "Toggle item");
   expect(frameLines(editor).join("\n")).toContain("Remove P");
   click(editor, "Add key");
   editor.key("x");
@@ -327,4 +327,22 @@ test("render keeps selection visible and clips terminal cells even after a save 
   }
   expect(editor.render(0, 5)).toBe("");
   expect(editor.key("Ctrl+s")).toBe("save");
+});
+
+test("F2 captures Shift+Tab and preserves explicit Space bindings", () => {
+  const editor = createSettingsEditor({
+    bindings: { previousPrompt: "u", help: "Space", toggleDetails: "v" },
+  });
+  click(editor, "Shortcuts");
+  click(editor, "Previous message");
+  click(editor, "Add key");
+  editor.key("Shift+Tab");
+  const bindings = resolveMonitorConfig(editor.draft()).bindings;
+  expect(bindings.byAction.previousPrompt).toEqual(["u", "Shift+Tab"]);
+  expect(bindings.byAction.toggleDetails).toEqual(["v"]);
+  expect(bindings.byAction.help).toEqual(["Space"]);
+  expect(
+    resolveMonitorConfig({ bindings: { help: "Space" } }).bindings.byAction
+      .toggleDetails,
+  ).toEqual(["Enter"]);
 });

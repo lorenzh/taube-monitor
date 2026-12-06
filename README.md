@@ -47,7 +47,7 @@ An empty live list means no local Taube sessions yet, and the demo shows sample 
 
 - Find running and finished sessions. Search the list or filter by status, agent, dispatcher or caller. [Session list](docs/terminal-monitor.md#session-list)
 - Check the session’s caller, working directory and model. [Session details](docs/terminal-monitor.md#session-details)
-- Read prompts and answers as turns arrive. Linked runs share one conversation. [Transcript](docs/terminal-monitor.md#read-a-transcript)
+- Follow your messages, tool calls, permission decisions and answers in one timeline. Linked runs share one conversation. [Transcript](docs/terminal-monitor.md#read-a-transcript)
 - Ask Taube to stop the selected live run. [Stop a run](docs/terminal-monitor.md#stop-a-run)
 - Turn saved Taube events into a Markdown or JSON summary. [Reports](docs/terminal-monitor.md#export-a-report)
 - See a session count in Claude Code and inspect sessions for the current conversation. [Claude Code plugin](docs/claude-code-plugin.md)
@@ -59,13 +59,16 @@ An empty live list means no local Taube sessions yet, and the demo shows sample 
 
 | Key | Action |
 | --- | --- |
-| ↑ / ↓ | Select a session or turn |
-| Enter | Open a session or expand a turn |
+| ↑ / ↓ | Select a session or expandable timeline item |
+| Enter / Space | Open a session or toggle a long message or tool group |
+| Tab / Shift+Tab | Jump to your next or previous message |
 | Esc | Go back |
 | / | Search sessions |
 | ? | Show the active shortcuts |
 | F2 | Change settings |
 | q | Quit the monitor |
+
+![Session timeline with an expanded tool group](docs/details.png)
 
 Use F2 to change the theme, columns or shortcuts. Press Ctrl+S to save.
 See the [full keyboard reference](docs/terminal-monitor.md#keyboard-shortcuts).

@@ -176,6 +176,9 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).toContain("taube-monitor report [--json] [FILE]");
     expect(help.stdout).toContain("~/.taube/monitor/config.json");
     expect(help.stdout).toContain("LOSOFT_TAUBE_HOME");
+    expect(help.stdout).toContain(
+      "Tab and Shift+Tab jump to your next and previous messages",
+    );
     expect(help.stdout).toContain("or the installed Taube dependency");
     expect(help.stdout).not.toContain("requires taube on PATH");
     expect(help.stdout).not.toContain("LOSOFT_TABE_HOME");

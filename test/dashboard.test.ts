@@ -603,9 +603,9 @@ test("searches the full ACP ID, Taube ID, alias, dispatcher and harness case-ins
     expect(ui.draw(data)).not.toContain("visible");
   }
   ui.key("?");
-  const help = ui.draw(data, 84, 26);
+  const help = ui.draw(data, 84, 55);
   expect(help).toMatch(
-    /Search ACP ID, Taube ID, alias, caller, dispatcher or harness/,
+    /Search ACP ID, Taube ID, alias, caller, dispatcher or[\s\S]*harness/,
   );
   expect(help).toContain("Clear all filters");
 });

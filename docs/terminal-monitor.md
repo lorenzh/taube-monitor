@@ -64,23 +64,15 @@ show **Confirmed model**. If the harness reports context usage, the top of the
 details shows the percentage and exact token counts. A slim gauge appears
 alongside them when space permits.
 
-![Session details at 100 × 38, including context occupancy, the caller project, and distinct prompt and answer sections](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
+![Session details showing the timestamped conversation and tool group](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
 ## Read a transcript
 
-Each turn header shows its message number, status and local start time.
-Prompts are indented. Answers use the full text width under an **Answer** heading.
-Follow-up messages appear with their delivery state. Press `m` to switch between
-formatted and plain text.
+The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
 
-A resume or continuation adds its turns to the same conversation in the
-terminal monitor. Linked runs within the selected scope share one row and a
-single turn sequence. The row shows the latest run's status. An expanded turn
-shows which Taube run recorded it when the conversation spans several runs.
+Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Linked Taube runs share one timeline and keep their setup events. The header shows when the current selection took effect if Taube supplies that time.
 
-A single turn always shows its full prompt and answer. When you open a conversation with several turns, the running turn starts expanded. If all turns are finished, the newest starts expanded. Each collapsed header shows `Message n`, its status, the local start time and a one-line prompt preview. A timestamp from an earlier day also includes the date. `▸` marks a collapsed turn, `▾` an expanded turn, and `›` the keyboard focus. You can open several turns at once.
-
-Use Page Up, Page Down or the mouse wheel to read long turns. When a new turn arrives, it opens without moving your focus or closing the turn you are reading. Leaving details resets the disclosure choices.
+Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items.
 
 While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again. The session header stays above the turns while at least ten rows remain for them.
 
@@ -102,7 +94,7 @@ These keys apply to the default preset.
 
 | Input | Action |
 | --- | --- |
-| ↑ / ↓ or k / j | Select the previous or next session or turn. Scroll by line in single-turn details |
+| ↑ / ↓ or k / j | Select the previous or next session or expandable item |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
 | Home / End or ⇧↑ / ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
 | → or click a session | Open its details |
@@ -111,9 +103,9 @@ These keys apply to the default preset.
 | / | Search by Taube ID, linked Taube run IDs, ACP ID, alias, caller, dispatcher, or target harness |
 | c | Clear the filters |
 | m | Toggle formatted and plain prompts and answers |
-| Enter | Open session details, or toggle the focused turn in a multi-turn session |
-| p or click a turn header | Toggle the focused or clicked turn |
-| Tab | Focus the next turn, wrapping from last to first |
+| Enter / Space | Open session details or toggle the focused item |
+| p or click an expandable item | Toggle a long message or tool group |
+| Tab / Shift+Tab | Jump to your next or previous message, wrapping at either end |
 | ⇧← / ⇧→ | Show the previous or next session in the filtered list while details stay open |
 | F2 | Open the settings dialog |
 | F3 or click **F3 Stop** | Ask to stop the selected live run |
@@ -125,7 +117,7 @@ A page in the overview is the number of session rows visible in the selected gro
 The mouse wheel scrolls the active view. Shift with an arrow, page, Home or End
 key acts like the plain key unless you bind it in the settings.
 
-All three presets support Enter, p and Tab. Under **F2 → Shortcuts**, use **Open details / toggle turn**, **Toggle turn** and **Next turn** to remap them. Existing `toggleDetails`, `togglePrompt` and `nextPrompt` config bindings still apply. If p or Tab is already assigned, the monitor tries P or n respectively. Keyboard help shows **Unbound** if the fallback is also taken.
+All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to change **Open details / toggle item**, **Toggle item**, **Next message** or **Previous message**. An existing Space binding takes precedence over the preset toggle. If p or Tab is already assigned, the monitor tries P or n respectively.
 
 ## Settings
 
@@ -157,7 +149,7 @@ If there is no config in Taube home, the monitor reads the old `taube-monitor/co
 
 ### Themes
 
-In **F2 → General → Theme**, press Enter or Space to preview the next palette. Ctrl-S saves the selection and Esc restores the previous one. The live monitor and demo both start with **dark** unless you have saved a theme. Choose **default** to use your terminal's colors and background. **light** and **dark** set both the text and the background. Projects and harnesses have matching colors in the table and session details. Prompt and answer headings have separate colors, and keyboard shortcuts are highlighted in gold in the light and dark themes. The monitor respects `NO_COLOR`.
+In **F2 → General → Theme**, press Enter or Space to preview the next palette. Ctrl-S saves the selection and Esc restores the previous one. The live monitor and demo both start with **dark** unless you have saved a theme. Choose **default** to use your terminal's colors and background. **light** and **dark** set both the text and the background. Projects and harnesses have matching colors in the table and session details. Your messages have a colored bar, and keyboard shortcuts are highlighted in gold in the light and dark themes. The monitor respects `NO_COLOR`.
 
 To add a theme, create a JSON, YAML or YML file in the `themes/` directory inside Taube home (`~/.taube/themes/` by default). Reopen F2 to discover it. The filename without its extension is the name in the picker. Use letters, digits, underscores or hyphens and choose a unique name. The three built-in names are reserved.
 

@@ -13,7 +13,41 @@ export function scopeArgs(scope: WatchScope) {
     : [`--${scope.kind}`];
 }
 
+type Change = { from: string | null; to: string | null };
+export type TurnEvent =
+  | { type: "text"; at: string; text: string }
+  | { type: "selection"; at: string; model?: Change; effort?: Change }
+  | {
+      type: "permission";
+      at: string;
+      requestId: string;
+      description: string;
+      outcome: string;
+      decidedBy?: string | null;
+      decidedAt?: string | null;
+      expiresAt?: string | null;
+      optionKind?: string | null;
+    }
+  | {
+      type: "tool";
+      toolCallId: string;
+      kind: string;
+      title: string;
+      status: string;
+      startedAt: string;
+      finishedAt: string | null;
+    };
+type RunHistory = {
+  id: string;
+  status: string;
+  startedAt?: string;
+  finishedAt?: string;
+  runEvents?: TurnEvent[];
+};
 type Delivery = {
+  runId?: string;
+  queuedAt?: string;
+  prompt?: string;
   messageId: string;
   status: "queued" | "delivered" | "discarded" | "unknown";
   turnNumber: number | null;
@@ -29,21 +63,92 @@ export type Turn = {
   stopReason: string | null;
   prompt: string;
   response: string;
+  events?: TurnEvent[];
+  omittedEvents?: number;
+  firstOutputAt?: string | null;
 };
 
 export type Transcript = { sessionId: string } & (
   | {
       kind: "ready";
       turns: Turn[];
+      runs?: RunHistory[];
+      runEvents?: TurnEvent[];
       messages?: Delivery[];
       incomplete?: boolean;
     }
-  | { kind: "loading" | "unavailable" | "unsupported" | "error" }
+  | {
+      kind:
+        | "loading"
+        | "unavailable"
+        | "unsupported"
+        | "incompatible"
+        | "error";
+    }
 );
+
+function optionalString(value: unknown) {
+  return value == null || typeof value === "string";
+}
+
+function isEvent(value: unknown): value is TurnEvent {
+  if (!isObject(value)) return false;
+  if (value.type === "tool")
+    return (
+      ["toolCallId", "kind", "title", "status", "startedAt"].every(
+        (key) => typeof value[key] === "string",
+      ) && optionalString(value.finishedAt)
+    );
+  if (typeof value.at !== "string") return false;
+  if (value.type === "text") return typeof value.text === "string";
+  if (value.type === "permission")
+    return (
+      typeof value.description === "string" &&
+      typeof value.outcome === "string" &&
+      typeof value.requestId === "string" &&
+      ["optionKind", "decidedBy", "decidedAt", "expiresAt"].every((key) =>
+        optionalString(value[key]),
+      )
+    );
+  return (
+    value.type === "selection" &&
+    [value.model, value.effort].every(
+      (change) =>
+        change === undefined ||
+        (isObject(change) &&
+          optionalString(change.from) &&
+          optionalString(change.to)),
+    )
+  );
+}
+// Keep additive journal events (including plan updates) out of the timeline.
+function normalizeEvents(
+  record: Record<string, unknown>,
+  key: "events" | "runEvents",
+) {
+  const events = record[key];
+  if (events === undefined) return true;
+  if (!Array.isArray(events)) return false;
+  const known: TurnEvent[] = [];
+  for (const event of events) {
+    if (!isObject(event) || typeof event.type !== "string") return false;
+    if (!["tool", "permission", "text", "selection"].includes(event.type))
+      continue;
+    if (!isEvent(event)) return false;
+    known.push(event);
+  }
+  record[key] = known;
+  return true;
+}
 
 function isTurn(value: unknown, index: number): value is Turn {
   return (
     isObject(value) &&
+    normalizeEvents(value, "events") &&
+    (value.omittedEvents === undefined ||
+      (typeof value.omittedEvents === "number" &&
+        Number.isSafeInteger(value.omittedEvents) &&
+        value.omittedEvents >= 0)) &&
     value.number === index + 1 &&
     (value.messageId === undefined || typeof value.messageId === "string") &&
     typeof value.startedAt === "string" &&
@@ -58,6 +163,8 @@ function isTurn(value: unknown, index: number): value is Turn {
 function isDelivery(value: unknown): value is Delivery {
   return (
     isObject(value) &&
+    (value.prompt === undefined || typeof value.prompt === "string") &&
+    (value.queuedAt === undefined || typeof value.queuedAt === "string") &&
     typeof value.messageId === "string" &&
     (value.status === "queued" ||
       value.status === "delivered" ||
@@ -76,6 +183,7 @@ function parseSnapshot(line: string, sessionId: string): Transcript {
     !isObject(value) ||
     value.sessionId !== sessionId ||
     typeof value.available !== "boolean" ||
+    !normalizeEvents(value, "runEvents") ||
     !Array.isArray(value.turns) ||
     !value.turns.every(isTurn) ||
     (value.messages !== undefined &&
@@ -88,6 +196,9 @@ function parseSnapshot(line: string, sessionId: string): Transcript {
         sessionId,
         kind: "ready",
         turns: value.turns,
+        ...(value.runEvents
+          ? { runEvents: value.runEvents as TurnEvent[] }
+          : {}),
         ...(value.messages ? { messages: value.messages } : {}),
       }
     : { sessionId, kind: "unavailable" };
@@ -129,7 +240,7 @@ function unsupported(text: string) {
 
 // Drain stderr concurrently, retaining only enough to recognize old CLIs.
 // Neither diagnostic text nor parser exceptions enter the dashboard.
-async function unsupportedStderr(stream: ReadableStream<Uint8Array>) {
+async function outputPrefix(stream: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
   let prefix = "";
   for await (const chunk of stream) {
@@ -139,7 +250,7 @@ async function unsupportedStderr(stream: ReadableStream<Uint8Array>) {
       });
     }
   }
-  return unsupported(prefix);
+  return prefix;
 }
 
 function spawnTurns(argv: string[]) {
@@ -150,6 +261,26 @@ function spawnTurns(argv: string[]) {
     stdout: "pipe",
     stderr: "pipe",
   });
+}
+
+async function predatesTimeline(spawn: typeof spawnTurns, signal: AbortSignal) {
+  const child = spawn(["--version"]);
+  const stop = () => child.kill("SIGKILL");
+  const timeout = setTimeout(stop, 2000);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const [version, , code] = await Promise.all([
+      outputPrefix(child.stdout),
+      outputPrefix(child.stderr),
+      child.exited,
+    ]);
+    return code === 0 && Bun.semver.order(version.trim(), "0.5.0") < 0;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 async function watchTurns(
@@ -177,7 +308,7 @@ async function watchTurns(
     escalation = setTimeout(() => child.kill("SIGKILL"), 250);
   }
   signal.addEventListener("abort", stop, { once: true });
-  const diagnostic = unsupportedStderr(child.stderr).catch(() => false);
+  const diagnostic = outputPrefix(child.stderr).catch(() => "");
   let received = false;
   let invalid = false;
   let oldCli = false;
@@ -200,10 +331,21 @@ async function watchTurns(
     clearTimeout(escalation);
     signal.removeEventListener("abort", stop);
     if (!signal.aborted && (exit !== 0 || !received || invalid)) {
-      publish({
-        sessionId,
-        kind: !received && (oldCli || oldDiagnostic) ? "unsupported" : "error",
-      });
+      let kind: "incompatible" | "unsupported" | "error" =
+        !received && (oldCli || unsupported(oldDiagnostic))
+          ? "unsupported"
+          : "error";
+      if (
+        exit !== 0 &&
+        /Invalid record in the selected turn journal\./i.test(oldDiagnostic) &&
+        (await predatesTimeline(spawn, signal))
+      )
+        kind = "incompatible";
+      if (!signal.aborted)
+        publish({
+          sessionId,
+          kind,
+        });
     }
   }
 }
@@ -261,6 +403,35 @@ export function sampleTranscript(session: MonitorSession): Transcript {
           : new Date(start + (index + 1) * 1000).toISOString(),
         status,
         prompt,
+        ...(session.id === "sample-01" && index === 0
+          ? {
+              events: [
+                {
+                  type: "tool",
+                  toolCallId: "lookup",
+                  kind: "read",
+                  title: "src/catalog.ts",
+                  status: "completed",
+                  startedAt: new Date(start).toISOString(),
+                  finishedAt: new Date(start + 500).toISOString(),
+                },
+                {
+                  type: "tool",
+                  toolCallId: "check",
+                  kind: "execute",
+                  title: "bun test",
+                  status: "completed",
+                  startedAt: new Date(start + 500).toISOString(),
+                  finishedAt: new Date(start + 1000).toISOString(),
+                },
+                {
+                  type: "text",
+                  at: new Date(start + 1000).toISOString(),
+                  text: answer,
+                },
+              ] satisfies TurnEvent[],
+            }
+          : {}),
         response:
           status === "running"
             ? answer.split(" ").slice(0, 3).join(" ")
@@ -346,9 +517,11 @@ function combinedTranscript(
   ids: string[],
   snapshots: ReadonlyMap<string, Transcript>,
   missingAncestor: boolean,
+  sessions: readonly MonitorSession[],
 ): Transcript {
   const turns: Turn[] = [];
   const messages: Delivery[] = [];
+  const runs: RunHistory[] = [];
   let ready = false;
   let incomplete = missingAncestor;
   for (const id of ids) {
@@ -358,6 +531,16 @@ function combinedTranscript(
       continue;
     }
     ready = true;
+    const run = sessions.find((session) => session.id === id);
+    if (run)
+      runs.push({
+        id,
+        status: run.status,
+        startedAt: run.startedAt,
+        finishedAt: run.finishedAt,
+        runEvents: snapshot.runEvents,
+      });
+
     const offset = turns.length;
     for (const turn of snapshot.turns)
       turns.push({
@@ -368,6 +551,7 @@ function combinedTranscript(
     for (const message of snapshot.messages ?? [])
       messages.push({
         ...message,
+        runId: id,
         turnNumber:
           message.turnNumber === null ? null : offset + message.turnNumber,
       });
@@ -382,6 +566,7 @@ function combinedTranscript(
     sessionId,
     kind: "ready",
     turns,
+    runs,
     ...(messages.length ? { messages } : {}),
     ...(incomplete ? { incomplete: true } : {}),
   };
@@ -412,8 +597,22 @@ export function createTurnReader(
       conversation?.incomplete === next?.incomplete &&
       conversation?.ids.length === next?.ids.length &&
       next?.ids.every((id, i) => conversation?.ids[i] === id)
-    )
+    ) {
+      if (view?.kind === "ready" && view.runs && sessions) {
+        const previous = view.runs;
+        const runs = previous.map((run) => {
+          const latest = sessions.find((s) => s.id === run.id);
+          return latest &&
+            (run.status !== latest.status ||
+              run.finishedAt !== latest.finishedAt)
+            ? { ...run, status: latest.status, finishedAt: latest.finishedAt }
+            : run;
+        });
+        if (runs.some((run, i) => run !== previous[i]))
+          view = { ...view, runs };
+      }
       return;
+    }
     conversation = next;
     controller?.abort();
     controller = undefined;
@@ -436,7 +635,13 @@ export function createTurnReader(
       view =
         next.ids.length === 1 && !next.incomplete
           ? snapshot
-          : combinedTranscript(sessionId, next.ids, snapshots, next.incomplete);
+          : combinedTranscript(
+              sessionId,
+              next.ids,
+              snapshots,
+              next.incomplete,
+              knownSessions ?? [session],
+            );
       redraw();
     };
     // A replacement may start only after the previous child has exited.

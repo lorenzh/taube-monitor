@@ -68,6 +68,7 @@ export const commands = {
   transcriptMode: "m",
   togglePrompt: "p",
   nextPrompt: "tab",
+  previousPrompt: "previoustab",
   previousSession: "previoussession",
   nextSession: "nextsession",
   help: "?",
@@ -103,7 +104,7 @@ const defaults: Bindings = {
   moveUp: ["Up", "k"],
   moveDown: ["Down", "j"],
   openDetails: ["Right"],
-  toggleDetails: ["Enter"],
+  toggleDetails: ["Enter", "Space"],
   back: ["Left"],
   pageUp: ["PageUp"],
   pageDown: ["PageDown"],
@@ -118,6 +119,7 @@ const defaults: Bindings = {
   transcriptMode: ["m"],
   togglePrompt: ["p"],
   nextPrompt: ["Tab"],
+  previousPrompt: ["Shift+Tab"],
   previousSession: ["Shift+Left"],
   nextSession: ["Shift+Right"],
   help: ["?"],
@@ -170,6 +172,7 @@ const namedKeys = new Map([
 ]);
 
 const shiftedNavigation = new Set([
+  "tab",
   "up",
   "down",
   "left",
@@ -241,6 +244,13 @@ export function keysForDraft({
   for (const [action, keys] of Object.entries(bindings))
     byAction[action as ShortcutAction] = Array.isArray(keys) ? keys : [keys];
 
+  const assigned = Object.values(bindings)
+    .flatMap((keys) => (Array.isArray(keys) ? keys : [keys]))
+    .map(normalizeKey);
+  if (!bindings.toggleDetails && assigned.includes("Space"))
+    byAction.toggleDetails = ["Enter"];
+  if (!bindings.previousPrompt && assigned.includes("Shift+Tab"))
+    byAction.previousPrompt = [];
   // Only these implicit shortcuts yield. Every other assignment keeps its
   // keys so duplicate validation can report conflicts as before.
   for (const [action, fallback] of shortcutFallbacks) {
