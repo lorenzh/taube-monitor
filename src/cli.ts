@@ -4,6 +4,7 @@ import { version } from "../package.json";
 import {
   applyEvent,
   InvalidEventError,
+  isKnownStatus,
   readEvents,
   type Session,
   statuses,
@@ -23,7 +24,9 @@ function reportFor(sessions: Map<string, Session>) {
   const sorted = Array.from(sessions.values()).sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
-  for (const session of sorted) counts[session.status]++;
+  for (const { status } of sorted) {
+    if (isKnownStatus(status)) counts[status]++;
+  }
   return { total: sorted.length, counts, sessions: sorted };
 }
 
@@ -52,7 +55,7 @@ function markdown(report: ReturnType<typeof reportFor>) {
     "| --- | --- | --- |",
     ...report.sessions.map(
       ({ id, target, status }) =>
-        `| ${cell(id)} | ${cell(target)} | ${status} |`,
+        `| ${cell(id)} | ${cell(target)} | ${cell(status)} |`,
     ),
   ].join("\n");
 }
