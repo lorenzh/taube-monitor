@@ -32,6 +32,6 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "@losoft/taube": "~0.4.1"
+    "@losoft/taube": "~0.5.0"
   }
 }
