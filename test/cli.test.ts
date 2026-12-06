@@ -12,7 +12,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dependencies, version } from "../package.json";
+import { version as taubeVersion } from "@losoft/taube/package.json";
+import { version } from "../package.json";
 
 const root = join(import.meta.dir, "..");
 const home = mkdtempSync(join(tmpdir(), "taube-monitor-cli-home-"));
@@ -474,7 +475,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       join(fixture, "package.json"),
       JSON.stringify({
         name: "@losoft/taube",
-        version: dependencies["@losoft/taube"],
+        version: taubeVersion,
         bin: { taube: "fixture.cjs" },
       }),
     );
@@ -483,7 +484,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       `#!/usr/bin/env node
 const { writeSync } = require("node:fs");
 if (process.argv[2] === "--version") {
-  writeSync(1, ${JSON.stringify(dependencies["@losoft/taube"])});
+  writeSync(1, ${JSON.stringify(taubeVersion)});
 } else if (process.argv.slice(2).join(" ") === "sessions watch --all") {
   writeSync(1, JSON.stringify({ type: "snapshot", sessions: [] }) + "\\n");
   setInterval(() => {}, 1000);
