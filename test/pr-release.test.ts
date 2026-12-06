@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nextVersion } from "../scripts/version";
@@ -78,6 +85,120 @@ console.log(JSON.stringify(responses[endpoint]));
 }
 
 const repository = `repos/${repo}`;
+
+test.each([false, true])(
+  "dispatches release checks only with notes (has changes: %j)",
+  (hasChanges) => {
+    const cwd = mkdtempSync(join(tmpdir(), "monitor-release-sync-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    try {
+      git("init", "--initial-branch=main");
+      git("config", "user.name", "Release Test");
+      git("config", "user.email", "test@example.com");
+      git("remote", "add", "origin", ".");
+      const plugin = "plugins/taube-monitor/.claude-plugin";
+      mkdirSync(join(cwd, plugin), { recursive: true });
+      for (const file of ["package.json", `${plugin}/plugin.json`]) {
+        writeFileSync(join(cwd, file), '{"version":"0.7.0"}\n');
+      }
+      git("add", ".");
+      git("commit", "-m", "chore: release v0.7.0");
+      git("tag", "v0.7.0");
+      if (hasChanges)
+        git("commit", "--allow-empty", "-m", "fix: synthetic change");
+      const snapshot = git("rev-parse", "HEAD");
+      const realGit = Bun.which("git");
+      if (!realGit) throw new Error("Expected git on PATH");
+      writeFileSync(
+        join(cwd, "git"),
+        `#!/bin/sh
+if [ "$1" = push ]; then exit 0; fi
+exec "$FIXTURE_GIT" "$@"
+`,
+        { mode: 0o755 },
+      );
+      writeFileSync(
+        join(cwd, "gh"),
+        `#!/usr/bin/env bun
+import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const endpoint = args[3];
+if (args[1] === "--paginate") {
+  console.log(JSON.stringify([[{ tag_name: "v0.7.0", draft: false, prerelease: false }]]));
+} else if (args[2] === "GET" && endpoint.includes("/pulls?")) {
+  console.log("[]");
+} else if (args[2] === "POST" && endpoint.endsWith("/pulls")) {
+  const draft = args.includes("draft=true");
+  appendFileSync("calls", JSON.stringify({ draft, body: args.find((arg) => arg.startsWith("body=")).slice(5) }) + "\\n");
+  console.log(JSON.stringify({ number: 35, draft }));
+} else if (args[2] === "POST" && endpoint.endsWith("/dispatches")) {
+  const workflow = endpoint.split("/").at(-2);
+  const payload = await Bun.file(args[5]).json();
+  appendFileSync("calls", JSON.stringify({ workflow, ...payload }) + "\\n");
+} else {
+  throw new Error("Unexpected request: " + args.join(" "));
+}
+`,
+        { mode: 0o755 },
+      );
+
+      const script = join(import.meta.dir, "../.github/scripts/release-pr.ts");
+      const sync = Bun.spawnSync([process.execPath, script, "sync"], {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: `${cwd}:${process.env.PATH}`,
+          FIXTURE_GIT: realGit,
+          GITHUB_REPOSITORY: repo,
+          GH_TOKEN: "synthetic",
+        },
+      });
+      expect(sync.stderr.toString()).not.toContain("error:");
+      expect(sync.exitCode).toBe(0);
+      const [pull, ...dispatches] = readFileSync(join(cwd, "calls"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      const releaseHead = git("rev-parse", "HEAD");
+      expect(pull.draft).toBe(!hasChanges);
+      if (hasChanges) {
+        expect(pull.body).toContain("synthetic change");
+        expect(dispatches).toEqual([
+          {
+            workflow: "ci.yml",
+            ref: "main",
+            inputs: { pull_request: "35", head_sha: releaseHead },
+          },
+          {
+            workflow: "pr-title-status.yml",
+            ref: "main",
+            inputs: { head_sha: releaseHead },
+          },
+        ]);
+        const verify = Bun.spawnSync(
+          [
+            process.execPath,
+            script,
+            "verify",
+            snapshot,
+            releaseHead,
+            "release",
+          ],
+          { cwd },
+        );
+        expect(verify.stderr.toString()).toBe("");
+        expect(verify.exitCode).toBe(0);
+      } else {
+        expect(pull.body).toBe("Release bump: patch\n\nNo changes yet.");
+        expect(dispatches.map((dispatch) => dispatch.workflow)).toEqual([]);
+      }
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  },
+);
+
 const prEndpoint = `${repository}/pulls/12`;
 const statusEndpoint = `${repository}/statuses/${head}`;
 test("guard posts a successful result on the current dispatch head", () => {

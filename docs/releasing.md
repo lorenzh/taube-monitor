@@ -39,9 +39,10 @@ Edit the remaining PR's title to refresh the status on the same SHA.
 ## Release pull request
 
 Leave versions and `CHANGELOG.md` to the release workflow. Each push to `main`
-refreshes the same bot-owned PR from `release/next` and dispatches CI and title
-checks. The PR contains the next version and notes for every change since the
-last published release. A PR with an empty release range stays a draft.
+refreshes the same bot-owned PR from `release/next`. The PR contains the next
+version and notes for every change since the last published release. The
+workflow dispatches CI and title checks only when the release has notes.
+A PR with an empty release range stays a draft.
 
 To change the next version, run **Release** from `main` with `bump` set to
 `patch`, `minor`, or `major`. The selection persists on the release branch
