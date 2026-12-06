@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
+  type DashboardOptions,
   defaultBindings,
   keyId,
   loadSettingsDocument,
@@ -409,7 +410,7 @@ test("loads without creating directories and round-trips repeated saves", () =>
       columns: ["status", "started"],
     });
     expect((await loadSettingsDocument()).draft).toEqual(second.draft);
-    expect(await readMonitorConfig()).toEqual(second.options);
+    expect<DashboardOptions>(await readMonitorConfig()).toEqual(second.options);
     expect(readdirSync(directory)).toEqual(["config.json"]);
   }));
 
@@ -425,7 +426,7 @@ test("loads old settings with the system format and persists a validated date/ti
     });
     expect(saved.options.dateTimeFormat).toBe("en-GB");
     expect((await loadSettingsDocument()).draft.dateTimeFormat).toBe("en-GB");
-    expect(await readMonitorConfig()).toEqual(saved.options);
+    expect<DashboardOptions>(await readMonitorConfig()).toEqual(saved.options);
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
       mouseEnabled: false,
       dateTimeFormat: "en-GB",
@@ -447,7 +448,11 @@ test.each(["taube-monitor", "flugbuch"])(
       const original =
         '{"preset":"vim","bindings":{"quit":"x"},"columns":["destination","flight","status"]}';
       writeFileSync(legacy, original);
-      const columns = ["directory", "alias", "status"];
+      const columns: SettingsDraft["columns"] = [
+        "directory",
+        "alias",
+        "status",
+      ];
       const document = await loadSettingsDocument("emacs");
       expect(document.draft).toEqual({
         preset: "emacs",
@@ -586,7 +591,9 @@ test.each([false, true])(
       expect(failures[0]?.reason.message).toMatch(
         /changed outside the editor|already being saved/,
       );
-      expect((await loadSettingsDocument()).draft).toEqual(winner?.value.draft);
+      expect<SettingsDraft | undefined>(
+        (await loadSettingsDocument()).draft,
+      ).toEqual(winner?.value.draft);
       expect(readFileSync(legacy, "utf8")).toBe(original);
       expect(readdirSync(directory)).toEqual(["config.json"]);
     }),

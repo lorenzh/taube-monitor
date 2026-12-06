@@ -71,7 +71,7 @@ export function createSettingsEditor(
   let pageSize = 1;
   const hits = new Map<number, Hit[]>();
 
-  function selectTab(next: Tab) {
+  function selectTab(next: Tab): undefined {
     if (binding) closeBinding();
     if (tab === next) return;
     positions.set(tab, { selected, top });
@@ -136,7 +136,7 @@ export function createSettingsEditor(
     message = "";
   }
 
-  function moveColumn(column: ColumnName, direction: -1 | 1) {
+  function moveColumn(column: ColumnName, direction: -1 | 1): undefined {
     const columns = [...(settings.columns ?? automaticColumns)];
     const index = columns.indexOf(column);
     const target = index + direction;

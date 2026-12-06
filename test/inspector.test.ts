@@ -51,7 +51,10 @@ async function until(predicate: () => boolean) {
 }
 
 test("reads only the inspected ID with the watch scope and drains the final UTF-8 snapshot", async () => {
-  const snapshots = [
+  const snapshots: (Pick<
+    Extract<Transcript, { kind: "ready" }>,
+    "sessionId" | "turns" | "messages"
+  > & { available: boolean })[] = [
     { sessionId: first.id, available: true, turns: [] },
     { sessionId: first.id, available: true, turns: [turn] },
     {

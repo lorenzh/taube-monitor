@@ -20,7 +20,7 @@ export function parseSubject(subject: string) {
   if (!description.trim() || (scope && !scope.trim())) return;
   return {
     type: type as keyof typeof headings,
-    scope,
+    scope: scope as string | undefined,
     breaking: !!breaking,
     description: description.trim(),
   };
