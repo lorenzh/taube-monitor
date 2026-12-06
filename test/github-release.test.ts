@@ -7,7 +7,7 @@ import { headings, parseSubject } from "../.github/scripts/conventional";
 import { createRelease } from "../.github/scripts/github-release";
 
 test("parses every supported type with optional scope and breaking marker", () => {
-  for (const type of Object.keys(headings)) {
+  for (const type of Object.keys(headings) as (keyof typeof headings)[]) {
     for (const scope of ["", "(cli)"]) {
       for (const marker of ["", "!"]) {
         expect(parseSubject(`${type}${scope}${marker}: change`)).toEqual({

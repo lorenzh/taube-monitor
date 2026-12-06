@@ -306,7 +306,7 @@ test("shared head with an invalid fork title on the next page fails", () => {
   expect(result.requests.at(-1)?.body.state).toBe("failure");
 });
 
-test.each([
+test.each<Record<string, unknown>>([
   {},
   { [`${openPulls}1`]: [{ ...pr, head: { ...pr.head, sha: base } }] },
 ])("lookup failure or stale head leaves a blocking status", (responses) => {

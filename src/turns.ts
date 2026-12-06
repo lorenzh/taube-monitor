@@ -93,7 +93,7 @@ function parseSnapshot(line: string, sessionId: string): Transcript {
     : { sessionId, kind: "unavailable" };
 }
 
-async function* snapshotLines(stream: ReadableStream<Uint8Array>) {
+async function* snapshotLines(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
   const parts: string[] = [];
   for await (const chunk of stream.pipeThrough(
     new TextDecoderStream("utf-8", { fatal: true }),
@@ -429,7 +429,7 @@ export function createTurnReader(
     controller = current;
     view = { sessionId, kind: "loading" };
     const snapshots = new Map<string, Transcript>();
-    function publish(snapshot: Transcript) {
+    const publish = (snapshot: Transcript) => {
       if (current.signal.aborted) return;
       snapshots.set(snapshot.sessionId, snapshot);
       if (snapshot.sessionId !== next.ids[next.ids.length - 1]) return;
@@ -438,7 +438,7 @@ export function createTurnReader(
           ? snapshot
           : combinedTranscript(sessionId, next.ids, snapshots, next.incomplete);
       redraw();
-    }
+    };
     // A replacement may start only after the previous child has exited.
     job = job.then(async () => {
       for (const [index, id] of next.ids.entries()) {
