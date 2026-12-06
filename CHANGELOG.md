@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.2
+
+<!-- release-pr patch b3be38c652e5615d07747fe45a7d63136a26bf97 6555fa955fc342e328f1b40ca267f039e0ed5318 -->
+
+## Bug fixes
+
+- group resumes across renamed Taube targets \(#41\) (5cc51fb7)
+- keep watching unknown session statuses \(#43\) (a9911d36)
+- **plugin** · show sessions with unknown statuses \(#47\) (02f2624c)
+
+## Documentation
+
+- make the README friendlier for new users \(#44\) (2dcf139c)
+
+## Build
+
+- **deps** · accept Taube patch releases from 0.4.1 \(#50\) (b3be38c6)
+
+## Continuous integration
+
+- **release** · skip checks for empty release drafts \(#42\) (f5628eeb)
+
+## Chores
+
+- add a TypeScript check \(#48\) (05879b51)
+
 ## 0.7.1
 
 <!-- release-pr patch f546816dedd86b49816caf80a13e7640769ab59b 3aa0be4e5e4d778321043b9a99f119f55eb62937 -->
