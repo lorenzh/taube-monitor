@@ -7,7 +7,7 @@
 | Task | Command |
 |------|---------|
 | Test file | `bun test test/<name>.test.ts` |
-| Lint/format check | `bun run check` |
+| Lint, format, and type checks | `bun run check` |
 | All tests | `bun test` |
 | Report demo | `bun run demo` |
 | Interactive demo (TTY) | `bun src/cli.ts --demo` |
