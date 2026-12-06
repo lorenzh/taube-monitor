@@ -280,11 +280,7 @@ function conversationRuns(
 
   const matching = new Map(
     sessions
-      .filter(
-        (run) =>
-          run.target === selected.target &&
-          run.acpSessionId === selected.acpSessionId,
-      )
+      .filter((run) => run.acpSessionId === selected.acpSessionId)
       .map((run) => [run.id, run]),
   );
   matching.set(selected.id, selected);
