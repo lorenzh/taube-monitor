@@ -5,7 +5,7 @@
     "": {
       "name": "@losoft/taube-monitor",
       "dependencies": {
-        "@losoft/taube": "0.4.1",
+        "@losoft/taube": "~0.4.1",
       },
       "devDependencies": {
         "@biomejs/biome": "2.6.9",
