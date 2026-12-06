@@ -1,5 +1,5 @@
 import { posix, win32 } from "node:path";
-import { type Session, statuses } from "./events.ts";
+import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
 import { createKeyboardHelp, keyLabel } from "./keyboard-help.ts";
 import {
@@ -137,10 +137,14 @@ function finishTime(session: MonitorSession) {
   return Number.isFinite(stamp) ? stamp : -Infinity;
 }
 
+function isFinished(status: string) {
+  return isKnownStatus(status) && status !== "running";
+}
+
 function sessionOrder(a: MonitorSession, b: MonitorSession) {
-  const group = Number(b.status === "running") - Number(a.status === "running");
+  const group = Number(isFinished(a.status)) - Number(isFinished(b.status));
   if (group) return group;
-  if (a.status !== "running") {
+  if (isFinished(a.status)) {
     const newest = finishTime(b) - finishTime(a);
     if (newest) return newest;
   }
@@ -381,7 +385,10 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
-        value: (s) => (cells >= 11 ? s.status : shortStatus[s.status]),
+        value: (s) =>
+          cells < 11 && isKnownStatus(s.status)
+            ? shortStatus[s.status]
+            : clean(s.status),
       };
     case "model":
       return {
@@ -412,8 +419,10 @@ function statusText(
   marked = false,
   focused = false,
 ) {
-  const value = marked ? `${statusMarks[status]} ${text}` : text;
-  return paint(value, focused ? "focus" : status);
+  const known = isKnownStatus(status) ? status : undefined;
+  const value = marked && known ? `${statusMarks[known]} ${text}` : text;
+  const tone = focused ? "focus" : known;
+  return tone ? paint(value, tone) : value;
 }
 
 function sessionRow(
@@ -786,7 +795,11 @@ function detailMetadata(
     ["Confirmed", session.confirmedModel],
   ] as const;
   const status = [
-    ["Status", session.status, session.status],
+    [
+      "Status",
+      session.status,
+      isKnownStatus(session.status) ? session.status : undefined,
+    ],
     ["Duration", elapsed(session, now)],
     [
       "Started",
@@ -1197,13 +1210,13 @@ export function createDashboard(options: DashboardOptions = {}) {
               clean(v).normalize("NFC").toLowerCase().includes(needle),
           )),
     );
-    const firstFinished = visible.findIndex((s) => s.status !== "running");
+    const firstFinished = visible.findIndex((s) => isFinished(s.status));
     const split = firstFinished < 0 ? visible.length : firstFinished;
     activeSessions = visible.slice(0, split);
     finishedSessions = visible.slice(split);
     const totals = { completed: 0, failed: 0, interrupted: 0 };
     for (const { status } of finishedSessions) {
-      if (status !== "running") totals[status]++;
+      if (isFinished(status)) totals[status]++;
     }
     finishedBreakdown = Object.entries(totals)
       .filter(([, count]) => count > 0)
@@ -1608,7 +1621,7 @@ export function createDashboard(options: DashboardOptions = {}) {
             finishedSessions.length,
             layout.headers,
           )
-        : !selected || selected.status === "running"
+        : !selected || !isFinished(selected.status)
           ? capacity
           : 0;
       if (top)

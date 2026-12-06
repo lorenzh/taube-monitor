@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createDashboard, type MonitorSession } from "../src/dashboard";
+import { applyEvent, readEvents } from "../src/events";
 
 const now = new Date(2026, 0, 2, 3, 4, 5).getTime();
 const localTime = new Intl.DateTimeFormat("en-US", {
@@ -94,6 +95,34 @@ test("draws stacked session sections with local times, working directories, sour
     /acp-a +— +unknown +example-build +✓ completed +— +— +—/,
   );
   expect(input).toEqual([done, running]);
+});
+
+test("keeps reading after an unknown session status and shows it outside Finished", async () => {
+  const queued = { id: "rec-q", target: "example-queue", status: "queued" };
+  async function* input() {
+    yield Buffer.from(
+      [
+        { type: "snapshot", sessions: [queued] },
+        { type: "status", session: done },
+      ]
+        .map((event) => JSON.stringify(event))
+        .join("\n"),
+    );
+  }
+
+  const sessions = new Map<string, MonitorSession>();
+  for await (const event of readEvents(input(), (session) => session)) {
+    applyEvent(sessions, event);
+  }
+
+  for (const width of [55, 230]) {
+    const [activeRows, finishedRows] = screen()
+      .draw([...sessions.values()], width)
+      .split("Finished sessions");
+    expect(activeRows).toContain("Active sessions  1");
+    expect(activeRows).toContain(width === 55 ? "que…" : "queued");
+    expect(finishedRows).toContain("1 completed");
+  }
 });
 
 test("lists localized dates when they fit and keeps complete clocks in compact columns", () => {
