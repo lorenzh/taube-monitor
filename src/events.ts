@@ -5,7 +5,7 @@ export const statuses = [
   "interrupted",
 ] as const;
 type Status = (typeof statuses)[number];
-export type Session = { id: string; target: string; status: Status };
+export type Session = { id: string; target: string; status: string };
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -15,13 +15,13 @@ function isIdentifier(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isStatus(value: unknown): value is Status {
+export function isKnownStatus(value: string): value is Status {
   return statuses.some((status) => status === value);
 }
 
 function sessionFrom(value: Record<string, unknown>): Session {
   const { id, target, status } = value;
-  if (!isIdentifier(id) || !isIdentifier(target) || !isStatus(status)) {
+  if (!isIdentifier(id) || !isIdentifier(target) || !isIdentifier(status)) {
     throw new Error();
   }
   return { id, target, status };
