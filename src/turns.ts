@@ -1,5 +1,5 @@
 import type { MonitorSession } from "./dashboard.ts";
-import { isObject, type Session, statuses } from "./events.ts";
+import { isObject, statuses } from "./events.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
@@ -25,7 +25,7 @@ export type Turn = {
   number: number;
   startedAt: string;
   finishedAt: string | null;
-  status: Session["status"];
+  status: (typeof statuses)[number];
   stopReason: string | null;
   prompt: string;
   response: string;

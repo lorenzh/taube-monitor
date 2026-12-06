@@ -139,8 +139,16 @@ test.each([
     '{"type":"status","session":{"id":"","target":"synthetic-private","status":"running"}}',
   ],
   [
-    "unknown status",
-    '{"type":"status","session":{"id":"demo-a","target":"draft","status":"synthetic-private"}}',
+    "missing target",
+    '{"type":"snapshot","sessions":[{"id":"synthetic-private","status":"queued"}]}',
+  ],
+  [
+    "missing ID",
+    '{"type":"status","session":{"target":"synthetic-private","status":"queued"}}',
+  ],
+  [
+    "non-string status",
+    '{"type":"status","session":{"id":"demo-a","target":"draft","status":42}}',
   ],
 ])("reports %s on physical line three", (_, invalidLine) => {
   const validLine =
