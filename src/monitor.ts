@@ -580,7 +580,10 @@ export async function runMonitor(
     } else {
       try {
         child = spawnWatch(scope, env);
-        stream = Readable.fromWeb(child.stdout);
+        // Bun's subprocess stream type omits its Bun-specific helper methods.
+        stream = Readable.fromWeb(
+          child.stdout as unknown as Parameters<typeof Readable.fromWeb>[0],
+        );
         const liveLabel =
           scope.kind === "all"
             ? "Live · all dispatchers"

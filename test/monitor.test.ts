@@ -279,12 +279,12 @@ test("deduplicates replayed Taube records while keeping shared ACP IDs on separa
   const first = {
     id: "local-1",
     target: "codex",
-    status: "running",
+    status: "running" as const,
     requestId: "review-parser",
     acpSessionId: "shared-acp",
   };
   const second = { ...first, id: "local-2", target: "claude" };
-  const completed = { ...first, status: "completed" };
+  const completed = { ...first, status: "completed" as const };
   const events = [
     { type: "snapshot", sessions: [first, second, first] },
     { type: "status", session: completed },
