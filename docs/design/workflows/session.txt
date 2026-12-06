@@ -1,0 +1,33 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow review-fix › rounds#2.review › Session details ──────────────────────────────────────────────────── Formatted ─┤
+│ Context  9%  ━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  11,904 / 131,072 tokens                                                               │
+│ Session / run                                        Caller / dispatcher                                                 │
+│ ACP session  acp-rev-07                              Caller host    claude                                               │
+│ Taube ID     sample-rev-07                           Caller source  workflow review-fix                                  │
+│ Step         rounds#2.review · continues round 1     Dispatcher     wf-3f2a91c4                                          │
+│ Harness codex   Model example-live   Effort medium   Read-only   Schema                                                  │
+│ Status ● running   Duration 38s   Started 9:10:02 PM                                                                     │
+│                                                                                                                          │
+│ 9:08:19 PM · rounds#1.review                                                                                             │
+│ ┃ › Review the diff. Round 1. Report findings as JSON with file, line and severity.                                      │
+│                                                                                                                          │
+│ 9:08:20 PM                                                                                                               │
+│ ▸ 3 tool calls · 3 ✓ · 29s                                                                                               │
+│                                                                                                                          │
+│ 9:08:52 PM · schema correction                                                                                           │
+│ ┃ › The reply does not match the output schema: findings[2].line must be a number.                                       │
+│                                                                                                                          │
+│ 9:09:00 PM                                                                                                               │
+│ { findings: 3 items }  (+14 lines)                                                                                       │
+│ ✓ completed · 41s ──────────────────────────────────────────────────────────────────                                     │
+│                                                                                                                          │
+│ 9:10:02 PM · rounds#2.review                                                                                             │
+│ ┃ › Review the diff again. Round 2. Report findings as JSON …                                                            │
+│                                                                                                                          │
+│ › 9:10:03 PM                                                                                                             │
+│ ▾ 2 tool calls · 1 ✓ · 1 running                                                                                         │
+│     ✓ read     src/parser.ts   0s    9:10:03 PM                                                                          │
+│     ● execute  bun test        35s   9:10:05 PM                                                                          │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back to review-fix  Enter/Space toggle  ⇧←/⇧→ step  ↑/↓ item  ⇧Tab/Tab message  │  m mode  PgUp/PgDn  q quit  ? help  F2 settings

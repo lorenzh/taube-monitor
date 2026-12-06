@@ -1,0 +1,20 @@
+╭─ TAUBE MONITOR ──────────────────────────────────────────────────────────────────────── Live · 4 workflows · 7 sessions ─╮
+│                                                                                                                          │
+│ Active  3 ─────────────────────────────────────────────────────────────────────────────────────  2 workflows · 1 session │
+│   NAME / STEP               HARNESS  STATUS        PROGRESS               DISPATCHER  STARTED   DURATION  TARGET CWD     │
+│ › ▾ ⧉ review-fix            2 agents ● running     round 2/3 · 4/50       local       9:06 PM   4m 12s    …ork/catalog   │
+│       impl                  claude   ✓ completed   1 dispatch                         9:06 PM   1m 40s                   │
+│       rounds#1.review       codex    ✓ completed   3 findings                         9:08 PM   41s                      │
+│       rounds#1.fix          claude   ✓ completed   continues impl                     9:09 PM   1m 11s                   │
+│       rounds#2.review       codex    ● running     continues review                   9:10 PM   38s                      │
+│   ▸ ⧉ docs-audit            claude   ● running     verify 3/4 · 9/30      local       9:04 PM   6m 03s    …ork/catalog   │
+│     acp-qa-02  test-suite   claude   ● running     —                      local       9:06 PM   6s        …talog-tests   │
+│                                                                                                                          │
+│ Finished  3 ────────────────────────────────────────────────────────────────────────────────────  1 failed · 2 completed │
+│   NAME / STEP               HARNESS  STATUS        PROGRESS               DISPATCHER  STARTED   DURATION  TARGET CWD     │
+│   ▸ ⧉ release-check         claude   ✗ failed      limit maxDispatches 30 local       8:41 PM   12m 30s   …ork/catalog   │
+│   ▸ ⧉ docs-audit            claude   ✓ completed   13 dispatches          local       8:20 PM   1m 33s    …ork/catalog   │
+│     acp-doc-03  readme-check grok    ✓ completed   —                      docs        9:05 PM   1m 0s     …atalog-docs   │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+↑/↓ move  → details  ←/→ fold  w view: all  │  / search  f status  h harness  d dispatcher       q quit  ? help  F2 settings

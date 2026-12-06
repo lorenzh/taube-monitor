@@ -1,0 +1,23 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ────────────────────────────────────────────────────────────────────────────────────────── review-fix ─┤
+│ Run       wf-3f2a91c4                          Caller host   claude                                                      │
+│ Workflow  review-fix  (.taube/workflows)       Dispatcher    local                                                       │
+│ Inputs    issue=142  base=main                 Project       /work/catalog                                               │
+│                                                                                                                          │
+│ Status ● running   Step rounds#2.review   Duration 4m 12s   Started 9:06:39 PM                                           │
+│ Dispatches  4/50  ━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Time 4m / 2h  ━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Retries 0   Corrections 1                │
+│                                                                                                                          │
+│ Steps  3 of 6 done ─────────────────────────────────────────────────────────────────────────  [Tree]  Graph  Journal   t │
+│   ✓ impl               agent      claude   1m 40s   1 dispatch    edits                                                  │
+│   ▾ ● rounds           loop       round 2 of 3 · until no open findings                                                  │
+│       ▸ ✓ round 1                          1m 52s   2 dispatches  3 findings open                                        │
+│       ▾ ● round 2                          38s      1 dispatch                                                           │
+│   ›       ● review     agent      codex    38s      continues review · read-only · schema                                │
+│           ○ fix        agent      claude            when open findings · continues impl                                  │
+│   ○ summary            transform                                                                                         │
+│                                                                                                                          │
+│ rounds#2.review ──────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ Session acp-rev-07 · codex · example-live      Prompt  Review the diff again. Round 2. Report findings as JSON …         │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  Enter open session  ↑/↓ step  ←/→ fold  t view  v value  s stop run                      q quit  ? help  F2 settings

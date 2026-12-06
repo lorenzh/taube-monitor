@@ -1,0 +1,23 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ──────────────────────────────────────────── review-fix ─┤
+│ Run wf-3f2a91c4 · review-fix · issue=142 base=main                         │
+│ Status ● running   rounds#2.review   4m 12s                                │
+│ Dispatches 4/50 ━━┄┄┄┄┄┄┄┄   Time 4m/2h ━┄┄┄┄┄┄┄┄┄                         │
+│                                                                            │
+│ Journal  14 events · all ─────────────────────  Tree  Graph  [Journal]   t │
+│ 9:06:39  run started · 2 inputs                                            │
+│ 9:06:39  impl             dispatch d0001 claude                            │
+│ 9:08:19  impl             ✓ 1m 40s                                         │
+│ 9:08:19  rounds           round 1                                          │
+│ 9:08:19  rounds#1.review  dispatch d0002 codex                             │
+│ 9:08:52  rounds#1.review  schema correction 1                              │
+│ 9:09:00  rounds#1.review  ✓ 3 findings                                     │
+│ 9:09:00  rounds#1.fix     follow-up → impl                                 │
+│ 9:10:01  rounds#1.fix     ✓ 1m 01s                                         │
+│ 9:10:01  rounds           until false · 3 open                             │
+│ 9:10:01  rounds           round 2                                          │
+│ 9:10:02  rounds#2.review  follow-up → review                               │
+│ ❯ 9:10:40  rounds#2.review  ● running 38s                                  │
+│                                                                            │
+╰────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ line  f this step  Enter go to step  t view                 q quit

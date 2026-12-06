@@ -1,0 +1,39 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ────────────────────────────────────────────────────────────────────────────────────────── review-fix ─┤
+│ Run       wf-3f2a91c4                          Caller host   claude                                                      │
+│ Workflow  review-fix  (.taube/workflows)       Dispatcher    local                                                       │
+│ Inputs    issue=142  base=main                 Project       /work/catalog                                               │
+│                                                                                                                          │
+│ Status ● running   Step rounds#2.review   Duration 4m 12s   Started 9:06:39 PM                                           │
+│ Dispatches  4/50  ━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Time 4m / 2h  ━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Retries 0   Corrections 1                │
+│                                                                                                                          │
+│ Steps  3 of 6 done · selected rounds#2.review ──────────────────────────────────────────────  Tree  [Graph]  Journal   t │
+│                                                                                                                          │
+│                                               ┌──────────────────────────┐                                               │
+│                                               │ ✓ impl                   │                                               │
+│                                               │ claude · 1m 40s          │                                               │
+│                                               └─────────────┬────────────┘                                               │
+│                                                             │ $impl                                                      │
+│                                                             │                                                            │
+│                                 ╭───────────────────────────┼─── rounds · round 2 of 3 ╮                                 │
+│                                 │                           │                          │                                 │
+│                                 │             ╔═════════════╧════════════╗             │                                 │
+│                                 │             ║ ● review                 ║◀─────┐      │                                 │
+│                                 │             ║ codex · read-only · 38s  ║      │      │                                 │
+│                                 │             ╚═════════════╤════════════╝      │ next │                                 │
+│                                 │                           │ $review           │ round│                                 │
+│                                 │             ┌─────────────┴────────────┐      │      │                                 │
+│                                 │             │ ○ fix · when open        │      │      │                                 │
+│                                 │             │ continues impl           │──────┘      │                                 │
+│                                 │             └─────────────┬────────────┘             │                                 │
+│                                 │                           │                          │                                 │
+│                                 │  until: no open findings  │                          │                                 │
+│                                 │                           │                          │                                 │
+│                                 ╰───────────────────────────┼──────────────────────────╯                                 │
+│                                                             │                                                            │
+│                                               ┌─────────────┴────────────┐                                               │
+│                                               │ ○ summary · transform    │                                               │
+│                                               └──────────────────────────┘                                               │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ step  ←/→ branch  Enter details  t view  v value  s stop run                         q quit  ? help  F2 settings

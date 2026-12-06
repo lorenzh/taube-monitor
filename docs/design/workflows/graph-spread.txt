@@ -1,0 +1,39 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Workflow details ────────────────────────────────────────────────────────────────────────────────────────── docs-audit ─┤
+│ Run       wf-88c0d2e1                          Caller host   claude                                                      │
+│ Workflow  docs-audit  (audit.json)             Dispatcher    local                                                       │
+│ Inputs    maxFiles=3  claimsPerFile=4          Project       /work/catalog                                               │
+│                                                                                                                          │
+│ Status ✗ failed   Step extract[1]   Duration 1m 02s   Started 8:41:10 PM   Finished 8:42:12 PM                           │
+│ Dispatches  5/30  ━━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    Time 1m / 25m  ━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄   Retries 1   Corrections 0                │
+│                                                                                                                          │
+│ Steps  2 of 9 done · selected extract[1] ───────────────────────────────────────────────────  Tree  [Graph]  Journal   t │
+│                                                                                                                          │
+│                                                 ┌──────────────────────┐                                                 │
+│                                                 │ ✓ discover           │                                                 │
+│                                                 │ claude · 16s         │                                                 │
+│                                                 └───────────┬──────────┘                                                 │
+│                                                             │                                                            │
+│                                                 ┌───────────┴──────────┐                                                 │
+│                                                 │ ✓ guides · transform │                                                 │
+│                                                 └───────────┬──────────┘                                                 │
+│                                                             │ extract · spread over 3                                    │
+│                                         ┌───────────────────┼───────────────────┐                                        │
+│                                ┌────────┴───────┐  ╔════════╧═══════╗  ┌────────┴───────┐                                │
+│                                │ ✓ [0] cli.md   │  ║ ✗ [1] dispatch ║  │ ✓ [2] install  │                                │
+│                                │ 11s · 4 claims │  ║ 2 attempts     ║  │ 12s · 4 claims │                                │
+│                                └────────┬───────┘  ╚════════╤═══════╝  └────────┬───────┘                                │
+│                                         └───────────────────┼───────────────────┘                                        │
+│                                                             ┆ join · 2 of 3 ok                                           │
+│                                                 ┌───────────┴──────────┐                                                 │
+│                                                 │ ○ claims · transform │                                                 │
+│                                                 └───────────┬──────────┘                                                 │
+│                                                             ┆                                                            │
+│                                                 ┌───────────┴──────────┐                                                 │
+│                                                 │ ○ verify · spread    │                                                 │
+│                                                 └───────────┬──────────┘                                                 │
+│                                                             ┆                                                            │
+│                                                  … adversarial, report                                                   │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ step  ←/→ branch  Enter details  t view  v value  c continue                         q quit  ? help  F2 settings
