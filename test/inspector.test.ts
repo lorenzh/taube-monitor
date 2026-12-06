@@ -830,73 +830,96 @@ test("rewraps Unicode detail values in terminal cells and strips controls on res
   }
 });
 
-test("the overview groups linked runs and keeps the selected conversation on resume", () => {
-  const original = { ...first, status: "completed" as const };
-  const resumed = {
-    ...first,
-    id: "resumed",
-    requestId: "resumed",
-    resumedFromSessionId: original.id,
-  };
-  const independent = { ...first, id: "unlinked", requestId: "unlinked" };
-  const dashboard = createDashboard();
-  dashboard.render([original], "test", 120, 35, 0);
-  dashboard.key("enter");
-  dashboard.render([original, resumed, independent], "test", 120, 35, 0);
-  expect(dashboard.inspectedSessionId()).toBe(resumed.id);
-  dashboard.key("escape");
-  const list = Bun.stripANSI(
-    dashboard.render([original, resumed, independent], "test", 120, 35, 0),
-  );
-  expect(list).toContain("resumed");
-  expect(list).toContain("unlinked");
-  expect(list).not.toContain(original.id);
-});
-
-test("loads scoped linked journals in sequence and renumbers turns and receipts", async () => {
-  const source = { ...first, status: "completed" as const };
-  const resumed = { ...first, id: "resumed", resumedFromSessionId: source.id };
-  const unlinked = { ...source, id: "unlinked" };
-  const argv: string[][] = [];
-  const reader = createTurnReader(
-    { kind: "mine" },
-    () => {},
-    (call) => {
-      argv.push(call);
-      const id = call[2];
-      return childFor(
-        `console.log(${JSON.stringify(
-          JSON.stringify({
-            sessionId: id,
-            available: true,
-            turns: [{ ...turn, prompt: id, messageId: id }],
-            messages: [{ messageId: id, status: "delivered", turnNumber: 1 }],
-          }),
-        )})`,
-      );
-    },
-  );
-  try {
-    reader.inspect(resumed, [resumed, source, unlinked]);
-    await until(
-      () => reader.view?.kind === "ready" && reader.view.turns.length === 2,
+test.each(["claude-acp", "claude"])(
+  "the overview groups only linked runs when resuming under %s",
+  (target) => {
+    const original = {
+      ...first,
+      target: "claude-acp",
+      status: "completed" as const,
+    };
+    const resumed = {
+      ...first,
+      target,
+      id: "resumed",
+      requestId: "resumed",
+      resumedFromSessionId: original.id,
+    };
+    const independent = {
+      ...resumed,
+      id: "unlinked",
+      requestId: "unlinked",
+      resumedFromSessionId: undefined,
+    };
+    const dashboard = createDashboard();
+    dashboard.render([original], "test", 120, 35, 0);
+    dashboard.key("enter");
+    dashboard.render([original, resumed, independent], "test", 120, 35, 0);
+    expect(dashboard.inspectedSessionId()).toBe(resumed.id);
+    dashboard.key("escape");
+    const list = Bun.stripANSI(
+      dashboard.render([original, resumed, independent], "test", 120, 35, 0),
     );
-    expect(reader.view).toMatchObject({
-      sessionId: resumed.id,
-      turns: [
-        { number: 1, prompt: source.id, runId: source.id },
-        { number: 2, prompt: resumed.id, runId: resumed.id },
-      ],
-      messages: [{ turnNumber: 1 }, { turnNumber: 2 }],
-    });
-    expect(argv).toEqual([
-      ["sessions", "turns", source.id, "--mine"],
-      ["sessions", "turns", resumed.id, "--watch", "--mine"],
-    ]);
-  } finally {
-    await reader.close();
-  }
-});
+    expect(list).toContain("resumed");
+    expect(list).toContain("unlinked");
+    expect(list).not.toContain(original.id);
+  },
+);
+
+test.each(["claude-acp", "claude"])(
+  "loads and renumbers all linked prompts and receipts when resuming under %s",
+  async (target) => {
+    const source = {
+      ...first,
+      target: "claude-acp",
+      status: "completed" as const,
+    };
+    const resumed = {
+      ...first,
+      target,
+      id: "resumed",
+      resumedFromSessionId: source.id,
+    };
+    const unlinked = { ...source, id: "unlinked" };
+    const argv: string[][] = [];
+    const reader = createTurnReader(
+      { kind: "mine" },
+      () => {},
+      (call) => {
+        argv.push(call);
+        const id = call[2];
+        return childFor(
+          `console.log(${JSON.stringify(
+            JSON.stringify({
+              sessionId: id,
+              available: true,
+              turns: [{ ...turn, prompt: id, messageId: id }],
+              messages: [{ messageId: id, status: "delivered", turnNumber: 1 }],
+            }),
+          )})`,
+        );
+      },
+    );
+    try {
+      reader.inspect(resumed, [resumed, source, unlinked]);
+      await until(() => reader.view?.kind === "ready");
+      expect(reader.view).toMatchObject({
+        sessionId: resumed.id,
+        turns: [
+          { number: 1, prompt: source.id, runId: source.id },
+          { number: 2, prompt: resumed.id, runId: resumed.id },
+        ],
+        messages: [{ turnNumber: 1 }, { turnNumber: 2 }],
+      });
+      expect(argv).toEqual([
+        ["sessions", "turns", source.id, "--mine"],
+        ["sessions", "turns", resumed.id, "--watch", "--mine"],
+      ]);
+    } finally {
+      await reader.close();
+    }
+  },
+);
 
 test("steps to the previous or next listed session while details stay open", () => {
   const dashboard = createDashboard();
