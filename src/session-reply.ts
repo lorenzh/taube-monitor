@@ -369,10 +369,12 @@ export function createSessionReply(options: {
     },
     key(text: string | undefined, key: Key) {
       if (!input || sending) return;
+      const before = input.text;
       const action = input.key(text, key);
       if (action === "close") close();
       else if (action === "send") submit();
-      else if (!input.pasting) error = undefined;
+      // Only an edit dismisses the error. F2, F3 and navigation keep it.
+      else if (input.text !== before) error = undefined;
     },
     // Rows of the open input for a content width: draft, error, footer.
     rows(width: number) {

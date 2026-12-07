@@ -488,6 +488,34 @@ test("a Taube error shows in the input and keeps the draft", async () => {
   ]);
 });
 
+test("only a draft edit clears the error; F2, F3 and navigation keep it", async () => {
+  const { reply, redrawn } = controller(running, {
+    error: "Synthetic refusal",
+  });
+  reply.open();
+  typeText(reply, "Check sample");
+  reply.key("\r", keyOf("return"));
+  await redrawn;
+  const rows = () => reply.rows(80).map((row) => Bun.stripANSI(row));
+  expect(rows()).toContain("Synthetic refusal");
+  const inert: [string | undefined, Key][] = [
+    [undefined, keyOf("f2")],
+    [undefined, keyOf("f3")],
+    [undefined, keyOf("down")],
+    [undefined, keyOf("up")],
+    [undefined, keyOf("pagedown")],
+    ["\t", keyOf("tab")],
+  ];
+  for (const [text, key] of inert) {
+    reply.key(text, key);
+    expect(rows()).toContain("Synthetic refusal");
+    expect(reply.draft).toBe("Check sample");
+  }
+  typeText(reply, "x");
+  expect(reply.draft).toBe("Check samplex");
+  expect(rows()).not.toContain("Synthetic refusal");
+});
+
 test("a queued receipt shows the reply at once and reconciles it by message ID", async () => {
   const { reply, redrawn } = controller(running);
   reply.open();
