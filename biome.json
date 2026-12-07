@@ -1,5 +1,15 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "formatter": { "indentStyle": "space" },
-  "linter": { "enabled": true }
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "error",
+          "options": { "maxAllowedComplexity": 15 }
+        }
+      }
+    }
+  }
 }
