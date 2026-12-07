@@ -1,5 +1,10 @@
 import type { EngineInterface, Register, Timer } from "claude-code";
-import { CustomHomeUnsupported, type Reader, reader } from "./reader";
+import {
+  CustomHomeUnsupported,
+  type Reader,
+  reader,
+  type Session,
+} from "./reader";
 
 const pane = "taube-sessions";
 const command = "taube-sessions";
@@ -74,30 +79,132 @@ async function localReader($: EngineInterface) {
   return reader($, info.platform);
 }
 
-async function refresh($: EngineInterface, reason: Refresh) {
+function queueRefresh($: EngineInterface, reason: Refresh, current: number) {
+  // Drop timer ticks. Only the newest unsatisfied disclosure or bind needs work.
+  if (reason === "poll") return;
+  const wanted = disclosure;
+  followup = () => {
+    if (generation === current && (reason === "bind" || disclosure === wanted))
+      void refresh($, reason);
+  };
+}
+
+function finishRefresh($: EngineInterface, current: number, before: string) {
+  busy = false;
+  if (current === generation && before !== view()) $.ui.invalidate("ui.render");
+  const again = followup;
+  followup = undefined;
+  again?.();
+}
+
+function canRead(source: Reader | undefined): source is Reader {
+  return !!source && (ending === undefined || source.conversation !== ending);
+}
+
+function clearForSource(source: Reader | undefined) {
+  clear(source ? "Loading sessions…" : "Local caller unavailable");
+}
+
+function confirmScope(
+  $: EngineInterface,
+  source: Reader,
+  latest: Reader | undefined,
+  reason: Refresh,
+) {
+  if (latest?.scope === source.scope) return true;
+  clearForSource(latest);
+  if (latest && reason !== "rebind")
+    followup = () => {
+      void refresh($, "rebind");
+    };
+  return false;
+}
+
+function listAction(reason: Refresh) {
+  if (reason === "turns" && overview && !listRetry.failures) return "reuse";
+  return due(listRetry, reason) ? "read" : "skip";
+}
+
+function pendingTurns(rows: Overview | null | undefined, reason: Refresh) {
+  const request = disclosure;
+  const id = selection;
+  // A disclosure opened while the list was in flight is included in this pass.
+  followup = undefined;
+  if (
+    rows &&
+    request &&
+    id &&
+    rows.rows.some((row) => row.id === id) &&
+    due(request.retry, reason)
+  )
+    return { request, id, legacy: rows.legacy };
+}
+
+function publishList(list: Overview) {
+  listRetry = retry();
+  overview = list;
+  page = Math.min(
+    page,
+    Math.max(0, Math.ceil(list.rows.length / pageSize) - 1),
+  );
+  if (!list.rows.some((row) => row.id === selection)) back();
+}
+
+function publishTurns(request: Disclosure, turns: Turns | null | undefined) {
+  if (disclosure !== request) return;
+  if (turns === null) {
+    failed(request.retry);
+    return;
+  }
+  request.turns = turns;
+  request.unavailable = turns === undefined;
+  if (turns === undefined) failed(request.retry);
+  else request.retry = retry();
+}
+
+function publishReads(
+  list: Overview | null | undefined,
+  listError: string,
+  pending: ReturnType<typeof pendingTurns>,
+  turns: Turns | null | undefined,
+) {
+  if (list === null) {
+    failed(listRetry);
+    notice = listError;
+    return;
+  }
+  if (list) publishList(list);
+  if (pending) publishTurns(pending.request, turns);
+}
+
+function listFailure(error: unknown) {
+  return error instanceof CustomHomeUnsupported
+    ? error.message
+    : "Sessions unavailable";
+}
+
+function refresh($: EngineInterface, reason: Refresh) {
   if (!timer || binding) return;
   const current = generation;
   if (busy) {
-    // Drop timer ticks. Only the newest unsatisfied disclosure or bind needs work.
-    if (reason !== "poll") {
-      const wanted = disclosure;
-      followup = () => {
-        if (
-          generation === current &&
-          (reason === "bind" || disclosure === wanted)
-        )
-          void refresh($, reason);
-      };
-    }
+    queueRefresh($, reason, current);
     return;
   }
   busy = true;
+  void refreshCurrent($, reason, current);
+}
+
+async function refreshCurrent(
+  $: EngineInterface,
+  reason: Refresh,
+  current: number,
+) {
   let before = view();
   try {
     const source = await localReader($);
     if (current !== generation) return;
-    if (!source || (ending !== undefined && source.conversation === ending)) {
-      clear(source ? "Loading sessions…" : "Local caller unavailable");
+    if (!canRead(source)) {
+      clearForSource(source);
       return;
     }
     ending = undefined;
@@ -111,77 +218,33 @@ async function refresh($: EngineInterface, reason: Refresh) {
     // Undefined is an unrequested list, null is a failed read.
     let list: Overview | null | undefined;
     let listError = "Sessions unavailable";
-    if (reason !== "turns" || !overview || listRetry.failures) {
-      if (!due(listRetry, reason)) return;
+    const action = listAction(reason);
+    if (action === "skip") return;
+    if (action === "read")
       list = await source.sessions().catch((error: unknown) => {
-        if (error instanceof CustomHomeUnsupported) listError = error.message;
+        listError = listFailure(error);
         return null;
       });
-    }
+
     if (current !== generation) return;
-    const rows = list === undefined ? overview : list;
-    const request = disclosure;
-    const id = selection;
-    // A disclosure opened while the list was in flight is included in this pass.
-    followup = undefined;
-    let turns: Turns | null | undefined;
-    const readTurns =
-      rows &&
-      request &&
-      id &&
-      rows.rows.some((row) => row.id === id) &&
-      due(request.retry, reason);
-    if (readTurns)
-      turns = await source.turns(id, rows.legacy).catch(() => null);
+    const pending = pendingTurns(list === undefined ? overview : list, reason);
+    const turns = pending
+      ? await source.turns(pending.id, pending.legacy).catch(() => null)
+      : undefined;
     if (current !== generation) return;
 
     // A home, cwd or conversation can change during I/O without a lifecycle
     // hook. Re-establish ownership before publishing a result OR retaining it.
     const latest = await localReader($);
     if (current !== generation) return;
-    if (!latest || latest.scope !== source.scope) {
-      clear(latest ? "Loading sessions…" : "Local caller unavailable");
-      if (latest && reason !== "rebind")
-        followup = () => {
-          void refresh($, "rebind");
-        };
-      return;
-    }
+    if (!confirmScope($, source, latest, reason)) return;
 
-    if (list === null) {
-      failed(listRetry);
-      notice = listError;
-      return;
-    }
-    if (list) {
-      listRetry = retry();
-      overview = list;
-      page = Math.min(
-        page,
-        Math.max(0, Math.ceil(list.rows.length / pageSize) - 1),
-      );
-      if (!list.rows.some((row) => row.id === selection)) back();
-    }
-    if (readTurns && disclosure === request) {
-      if (turns === null) {
-        failed(request.retry);
-      } else {
-        request.turns = turns;
-        request.unavailable = turns === undefined;
-        if (turns === undefined) failed(request.retry);
-        else request.retry = retry();
-      }
-    }
+    publishReads(list, listError, pending, turns);
   } catch {
     // The host could not establish the scope. Cached data is unsafe here.
     if (current === generation) clear("Local caller unavailable");
   } finally {
-    busy = false;
-    if (current === generation && before !== view())
-      $.ui.invalidate("ui.render");
-    const again = followup;
-    followup = undefined;
-    again?.();
+    finishRefresh($, current, before);
   }
 }
 
@@ -216,6 +279,164 @@ function stop() {
   binding = undefined;
   followup = undefined;
   clear("Loading sessions…");
+}
+
+type Components = ReturnType<EngineInterface["ui"]["resolve"]>;
+
+function staleNotice(Text: Components["Text"]) {
+  if (!listRetry.failures) return;
+  return (
+    <Text>
+      {notice === "Sessions unavailable"
+        ? "Sessions stale · showing last read"
+        : `${notice} Showing last read.`}
+    </Text>
+  );
+}
+
+function turnsMessage(request: Disclosure) {
+  if (
+    request.unavailable ||
+    (!request.turns && (request.retry.failures || listRetry.failures))
+  )
+    return "Turns unavailable";
+  return request.turns ? "No turns yet" : "Loading turns…";
+}
+
+function renderTurns({ Box, Text }: Components, request: Disclosure) {
+  if (!request.turns?.length) return <Text>{turnsMessage(request)}</Text>;
+  return request.turns.map((t) => (
+    <Box key={String(t.number)} flexDirection="column">
+      <Text>
+        Turn {t.number} · {t.status}
+      </Text>
+      <Text>Prompt · {t.prompt}</Text>
+      <Text>Answer · {t.response}</Text>
+    </Box>
+  ));
+}
+
+function renderSession(
+  ui: Components,
+  selected: Session,
+  stale: JSX.Element | undefined,
+  redraw: () => void,
+  $: EngineInterface,
+) {
+  const { Box, Text, Button } = ui;
+  return (
+    <Box flexDirection="column">
+      {stale}
+      <Button
+        key="back"
+        label="Back to sessions"
+        hotkey="b"
+        onPress={() => {
+          back();
+          redraw();
+        }}
+      />
+      <Text>
+        {selected.alias || selected.id} · {selected.target}
+        {" ·"} {selected.status}
+      </Text>
+      <Text>ID {selected.id}</Text>
+      {selected.cwd && <Text>Directory {selected.cwd}</Text>}
+      {selected.model && <Text>Model {selected.model}</Text>}
+      <Button
+        key="turns"
+        hotkey="t"
+        label={disclosure ? "Hide turns" : "Show turns"}
+        onPress={() => {
+          if (selection !== selected.id) return;
+          disclosure = disclosure ? undefined : { retry: retry() };
+          redraw();
+          if (disclosure) void refresh($, "turns");
+        }}
+      />
+      {disclosure?.turns &&
+        (disclosure.retry.failures > 0 || listRetry.failures > 0) && (
+          <Text>Turns stale · showing last read</Text>
+        )}
+      {disclosure && renderTurns(ui, disclosure)}
+    </Box>
+  );
+}
+
+function selectSession(
+  id: string,
+  version: number,
+  owner: string | undefined,
+  redraw: () => void,
+) {
+  if (
+    generation !== version ||
+    scope !== owner ||
+    !overview?.rows.some((row) => row.id === id)
+  )
+    return;
+  selection = id;
+  disclosure = undefined;
+  redraw();
+}
+
+function overviewSummary(list: Overview) {
+  if (!list.total) return "No Taube sessions for this conversation";
+  return `${list.running} running · ${list.total} ${list.total === 1 ? "session" : "sessions"}`;
+}
+
+function renderSessionList(
+  { Box, Text, Button }: Components,
+  list: Overview,
+  stale: JSX.Element | undefined,
+  redraw: () => void,
+) {
+  const version = generation;
+  const owner = scope;
+  const pages = Math.ceil(list.rows.length / pageSize);
+  return (
+    <Box flexDirection="column">
+      {stale}
+      {list.legacy && <Text>Legacy CLI · exact dispatcher only</Text>}
+      <Text>{overviewSummary(list)}</Text>
+      {list.rows.slice(page * pageSize, (page + 1) * pageSize).map((s, i) => (
+        <Button
+          key={s.id}
+          hotkey={String(i + 1)}
+          label={`${i + 1}  ${s.alias || s.id} · ${s.target} · ${s.status}`}
+          onPress={() => selectSession(s.id, version, owner, redraw)}
+        />
+      ))}
+      {pages > 1 && (
+        <Text>
+          Page {page + 1} of {pages}
+        </Text>
+      )}
+      {page > 0 && (
+        <Button
+          key="previous"
+          label="Previous page"
+          onPress={() => {
+            page--;
+            redraw();
+          }}
+        />
+      )}
+      {page + 1 < pages && (
+        <Button
+          key="next"
+          label="Next page"
+          onPress={() => {
+            page++;
+            redraw();
+          }}
+        />
+      )}
+      {list.total > list.rows.length && (
+        <Text>Showing the newest {list.rows.length} sessions</Text>
+      )}
+    </Box>
+  );
 }
 
 export const register: Register = (on) => {
@@ -329,139 +550,15 @@ export const register: Register = (on) => {
     "ui.render",
     { component: "Pane", surface: ["terminal", "desktop"], requestId: pane },
     ($, e) => {
-      const { Box, Text, Button } = $.ui.resolve(e);
+      const ui = $.ui.resolve(e);
       const redraw = () => $.ui.invalidate("ui.render");
+      const { Text } = ui;
       if (!overview) return <Text>{notice}</Text>;
-      const stale = listRetry.failures > 0 && (
-        <Text>
-          {notice === "Sessions unavailable"
-            ? "Sessions stale · showing last read"
-            : `${notice} Showing last read.`}
-        </Text>
-      );
+      const stale = staleNotice(Text);
       const selected = overview.rows.find((s) => s.id === selection);
-      if (selected) {
-        return (
-          <Box flexDirection="column">
-            {stale || undefined}
-            <Button
-              key="back"
-              label="Back to sessions"
-              hotkey="b"
-              onPress={() => {
-                back();
-                redraw();
-              }}
-            />
-            <Text>
-              {selected.alias || selected.id} · {selected.target} ·{" "}
-              {selected.status}
-            </Text>
-            <Text>ID {selected.id}</Text>
-            {selected.cwd && <Text>Directory {selected.cwd}</Text>}
-            {selected.model && <Text>Model {selected.model}</Text>}
-            <Button
-              key="turns"
-              hotkey="t"
-              label={disclosure ? "Hide turns" : "Show turns"}
-              onPress={() => {
-                if (selection !== selected.id) return;
-                disclosure = disclosure ? undefined : { retry: retry() };
-                redraw();
-                if (disclosure) void refresh($, "turns");
-              }}
-            />
-            {disclosure?.turns &&
-              (disclosure.retry.failures > 0 || listRetry.failures > 0) && (
-                <Text>Turns stale · showing last read</Text>
-              )}
-            {disclosure &&
-              (disclosure.turns?.length ? (
-                disclosure.turns.map((t) => (
-                  <Box key={String(t.number)} flexDirection="column">
-                    <Text>
-                      Turn {t.number} · {t.status}
-                    </Text>
-                    <Text>Prompt · {t.prompt}</Text>
-                    <Text>Answer · {t.response}</Text>
-                  </Box>
-                ))
-              ) : (
-                <Text>
-                  {disclosure.unavailable ||
-                  (!disclosure.turns &&
-                    (disclosure.retry.failures || listRetry.failures))
-                    ? "Turns unavailable"
-                    : disclosure.turns
-                      ? "No turns yet"
-                      : "Loading turns…"}
-                </Text>
-              ))}
-          </Box>
-        );
-      }
-      const version = generation;
-      const owner = scope;
-      const pages = Math.ceil(overview.rows.length / pageSize);
-      return (
-        <Box flexDirection="column">
-          {stale || undefined}
-          {overview.legacy && <Text>Legacy CLI · exact dispatcher only</Text>}
-          <Text>
-            {overview.total
-              ? `${overview.running} running · ${overview.total} ${overview.total === 1 ? "session" : "sessions"}`
-              : "No Taube sessions for this conversation"}
-          </Text>
-          {overview.rows
-            .slice(page * pageSize, (page + 1) * pageSize)
-            .map((s, i) => (
-              <Button
-                key={s.id}
-                hotkey={String(i + 1)}
-                label={`${i + 1}  ${s.alias || s.id} · ${s.target} · ${s.status}`}
-                onPress={() => {
-                  if (
-                    generation !== version ||
-                    scope !== owner ||
-                    !overview?.rows.some((row) => row.id === s.id)
-                  )
-                    return;
-                  selection = s.id;
-                  disclosure = undefined;
-                  redraw();
-                }}
-              />
-            ))}
-          {pages > 1 && (
-            <Text>
-              Page {page + 1} of {pages}
-            </Text>
-          )}
-          {page > 0 && (
-            <Button
-              key="previous"
-              label="Previous page"
-              onPress={() => {
-                page--;
-                redraw();
-              }}
-            />
-          )}
-          {page + 1 < pages && (
-            <Button
-              key="next"
-              label="Next page"
-              onPress={() => {
-                page++;
-                redraw();
-              }}
-            />
-          )}
-          {overview.total > overview.rows.length && (
-            <Text>Showing the newest {overview.rows.length} sessions</Text>
-          )}
-        </Box>
-      );
+      return selected
+        ? renderSession(ui, selected, stale, redraw, $)
+        : renderSessionList(ui, overview, stale, redraw);
     },
   );
 };

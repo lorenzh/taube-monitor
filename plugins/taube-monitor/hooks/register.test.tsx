@@ -57,27 +57,7 @@ function host(on: On, env: Record<string, string> = {}) {
     state.opened = e.id;
     return { value: { isPlaced: true } };
   });
-  on("process.run", async (_, e) => {
-    const argv = e.argv[0] === "env" ? e.argv.slice(3) : [...e.argv];
-    state.commands.push(argv);
-    if (argv[1] === "--version" || argv[1] === "--print-home") {
-      return {
-        value: {
-          exitCode: 0,
-          stdout: argv[1] === "--version" ? state.version : state.printHome,
-          stderr: "",
-          isStdoutTruncated: false,
-          isStderrTruncated: false,
-        },
-      };
-    }
-    state.active++;
-    state.peak = Math.max(state.peak, state.active);
-    const delay = argv[2] === "list" ? state.listDelay : state.turnDelay;
-    if (delay) await clock.sleep(delay);
-    state.active--;
-    if (state.switchEachRead)
-      state.id = state.id === "first" ? "second" : "first";
+  function sessionList() {
     const rows = [
       { id: "first", conversationId: "first" },
       { id: "second", conversationId: "second" },
@@ -86,7 +66,7 @@ function host(on: On, env: Record<string, string> = {}) {
         conversationId: "first",
       })),
     ];
-    const sessions = (state.pruned ? [] : rows).map((row) => ({
+    return (state.pruned ? [] : rows).map((row) => ({
       id: row.id,
       dispatcher: "shared-dispatcher",
       caller: {
@@ -99,9 +79,11 @@ function host(on: On, env: Record<string, string> = {}) {
       status: state.status,
       response: "PRIVATE",
     }));
+  }
+  function readResponse(argv: string[]) {
     const data =
       argv[2] === "list"
-        ? { sessions }
+        ? { sessions: sessionList() }
         : {
             sessionId: state.badTurns ? "other" : argv[3],
             available: true,
@@ -124,6 +106,32 @@ function host(on: On, env: Record<string, string> = {}) {
         isStderrTruncated: false,
       },
     };
+  }
+  function probeResponse(flag: string | undefined) {
+    if (flag !== "--version" && flag !== "--print-home") return;
+    return {
+      value: {
+        exitCode: 0,
+        stdout: flag === "--version" ? state.version : state.printHome,
+        stderr: "",
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    };
+  }
+  on("process.run", async (_, e) => {
+    const argv = e.argv[0] === "env" ? e.argv.slice(3) : [...e.argv];
+    state.commands.push(argv);
+    const probe = probeResponse(argv[1]);
+    if (probe) return probe;
+    state.active++;
+    state.peak = Math.max(state.peak, state.active);
+    const delay = argv[2] === "list" ? state.listDelay : state.turnDelay;
+    if (delay) await clock.sleep(delay);
+    state.active--;
+    if (state.switchEachRead)
+      state.id = state.id === "first" ? "second" : "first";
+    return readResponse(argv);
   });
   on("ui.render", { component: "PromptHint" }, ($, e) => {
     const { Text } = $.ui.resolve(e);
