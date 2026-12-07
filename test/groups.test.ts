@@ -605,6 +605,7 @@ test("only members that wait now set a queued group's place in the queue", async
   expect(
     entries.map((entry) => entry.kind === "group" && entry.group.name),
   ).toEqual(["cmp-early", "cmp-late"]);
-  const latest = entries[1].kind === "group" && entries[1].group.summary;
-  expect(latest && latest.queuedAt).toBe(at(600));
+  const [, latest] = entries;
+  if (latest?.kind !== "group") throw new Error("Missing group");
+  expect(latest.group.summary.queuedAt).toBe(at(600));
 });
