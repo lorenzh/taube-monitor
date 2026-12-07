@@ -4,10 +4,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { InvalidEventError, readEvents } from "../events.ts";
-import { formatJsonFences } from "../json-presentation.ts";
-import { keyId, loadSettingsDocument } from "../monitor-config.ts";
-import { taubeCommand } from "../taube-cli.ts";
+import { InvalidEventError, readEvents } from "../src/events.ts";
+import { formatJsonFences } from "../src/json-presentation.ts";
+import { keyId, loadSettingsDocument } from "../src/monitor-config.ts";
+import { taubeCommand } from "../src/taube-cli.ts";
 
 test("reports a projection failure at its physical line after skipped records", async () => {
   const input = Readable.from([
@@ -118,7 +118,7 @@ test.skipIf(process.platform === "win32")(
       let quit = false;
       const decoder = new TextDecoder();
       const child = Bun.spawn(
-        [process.execPath, join(import.meta.dir, "../cli.ts")],
+        [process.execPath, join(import.meta.dir, "../src/cli.ts")],
         {
           env: {
             ...process.env,
