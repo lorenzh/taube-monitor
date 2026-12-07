@@ -528,6 +528,48 @@ test("a queued receipt shows the reply at once and reconciles it by message ID",
   expect(reply.transcript(before)).toBe(before);
 });
 
+test("an accepted reply stays visible while turns load or are unavailable", async () => {
+  const { reply, redrawn } = controller(running);
+  reply.open();
+  typeText(reply, "Also check the docs");
+  reply.key("\r", keyOf("return"));
+  await redrawn;
+  const ui = createDashboard();
+  const draw = (transcript: Transcript | undefined) =>
+    Bun.stripANSI(ui.render([running], "Offline", 90, 40, now, transcript));
+  draw(undefined);
+  ui.key("enter");
+  const loading: Transcript = { sessionId: running.id, kind: "loading" };
+  const unavailable: Transcript = {
+    sessionId: running.id,
+    kind: "unavailable",
+  };
+  for (const [current, status] of [
+    [loading, "Loading turns…"],
+    [unavailable, "Turn history unavailable"],
+    [view(), "Review the parser."],
+  ] as const) {
+    const shown = reply.transcript(current);
+    expect(shown).not.toBe(current);
+    const frame = draw(shown);
+    expect(frame).toContain(status);
+    expect(frame).toMatch(/┃ › Also check the docs[^\n]*\n│ ┃ {3}queued/);
+  }
+  // Once the turns arrive with the same message ID, Taube's status wins.
+  const delivered = view(running.id, {
+    messages: [
+      {
+        messageId: "m-1",
+        prompt: "Also check the docs",
+        status: "delivered",
+        turnNumber: 2,
+      },
+    ],
+  });
+  expect(reply.transcript(delivered)).toBe(delivered);
+  expect(reply.transcript(loading)).toBe(loading);
+});
+
 test("a queued receipt without a message ID is accepted without matching text", async () => {
   const { reply, redrawn } = controller(running, {
     status: "queued",

@@ -212,9 +212,9 @@ function settled(
   );
 }
 
-function localMessage(reply: LocalReply, view: ReadyView) {
+function localMessage(reply: LocalReply, view: Transcript) {
   return {
-    ...(view.runs ? { runId: reply.sessionId } : {}),
+    ...(view.kind === "ready" && view.runs ? { runId: reply.sessionId } : {}),
     queuedAt: reply.queuedAt,
     prompt: reply.prompt,
     messageId: reply.messageId ?? `reply:${reply.sessionId}`,
@@ -398,10 +398,14 @@ export function createSessionReply(options: {
       notice = undefined;
     },
     // Show sent replies as queued in the timeline until Taube reports them.
+    // Until the turns can be read, the local receipt stays on screen.
     transcript(view: Transcript | undefined) {
-      if (view?.kind !== "ready" || !replies.length) return view;
+      if (!view || !replies.length) return view;
       const session = options.selected();
-      replies = replies.filter((reply) => !settled(reply, view, options.find));
+      if (view.kind === "ready")
+        replies = replies.filter(
+          (reply) => !settled(reply, view, options.find),
+        );
       const shown = session
         ? replies.filter((reply) => sameConversation(session, reply.sessionIds))
         : [];

@@ -1137,9 +1137,9 @@ function transcriptLayout(
   now: number,
   session: MonitorSession,
 ) {
-  if (view?.kind === "ready")
-    return timelineLayout(
-      view,
+  const timeline = (ready: Extract<Transcript, { kind: "ready" }>) =>
+    timelineLayout(
+      ready,
       width,
       expanded,
       (stamp) => {
@@ -1152,20 +1152,38 @@ function transcriptLayout(
       now,
       session,
     );
-  const messages = {
-    loading: "Loading turns…",
-    unavailable: "Turn history unavailable for this older session.",
-    unsupported: "Installed Taube does not support sessions turns.",
-    incompatible:
-      "Incompatible Taube CLI. Reading this journal requires Taube 0.5.0 or later.",
-    error: "Unable to read session turns.",
-  };
+  if (view?.kind === "ready") return timeline(view);
+  const status = wrapLine(transcriptStatus[view?.kind ?? "loading"], width);
+  if (!view?.messages?.length)
+    return { rows: status, items: [] as TimelineItem[], ticking: false };
+  // Sent replies stay visible while the turns cannot be read.
+  const local = timeline({
+    kind: "ready",
+    sessionId: view.sessionId,
+    turns: [],
+    runs: [],
+    messages: view.messages,
+  });
+  const offset = status.length + 1;
   return {
-    rows: wrapLine(messages[view?.kind ?? "loading"], width),
-    items: [] as TimelineItem[],
+    rows: [...status, "", ...local.rows],
+    items: local.items.map((item) => ({
+      ...item,
+      start: item.start + offset,
+      end: item.end + offset,
+    })),
     ticking: false,
   };
 }
+
+const transcriptStatus = {
+  loading: "Loading turns…",
+  unavailable: "Turn history unavailable for this older session.",
+  unsupported: "Installed Taube does not support sessions turns.",
+  incompatible:
+    "Incompatible Taube CLI. Reading this journal requires Taube 0.5.0 or later.",
+  error: "Unable to read session turns.",
+};
 
 function contextValues(context: NonNullable<MonitorSession["contextWindow"]>) {
   const fraction = context.used / context.size;

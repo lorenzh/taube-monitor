@@ -85,6 +85,8 @@ export type Transcript = { sessionId: string } & (
         | "unsupported"
         | "incompatible"
         | "error";
+      // Replies the monitor sent while the turns cannot be read.
+      messages?: Delivery[];
     }
 );
 
