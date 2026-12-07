@@ -79,13 +79,20 @@ export function timelineLayout(
   width: number,
   expanded: ReadonlySet<string>,
   time: (stamp?: string | null) => string,
-  body: (text: string, width: number) => string[],
+  renderBody: (text: string, width: number) => string[],
   now: number,
   session: { status: string; startedAt?: string; finishedAt?: string },
 ) {
   const rows: string[] = [];
   const items: TimelineItem[] = [];
   let ticking = false;
+  function body(text: string, room: number) {
+    const lines = renderBody(text, room);
+    const last = lines.findLastIndex(
+      (line) => Bun.stripANSI(line).trim() !== "",
+    );
+    return lines.slice(0, last + 1);
+  }
   function block(
     key: string,
     at: string | null | undefined,
@@ -110,6 +117,7 @@ export function timelineLayout(
     status?: string,
   ) {
     const wrapped = body(text, Math.max(1, width - 4));
+    if (!wrapped.length) wrapped.push("");
     const long = wrapped.length > 3;
     const visible =
       long && !expanded.has(key) ? wrapped.slice(0, 3) : wrapped.slice();
