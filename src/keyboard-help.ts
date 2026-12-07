@@ -43,7 +43,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
       ["firstLine", "Jump to first filtered session or first line"],
       ["lastLine", "Jump to last filtered session or last line"],
-      ["openDetails", "Open session details or unfold a group"],
+      ["openDetails", "Open at latest event or unfold a group"],
       ["toggleDetails", "Open a group or session, or toggle the focused item"],
       [
         "back",

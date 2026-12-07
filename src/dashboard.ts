@@ -1101,9 +1101,6 @@ function turnText(
   return markdownLines(formatJsonFences(text), width, colors);
 }
 
-// Rows the turns keep below a pinned session header.
-const minimumTurnRows = 10;
-
 function transcriptLayout(
   view: Transcript | undefined,
   width: number,
@@ -1145,29 +1142,73 @@ function transcriptLayout(
   };
 }
 
+function contextValues(context: NonNullable<MonitorSession["contextWindow"]>) {
+  const fraction = context.used / context.size;
+  const percent = `${Math.round(fraction * 100)}%`;
+  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")}`;
+  const tone =
+    fraction >= 0.95 ? "failed" : fraction >= 0.8 ? "interrupted" : "accent";
+  function gauge(cells: number) {
+    const filled = Math.round(Math.min(1, fraction) * cells);
+    return (
+      paint("━".repeat(filled), tone) +
+      paint("┄".repeat(cells - filled), "edge")
+    );
+  }
+  return { percent, count, tone, gauge } as const;
+}
+
 function contextSummary(
   context: MonitorSession["contextWindow"],
   width: number,
 ) {
   if (!context) return wrapText("Context  —", width);
-  const fraction = context.used / context.size;
-  const percent = `${Math.round(fraction * 100)}%`;
-  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")} tokens`;
-  const tone =
-    fraction >= 0.95 ? "failed" : fraction >= 0.8 ? "interrupted" : "accent";
+  const { percent, count, tone, gauge } = contextValues(context);
   const label = "Context  ";
-  const available = width - widthOf(label + percent + count) - 4;
+  const tokens = `${count} tokens`;
+  const available = width - widthOf(label + percent + tokens) - 4;
   if (available < 8) {
-    // Wrap before styling so even a split label fits a very narrow terminal.
-    return wrapText(`${label}${percent}  ${count}`, width).map((line) =>
+    return wrapText(`${label}${percent}  ${tokens}`, width).map((line) =>
       line.replace(percent, (value) => paint(value, tone)),
     );
   }
-  const cells = Math.min(20, available);
-  const filled = Math.round(Math.min(1, fraction) * cells);
-  const gauge =
-    paint("━".repeat(filled), tone) + paint("┄".repeat(cells - filled), "edge");
-  return [`${label}${paint(percent, tone)}  ${gauge}  ${count}`];
+  return [
+    `${label}${paint(percent, tone)}  ${gauge(Math.min(20, available))}  ${tokens}`,
+  ];
+}
+
+function factsFooter(session: MonitorSession, width: number) {
+  const stable = [
+    paint(clean(session.target), "harness"),
+    clean(session.model ?? "—"),
+    clean(session.effort ?? "—"),
+  ];
+  const status = statusText(session.status, clean(session.status));
+  const context = session.contextWindow && contextValues(session.contextWindow);
+  const percent = context ? paint(context.percent, context.tone) : "—";
+  const join = (fields: string[]) => fields.join(" │ ");
+  const full = join([...stable, status, percent]);
+  if (widthOf(full) <= width) {
+    if (!context) return full;
+    const bar = `${full}  ${context.gauge(6)}`;
+    const counts = `${bar}  ${context.count}`;
+    if (widthOf(counts) <= width) return counts;
+    return widthOf(bar) <= width ? bar : full;
+  }
+  // Keep the percentage visible even when a model name exceeds the viewport.
+  const values = stable.map((field) => Bun.stripANSI(field));
+  const available = width - widthOf(join(["", "", "", percent]));
+  if (available < values.length) return clip(Bun.stripANSI(percent), width);
+  let remaining = available;
+  const clipped = values.slice();
+  const byWidth = values
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => widthOf(a.value) - widthOf(b.value));
+  for (const [i, { value, index }] of byWidth.entries()) {
+    clipped[index] = clip(value, Math.floor(remaining / (values.length - i)));
+    remaining -= widthOf(clipped[index]);
+  }
+  return join([paint(clipped[0], "harness"), ...clipped.slice(1), percent]);
 }
 
 function directoryFields(session: MonitorSession): DetailField[] {
@@ -1804,7 +1845,7 @@ export function createDashboard(
 
   function resetDetailSession(sessionId?: string) {
     detailSessionId = sessionId;
-    scroll = 0;
+    scroll = Number.MAX_SAFE_INTEGER;
     expanded.clear();
     focus = undefined;
     items = [];
@@ -2471,10 +2512,8 @@ export function createDashboard(
     // Follow live text while the reader sits at the end. A resize, toggle
     // or mode change keeps the reader's place instead.
     const fresh = transcript !== shownView;
-    const shownReady = shownView?.kind === "ready";
     shownView = transcript;
-    if (fresh && endScroll === scroll && shownReady)
-      scroll = Number.MAX_SAFE_INTEGER;
+    if (fresh && endScroll === scroll) scroll = Number.MAX_SAFE_INTEGER;
     else if (items !== nextItems || metadataRows !== prefix) {
       const top = scroll - metadataRows;
       const previous = items.find(
@@ -2489,9 +2528,7 @@ export function createDashboard(
     metadataRows = prefix;
     items = nextItems;
     if (!items.some((item) => item.key === focus))
-      focus =
-        items.find((item) => item.expandable)?.key ??
-        items.find((item) => item.message)?.key;
+      focus = items.findLast((item) => item.expandable || item.message)?.key;
   }
 
   function markFocus(
@@ -2567,16 +2604,14 @@ export function createDashboard(
     const fits = widthOf(jump) <= inside;
     const layout = inspectedLayout(selected, now, inside, today, transcript);
     const metadata = detailMetadata(selected, inside, now, timestamps, today);
-    // Keep the session header in place while turns scroll beneath it,
-    // as long as enough rows remain for reading the turns.
-    const pinned = capacity - metadata.length >= minimumTurnRows;
-    const prefix = pinned ? 0 : metadata.length;
-    const room = capacity - (pinned ? metadata.length : 0);
+    positionTranscript(layout.items, metadata.length, transcript);
+    const content = metadata.concat(layout.rows);
+    const maxWithoutFooter = Math.max(0, content.length - capacity);
+    const facts =
+      capacity >= 3 && Math.min(scroll, maxWithoutFooter) >= metadata.length;
+    const room = capacity - (facts ? 2 : 0);
     const reserve = fits && room > 2;
     detailPageSize = Math.max(1, room - Number(reserve));
-    positionTranscript(layout.items, prefix, transcript);
-    if (pinned) lines.push(...metadata.map(row));
-    const content = pinned ? layout.rows : metadata.concat(layout.rows);
     scroll = Math.min(scroll, Math.max(0, content.length - room));
     atEnd = scroll + room >= content.length;
     endScroll = atEnd ? scroll : undefined;
@@ -2585,6 +2620,12 @@ export function createDashboard(
     markTranscriptRows(frame, window);
     if (shown < room) appendJump(frame, window, jump, jumpKey, arrow);
     lines.push(...window.map(row));
+    if (facts) {
+      const divider = frame.framed
+        ? `├${"─".repeat(frame.width - 2)}┤`
+        : "─".repeat(inside);
+      lines.push(paint(divider, "edge"), row(factsFooter(selected, inside)));
+    }
   }
 
   function showSessionDates(today: number) {

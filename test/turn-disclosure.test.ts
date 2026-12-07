@@ -72,6 +72,9 @@ test.each(["default", "vim", "emacs"])("timeline controls in %s", (preset) => {
   expect(draw()).toContain("┃ › First");
   expect(draw()).not.toContain("Message 1");
   expect(draw()).toContain("(+1 lines)");
+  expect(press("Space")).toContain("last-tail");
+  press("Space");
+  press("Up");
   expect(press("Space")).toContain("first-tail");
   expect(press("Enter")).not.toContain("first-tail");
   press("Down");
@@ -162,12 +165,11 @@ test("follows live answers at the end and offers a centered jump otherwise", () 
   const { ui, draw } = inspector(growing(40));
   const frame = (lines: number) => draw(60, 20, growing(lines));
   const jump = / ⇧↓ latest /u;
-  // The end starts below the visible rows, so the reader keeps their place.
-  expect(draw(60, 20)).toMatch(jump);
-  expect(frame(40)).toMatch(jump);
-  expect(frame(41)).not.toContain("Stream [41]");
-  ui.key("end");
-  expect(frame(41)).toContain("Stream [41]");
+  // Reopen at this terminal size so no resize changes the viewport.
+  ui.key("left");
+  frame(40);
+  ui.key("enter");
+  expect(frame(40)).toContain("Stream [40]");
   expect(frame(41)).not.toMatch(jump);
   // At the end, new text scrolls into view on its own.
   expect(frame(45)).toContain("Stream [45]");
@@ -194,6 +196,11 @@ test("follows live answers at the end and offers a centered jump otherwise", () 
   ui.mouse({ kind: "click", x, y: y + 1 });
   expect(frame(62)).not.toMatch(jump);
   expect(frame(62)).toContain("Stream [62]");
+  ui.mouse({ kind: "wheelUp", x: 4, y: 4 });
+  expect(frame(62)).toMatch(jump);
+  ui.mouse({ kind: "wheelDown", x: 4, y: 4 });
+  expect(frame(62)).not.toMatch(jump);
+  expect(frame(63)).toContain("Stream [63]");
 });
 
 test("colors the jump key like the footer shortcuts", () => {
@@ -214,6 +221,8 @@ test("colors the jump key like the footer shortcuts", () => {
       );
     draw();
     ui.key("enter");
+    draw();
+    ui.key("home");
     const row =
       draw()
         .split("\n")
@@ -225,26 +234,62 @@ test("colors the jump key like the footer shortcuts", () => {
   }
 });
 
-test("pins the session header above scrolling turns when it fits", () => {
-  const view = transcript(["Read the log."]);
-  view.turns[0].response = numberedLines(80, "Entry").join("\n");
-  const { ui, draw } = inspector(view);
-  const tall = () => draw(60, 40);
-  tall();
-  ui.key("end");
-  const end = tall();
-  expect(end).toContain("Taube ID    catalog-review");
-  expect(end).toContain("Entry [80]");
-  expect(end).not.toContain("Entry [40]");
-  ui.key("pageup");
-  const page = tall();
-  expect(page).toContain("Taube ID    catalog-review");
-  expect(page).not.toContain("Entry [80]");
-  // A short window cannot keep ten rows for turns, so the header scrolls.
-  ui.key("end");
-  const short = draw(60, 24);
-  expect(short).toContain("Entry [80]");
-  expect(short).not.toContain("Taube ID");
+test("opens and reopens at the latest event, with facts only below a hidden header", () => {
+  const view = transcript([
+    ...numberedLines(18, "Request"),
+    "Last request\n2\n3\nlast-tail",
+  ]);
+  const selected = {
+    ...session,
+    target: "codex",
+    model: "example-live",
+    effort: "medium",
+    contextWindow: { used: 14336, size: 131072 },
+  };
+  const ui = createDashboard();
+  const draw = (width = 96, history: Transcript | undefined = view) =>
+    Bun.stripANSI(
+      ui.render([selected], "Offline", width, 20, now, history),
+    ).split("\n");
+  draw();
+  ui.key("enter");
+  draw(96, { kind: "loading", sessionId: session.id });
+  const end = draw();
+  expect(end.at(-5)).toContain("─");
+  expect(end.at(-4)).toMatch(/^├─+┤$/);
+  expect(end.at(-3)?.trim()).toMatch(
+    /^│ codex │ example-live │ medium │ running │ 11% {2}━┄{5} {2}14,336 \/ 131,072 +│$/,
+  );
+  expect(end.at(-2)).toMatch(/^╰─+╯$/);
+  expect(end.at(-1)).toContain("back");
+  expect(end.join("\n")).toContain("Answer to turn 19.");
+  ui.key("enter");
+  expect(draw().join("\n")).toContain("last-tail");
+  ui.key("home");
+  const home = draw();
+  expect(home.join("\n")).toContain("Context");
+  expect(home.at(-1)).toBe(end.at(-1));
+  expect(home.join("\n")).not.toContain("codex │ example-live");
+  ui.mouse({ kind: "wheelDown", x: 4, y: 4 });
+  const partial = draw().join("\n");
+  expect(partial).not.toContain("Context");
+  expect(partial).toContain("Session / run");
+  expect(partial).not.toContain("codex │ example-live");
+  ui.key("left");
+  draw();
+  ui.key("enter");
+  expect(draw()).toEqual(end);
+  for (const [width, facts] of [
+    [60, "codex │ example-live │ medium │ running │ 11%  ━┄┄┄┄┄"],
+    [50, "codex │ example-live │ medium │ running │ 11%"],
+    [40, "codex │ example-live │ medium │ 11%"],
+    [30, "cod… │ exam… │ medi… │ 11%"],
+  ] as const) {
+    ui.key("end");
+    const rows = draw(width);
+    expect(rows.at(-3)?.slice(2, -2).trim()).toBe(facts);
+    expect(rows.every((row) => Bun.stringWidth(row) === width)).toBe(true);
+  }
 });
 
 test("ordered timeline blocks, times, tool intervals and fallback", () => {
@@ -319,6 +364,8 @@ test("ordered timeline blocks, times, tool intervals and fallback", () => {
   );
   expect(frame).toMatch(/16:31:55 +│\n│ Before calls/);
   expect(frame).toMatch(/16:32:02 +│\n│ ▸ 2 tool calls/);
+  ui.key("up");
+  ui.key("up");
   ui.key("enter");
   expect(draw(100, 120)).toMatch(
     /▾ 2 tool calls[^\n]*\n│ +✓ read +catalog.ts +8s +16:32:02[^\n]*\n│ +✗ read +catalog.ts +6s +16:32:03/,
