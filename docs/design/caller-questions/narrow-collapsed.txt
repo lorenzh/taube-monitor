@@ -1,0 +1,45 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────── Live · all dispatchers ─╮
+├─ Session details ────────────────────────────────────────────────────────── Formatted ─┤
+│ Context  38%  ━━━━━━━┄┄┄┄┄┄┄┄┄┄┄┄┄  49,807 / 131,072 tokens                            │
+│ Session / run                                                                          │
+│ ACP session acp-cat-02                                                                 │
+│ Taube ID    sample-12                                                                  │
+│ Alias       split-valid                                                                │
+│ Group       catalog-split                                                              │
+│ Caller / dispatcher                                                                    │
+│ Caller host   claude                                                                   │
+│ Caller ID     sample-caller                                                            │
+│ Caller source detected                                                                 │
+│ Dispatcher    local                                                                    │
+│ Directories                                                                            │
+│ Project        /demo/projects/catalog                                                  │
+│ Invocation cwd /demo/projects/catalog                                                  │
+│ Target cwd     /work/catalog/.worktrees/split-valid                                    │
+│                                                                                        │
+│ Worktree                                                                               │
+│ Branch         ⑂ taube/split-valid from a1b2c3d (main)                                 │
+│ Changes        5 files +142 −37 · 1 commit · dirty                                     │
+│                                                                                        │
+│ Harness claude   Model example-model   Effort high                                     │
+│ Status running                                                                         │
+│ Duration 8m 05s   Started 9:21:08 PM                                                   │
+│ Progress validate · 4/7 · 9:29:06 PM   Note date fallback                              │
+│                                                                                        │
+│ 9:25:12 PM                                                                             │
+│ ▸ 3 tool calls · 3 ✓ · 1m 04s                                                          │
+│                                                                                        │
+│ 9:26:30 PM                                                                             │
+│ ◇ Progress validate · 3/7 · dates in two callers need a decision                       │
+│                                                                                        │
+│ › 9:26:41 PM                                                                           │
+│ ▸ ? Should the validator reject non-ISO dates, or accept them and normalise to ISO 86… │
+│     → B Accept and normalise to ISO 8601 · sample-caller 9:29:03 PM · 1 file           │
+│                                                                                        │
+│ 9:29:05 PM                                                                             │
+│ ✎ Note #6 · dates · Validator accepts non-ISO dates and normalises them; one warning   │
+│ per date.                                                                              │
+│                                                                                        │
+│ 9:29:06 PM                                                                             │
+│ ▸ 3 tool calls · running: Edit src/parser/validate.ts · 12s                            │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  │  b brief       F3 Stop  F2 settings

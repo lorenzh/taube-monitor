@@ -1,0 +1,45 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────────────────────────────────────────────────── Live · all dispatchers ─╮
+├─ Session details ──────────────────────────────────────────────────────────────────────────────────────────────────────────── Formatted ─┤
+│ Context  38%  ━━━━━━━┄┄┄┄┄┄┄┄┄┄┄┄┄  49,807 / 131,072 tokens                                                                              │
+│ Session / run                                                         Caller / dispatcher                                                │
+│ ACP session acp-qa-05                                                 Caller host   claude                                               │
+│ Taube ID    sample-15                                                 Caller ID     sample-caller                                        │
+│ Alias       date-tests                                                Caller source detected                                             │
+│ Group       catalog-split                                             Dispatcher    local                                                │
+│ Directories                                                                                                                              │
+│ Project        /demo/projects/qa                                                                                                         │
+│ Invocation cwd /demo/projects/qa                                                                                                         │
+│ Target cwd     /work/catalog-tests                                                                                                       │
+│                                                                                                                                          │
+│ Harness claude   Model example-model   Effort medium                                                                                     │
+│ Status running   Duration 8m 12s   Started 9:22:01 PM                                                                                    │
+│ Progress write tests · 5/9 · 9:29:40 PM   Note text fixtures done                                                                        │
+│                                                                                                                                          │
+│ 9:22:01 PM                                                                                                                               │
+│ ┃ › Write date fixtures and tests for the catalog validator.                                                                             │
+│                                                                                                                                          │
+│ 9:22:02 PM                                                                                                                               │
+│ ▸ 4 tool calls · 4 ✓ · 1m 21s                                                                                                            │
+│                                                                                                                                          │
+│ 9:23:30 PM                                                                                                                               │
+│ ▸ ? Which date formats should the fixtures cover?                                                                                        │
+│     → A ISO 8601, C EU d.m.Y, D Unix epoch · sample-caller 9:24:40 PM                                                                    │
+│                                                                                                                                          │
+│ 9:23:31 PM                                                                                                                               │
+│ ▸ 5 tool calls · 5 ✓ · 1m 05s                                                                                                            │
+│                                                                                                                                          │
+│ 9:24:41 PM                                                                                                                               │
+│ ┃ › Also run the slow date tests once before you commit.                                                                                 │
+│                                                                                                                                          │
+│ 9:24:42 PM                                                                                                                               │
+│ ▸ 6 tool calls · 6 ✓ · 2m 19s                                                                                                            │
+│                                                                                                                                          │
+│ › 9:27:02 PM                                                                                                                             │
+│ ▸ ? Which folder should the new CSV fixtures live in?                                                                                    │
+│     → “test/fixtures/dates/ — keep one file per format and delete test/data/legacy-dates/ later.” · sample-caller 9:28:15 PM             │
+│                                                                                                                                          │
+│ 9:28:16 PM                                                                                                                               │
+│ ▸ 4 tool calls · running: Write test/fixtures/dates/epoch.csv · 9s                                                                       │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  ⇧Tab/Tab message  │  b brief  N notes  m mode      q quit  ? help  F3 Stop  F2 settings

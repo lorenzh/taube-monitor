@@ -1,0 +1,32 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────────────────────────────────────────────────── Live · all dispatchers ─╮
+├─ Session details ──────────────────────────────────────────────────────────────────────────────────────────────────────────── Formatted ─┤
+│ Context  38%  ━━━━━━━┄┄┄┄┄┄┄┄┄┄┄┄┄  49,807 / 131,072 tokens                                                                              │
+│ Session / run                                                         Caller / dispatcher                                                │
+│ ACP session acp-qa-05                                                 Caller host   claude                                               │
+│ Taube ID    sample-15                                                 Caller ID     sample-caller                                        │
+│ Alias       date-tests                                                Caller source detected                                             │
+│ Group       catalog-split                                             Dispatcher    local                                                │
+│ Directories                                                                                                                              │
+│ Project        /demo/projects/qa                                                                                                         │
+│ Invocation cwd /demo/projects/qa                                                                                                         │
+│ Target cwd     /work/catalog-tests                                                                                                       │
+│                                                                                                                                          │
+│ Harness claude   Model example-model   Effort medium                                                                                     │
+│ Status running · question pending · auto-applies A+C at 9:33 PM · agent continues   Duration 2m 41s   Started 9:22:01 PM                 │
+│ Progress fixtures · 2/9 · 9:23:29 PM   Note waiting for the date formats; writing ISO cases meanwhile                                    │
+│                                                                                                                                          │
+│ 9:22:01 PM                                                                                                                               │
+│ ┃ › Write date fixtures and tests for the catalog validator.                                                                             │
+│                                                                                                                                          │
+│ 9:22:02 PM                                                                                                                               │
+│ ▸ 4 tool calls · 4 ✓ · 1m 21s                                                                                                            │
+│                                                                                                                                          │
+│ › 9:23:30 PM                                                                                                                             │
+│ ▸ ? Which date formats should the fixtures cover?                                                                                        │
+│     pending                                                                                                                              │
+│                                                                                                                                          │
+│ 9:23:31 PM                                                                                                                               │
+│ ▸ 3 tool calls · running: Write test/fixtures/dates/iso.csv · 1m 11s                                                                     │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  ⇧Tab/Tab message  │  b brief  N notes  m mode      q quit  ? help  F3 Stop  F2 settings
