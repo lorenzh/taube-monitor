@@ -22,6 +22,7 @@ import {
   runStart,
   transcriptText,
   worktreeLabel,
+  worktreeLocation,
   worktreeMark,
   worktreeName,
   worktreeRows,
@@ -54,6 +55,7 @@ export {
   queuedMark,
   transcriptText,
   worktreeLabel,
+  worktreeLocation,
   worktreeRows,
 } from "./session-presentation.ts";
 
@@ -1341,27 +1343,12 @@ function membershipText({ group }: MonitorSession) {
   return group && `${group.id} · member ${group.index} of ${group.size}`;
 }
 
-// The worktree path relative to the project, such as .worktrees/name.
-// A worktree outside the project keeps its full path.
-function projectRelative(path: string, session: MonitorSession) {
-  const project = session.dispatcherProject ?? session.dispatcherCwd;
-  if (!project) return path;
-  const paths = path.startsWith("/") ? posix : win32;
-  const relative = paths.relative(project, path);
-  return relative && !relative.startsWith("..") && !paths.isAbsolute(relative)
-    ? relative
-    : path;
-}
-
 // A member's session block names its worktree path and branch next to the
 // group. Worktree keeps the branch's start and the changes below.
 function memberWorktreeRows(session: MonitorSession, width: number) {
-  const tree = session.worktree;
-  if (!session.group || !tree) return [];
-  return detailFields(
-    [["Worktree", `${projectRelative(tree.path, session)} on ${tree.branch}`]],
-    width,
-  );
+  const location = worktreeLocation(session);
+  if (!session.group || location === undefined) return [];
+  return detailFields([["Worktree", location]], width);
 }
 
 // The section title of a member session is a breadcrumb to its group.

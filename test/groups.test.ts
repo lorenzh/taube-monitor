@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   createDashboard,
   listEntries,
@@ -14,6 +14,7 @@ import {
   presetNames,
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
+import * as presentation from "../src/session-presentation.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
 import { groupConversations } from "../src/turns.ts";
 
@@ -1428,4 +1429,40 @@ test("a late queued member stays whole in the Compare member bar", async () => {
   expect(lineWith(draw(sessions), "side by side")).toContain(
     "worker-slot-4 queued, worker-slot-5 queued",
   );
+});
+
+test("the member worktree row comes from the shared worktree presentation", async () => {
+  const sessions = await watched([...parser, single]);
+  const claude = sessions.find((s) => s.id === "cmp-parser-local-claude");
+  if (!claude) throw new Error("Missing running member");
+  expect(presentation.worktreeLocation(claude)).toBe(
+    ".worktrees/cmp-parser.claude on taube/cmp-parser.claude",
+  );
+  expect(
+    presentation.worktreeLocation({
+      ...claude,
+      dispatcherProject: "/work/other",
+    }),
+  ).toBe(
+    "/work/catalog/.worktrees/cmp-parser.claude on taube/cmp-parser.claude",
+  );
+  expect(
+    presentation.worktreeLocation({ ...claude, worktree: undefined }),
+  ).toBe(undefined);
+  const location = spyOn(presentation, "worktreeLocation");
+  try {
+    const { ui, draw } = memberScreen();
+    draw(sessions);
+    ui.key("enter");
+    ui.key("down");
+    ui.key("enter");
+    const frame = draw(sessions);
+    expect(location).toHaveBeenCalledWith(claude);
+    // The rendered row is the export's text, unchanged.
+    expect(frame).toMatch(
+      /│ Worktree {4}\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
+    );
+  } finally {
+    location.mockRestore();
+  }
 });
