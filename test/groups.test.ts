@@ -543,3 +543,30 @@ test("the group row shows the shared project, not one member's checkout", async 
     "/work/catalog",
   );
 });
+
+test("the demo keeps member worktree suffixes and full progress at 124 columns", async () => {
+  const abort = new AbortController();
+  const events = readEvents(sampleEvents(abort.signal), projectSession, {
+    unknownTypes: "skip",
+  });
+  try {
+    const { value } = await events.next();
+    if (value?.type !== "snapshot") throw new Error("Missing demo snapshot");
+    const sessions = new Map<string, MonitorSession>();
+    applyEvent(sessions, value);
+    const frame = screen().draw([...sessions.values()], 124, 30);
+    const rows = frame.split("\n").filter((line) => /^│ {7}\S.*⑂/.test(line));
+    expect(rows).toHaveLength(4);
+    const cells = rows.map((line) => line.match(/⑂ \S+(?= +│$)/)?.[0]);
+    expect(cells.map((cell) => cell?.split(".").at(-1))).toEqual([
+      "codex",
+      "claude",
+      "grok",
+      "claude-2",
+    ]);
+    expect(frame).toContain("example-live · medium ");
+  } finally {
+    abort.abort();
+    await events.return(undefined);
+  }
+});

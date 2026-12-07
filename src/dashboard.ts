@@ -483,6 +483,14 @@ export function worktreeLabel(session: MonitorSession) {
     return `${worktreeMark()} ${worktreeName(session.worktree.path)}`;
 }
 
+// Keep the mark and the end of the name, which tells sibling worktrees apart.
+function worktreeCell(label: string, cells: number) {
+  const mark = `${worktreeMark()} `;
+  if (widthOf(label) <= cells || cells <= widthOf(mark) + 1)
+    return clip(label, cells);
+  return mark + clipPath(label.slice(mark.length), cells - widthOf(mark));
+}
+
 function matchesSearch(session: MonitorSession, needle: string) {
   if (!needle) return true;
   const tree = session.worktree;
@@ -552,9 +560,15 @@ function defaultPriority(width: number, hasWorktrees: boolean): ColumnSize[] {
 }
 
 function nameWidth(width: number) {
-  if (width >= 116) return 24;
+  if (width >= 116) return 23;
   if (width >= 96) return 22;
   return width >= 50 ? 16 : 12;
+}
+
+// Fits "example-live · medium" at the mockup width of 124 columns.
+function progressWidth(width: number) {
+  if (width >= 116) return 21;
+  return width >= 100 ? 19 : 12;
 }
 
 // Groups follow the group mockup: member labels, progress, dispatcher and worktree.
@@ -563,10 +577,10 @@ function groupedPriority(width: number): ColumnSize[] {
     ["session", nameWidth(width)],
     ["status", width >= 100 ? 13 : width >= 76 ? 11 : 4],
     ["harness", 8],
-    ["progress", width >= 100 ? 19 : 12],
+    ["progress", progressWidth(width)],
     ["duration", 8],
     ["started", width >= 88 ? 7 : 5],
-    ["directory", 12],
+    ["directory", width >= 116 ? 13 : 12],
     ["dispatcher", 10],
   ];
 }
@@ -837,7 +851,7 @@ function sessionColumn(
           const label = worktreeLabel(s);
           return label === undefined
             ? clipPath(clean(s.cwd ?? "") || "—", cells)
-            : clip(label, cells);
+            : worktreeCell(label, cells);
         },
       };
   }
