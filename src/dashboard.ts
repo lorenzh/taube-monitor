@@ -1341,12 +1341,25 @@ function membershipText({ group }: MonitorSession) {
   return group && `${group.id} · member ${group.index} of ${group.size}`;
 }
 
-// A member's session block names its worktree and branch next to the group.
+// The worktree path relative to the project, such as .worktrees/name.
+// A worktree outside the project keeps its full path.
+function projectRelative(path: string, session: MonitorSession) {
+  const project = session.dispatcherProject ?? session.dispatcherCwd;
+  if (!project) return path;
+  const paths = path.startsWith("/") ? posix : win32;
+  const relative = paths.relative(project, path);
+  return relative && !relative.startsWith("..") && !paths.isAbsolute(relative)
+    ? relative
+    : path;
+}
+
+// A member's session block names its worktree path and branch next to the
+// group. Worktree keeps the branch's start and the changes below.
 function memberWorktreeRows(session: MonitorSession, width: number) {
-  const label = worktreeLabel(session);
-  if (!session.group || !session.worktree || label === undefined) return [];
+  const tree = session.worktree;
+  if (!session.group || !tree) return [];
   return detailFields(
-    [["Worktree", `${label} on ${session.worktree.branch}`]],
+    [["Worktree", `${projectRelative(tree.path, session)} on ${tree.branch}`]],
     width,
   );
 }

@@ -1055,8 +1055,13 @@ test("member details show the breadcrumb, group and worktree rows and the marked
   );
   expect(frame).toMatch(/│ Group {7}cmp-parser · member 2 of 4 /);
   expect(frame).toMatch(
-    /│ Worktree {4}⑂ cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
+    /│ Worktree {4}\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
   );
+  // The worktree group of #71 keeps the branch start and the changes.
+  expect(frame).toMatch(
+    /│ Branch {9}⑂ taube\/cmp-parser\.claude from a1b2c3d \(main\) +│/,
+  );
+  expect(frame).toMatch(/│ Changes {8}— +│/);
   // Only the first prompt is the brief; its time line carries the mark.
   const lines = frame.split("\n");
   const brief = lines.findIndex((line) => line.includes("Find why the parser"));
@@ -1285,4 +1290,17 @@ test("⇧←/⇧→ step through members a list filter hides and the filter stay
   expect(frame).toContain("Harness codex");
   expect(frame).not.toMatch(/ {6}two /);
   expect(selected(frame)).toMatch(/one|three/);
+});
+
+test("a member worktree outside the project keeps its full path", async () => {
+  const [claude] = await watched([
+    { ...parser[3], dispatcherProject: "/work/other", cwd: "/work/other" },
+  ]);
+  const { ui, draw } = memberScreen();
+  draw([claude]);
+  ui.key("down");
+  ui.key("right");
+  expect(draw([claude])).toMatch(
+    /│ Worktree {4}\/work\/catalog\/\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
+  );
 });

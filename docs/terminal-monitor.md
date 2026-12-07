@@ -108,7 +108,10 @@ The session details of a group member show where the session belongs. The
 section title is a breadcrumb such as `Group cmp-parser › claude › Session
 details`. **Session / run** adds the group and the member position, such as
 `cmp-parser · member 2 of 4`. A member with a worktree also shows the worktree
-and its branch below the session block. The first prompt is the brief that all
+path and its branch below the session block, such as
+`.worktrees/cmp-parser.claude on taube/cmp-parser.claude`. The path is
+relative to the project. A worktree outside the project shows its full path.
+**Worktree** below keeps the branch start and the changes. The first prompt is the brief that all
 members received. Its time line ends with `· group brief`. A session without a
 group looks as before.
 
