@@ -1,0 +1,22 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Group details ───────────────────────────────────────────────────────────────────────────────────────────── cmp-parser ─┤
+│ Group     cmp-parser  · 4 members                  Caller host   claude                                                  │
+│ Options   accept-edits · worktree per member       Dispatcher    local                                                   │
+│ Started   9:20:14 PM                               Project       /work/catalog                                           │
+│                                                                                                                          │
+│ Status ● running   1 of 4 done · 1 running · 1 failed · 1 queued   Duration 3m 05s                                       │
+│ Brief  Find why the catalog parser drops numeric IDs and fix it. Add a test that fails before the fix …                  │
+│                                                                                                                          │
+│ Members  4 ────────────────────────────────────────────────────────────────────────────────────  [Overview]  Compare   t │
+│   LABEL     TARGET  MODEL         EFFORT  STATUS        DURATION TOKENS  TOOLS CHANGES          WORKTREE / QUEUE         │
+│   codex     codex   example-pro   high    ✓ completed   2m 11s   48.2k   23    4 files +38 −12  taube/cmp-parser.codex   │
+│ › claude    claude  example-live  medium  ● running     3m 05s   61.0k   31    2 files +12 −3   taube/cmp-parser.claude  │
+│   grok      grok    example-mini  low     ✗ failed      48s      9.4k    6     —                taube/cmp-parser.grok    │
+│   claude-2  claude  example-live  high    ◌ queued      —        —       —     —                waits for a claude slot  │
+│                                                                                                                          │
+│ claude ───────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ Session acp-cmp-02 · confirmed example-live      Now  ● bun test test/parser.test.ts · 12s                               │
+│ Worktree .worktrees/cmp-parser.claude            Last Found it: parseRow() calls Number() on the id …                    │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ member  Enter open session  t view  s stop group  │  d diff                          q quit  ? help  F2 settings

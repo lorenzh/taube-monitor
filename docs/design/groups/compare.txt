@@ -1,0 +1,29 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Group details ───────────────────────────────────────────────────────────────────────────────────────────── cmp-parser ─┤
+│ Group     cmp-parser  · 4 members                  Caller host   claude                                                  │
+│ Options   accept-edits · worktree per member       Dispatcher    local                                                   │
+│ Started   9:20:14 PM                               Project       /work/catalog                                           │
+│                                                                                                                          │
+│ Status ● running   1 of 4 done · 1 running · 1 failed · 1 queued   Duration 3m 05s                                       │
+│ Brief  Find why the catalog parser drops numeric IDs and fix it. Add a test that fails before the fix …                  │
+│                                                                                                                          │
+│ Members  3 of 4 side by side · claude-2 queued ────────────────────────────────────────────────  Overview  [Compare]   t │
+│                                                                                                                          │
+│ codex  ✓ completed  2m 11s             │ ╔ claude  ● running  3m 05s            │ grok  ✗ failed  48s                    │
+│ example-pro · high · 48.2k tokens      │ ║ example-live · medium · 61.0k tokens │ example-mini · low · 9.4k tokens       │
+│ ────────────────────────────────────── │ ══════════════════════════════════════ │ ────────────────────────────────────── │
+│ The parser converts IDs with Number(), │ Found it: parseRow() calls Number() on │ ✗ adapter exited                       │
+│ which loses precision above 2^53, and  │ the id before the schema check.        │                                        │
+│ the schema check then drops the row.   │                                        │ Last message before the exit:          │
+│                                        │ Writing a failing test first, then     │ Looking at the catalog schema to see   │
+│ Fix: keep IDs as strings in            │ switching the id column to a string.   │ which rows are dropped …               │
+│ src/parser.ts and compare as text.     │                                        │                                        │
+│ Added a failing test first.            │ ● bun test test/parser.test.ts  12s    │ No changes.                            │
+│                                        │                                        │                                        │
+│ Changes  4 files +38 −12               │ Changes  2 files +12 −3 so far         │                                        │
+│ Tests    bun test ✓ 41 pass            │                                        │                                        │
+│                                                                                                                          │
+│                                                                                                                          │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ←/→ member  ↑/↓ scroll  Enter open session  t view  │  d diff                            q quit  ? help  F2 settings

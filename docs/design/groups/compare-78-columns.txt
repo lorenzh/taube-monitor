@@ -1,0 +1,21 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────── Live ─╮
+├─ Group details ─────────────────────────────────────────────── cmp-parser ─┤
+│ cmp-parser · ● running · 1 of 4 done · 3m 05s                              │
+│ Brief  Find why the catalog parser drops numeric IDs …                     │
+│                                                                            │
+│ ◀ codex  [claude]  grok ▶   ✓ [●] ✗ ◌ ──────────────────────  [Compare]  t │
+│ claude  ● running  3m 05s                                                  │
+│ example-live · medium · 61.0k tokens                                       │
+│                                                                            │
+│ Found it: parseRow() calls Number() on the id                              │
+│ before the schema check.                                                   │
+│                                                                            │
+│ Writing a failing test first, then switching                               │
+│ the id column to a string.                                                 │
+│                                                                            │
+│ ● bun test test/parser.test.ts  12s                                        │
+│                                                                            │
+│ Changes  2 files +12 −3 so far                                             │
+│                                                                            │
+╰────────────────────────────────────────────────────────────────────────────╯
+← back  ←/→ member  Enter session  t view                               q quit
