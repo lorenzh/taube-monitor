@@ -1,0 +1,18 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────────────────────────────────────────────────── Live · all dispatchers ─╮
+├─ Brief · split-valid ────────────────────────────────────────────────────────────────────────────────────────────────────── 2 questions ─┤
+│ Brief  9:21:08 PM · from claude / sample-caller · 1 run                                                                                  │
+│ ┃ › Split the catalog parser into a reader and a validator.                                                                              │
+│ ┃   Keep the public API stable. The reader must not throw; the validator owns all errors.                                                │
+│ ┃   Work in the worktree, commit once, and report the diff stat at the end.                                                              │
+│                                                                                                                                          │
+│ Questions and answers  2                                                                                                                 │
+│ 9:22:10 PM  Q1  Should validation errors abort the import, or be collected and reported at the end?                                      │
+│             Answer  A  Collect all errors and report them at the end  auto-applied 9:25:10 PM · no answer before the deadline            │
+│ 9:26:41 PM  Q2  Should the validator reject non-ISO dates, or accept them and normalise to ISO 8601?                                     │
+│             Answer  B  Accept and normalise to ISO 8601  sample-caller · 9:29:03 PM · tool result                                        │
+│             Comment “Also log one warning per normalised date.”  · 1 file: iso-examples.csv                                              │
+│                                                                                                                                          │
+│ This is the text the agent rereads with the brief tool after context compaction.                                                         │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ scroll  PgUp/PgDn page  │  y copy brief                                                              q quit  ? help  F2 settings
