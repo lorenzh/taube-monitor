@@ -799,3 +799,40 @@ test("the completed continuation of a retry counts as done, not failed", async (
   draw(sessions);
   expect(ui.inspectedSessionId()).toBe("followup");
 });
+
+test("a queued continuation keeps the alias of the named resume it follows", async () => {
+  const pair = docs.slice(0, 2).map((record) => ({
+    ...record,
+    group: { ...record.group, size: 2 },
+  }));
+  const source = { ...pair[0], requestId: "review.first" };
+  const named = {
+    ...source,
+    id: "named",
+    requestId: "audit-fix",
+    resumedFromSessionId: source.id,
+    startedAt: at(300),
+    finishedAt: at(200),
+  };
+  const waiting = {
+    ...source,
+    id: "waiting",
+    acpSessionId: null,
+    requestId: undefined,
+    resumedFromSessionId: "named",
+    status: "queued",
+    queuedAt: at(60),
+    queue: { position: 1 },
+    startedAt: at(60),
+    finishedAt: undefined,
+  };
+  const sessions = await watched([source, named, waiting, pair[1]]);
+  const { ui, draw } = screen();
+  draw(sessions);
+  ui.key("/");
+  for (const char of "audit-fix") ui.key(char);
+  ui.key("enter");
+  const frame = draw(sessions);
+  expect(frame).toContain("1/2 visible");
+  expect(frame).toMatch(/ {5}codex +codex +◌ WAIT/);
+});

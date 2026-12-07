@@ -401,16 +401,15 @@ function treeRunIds(source: MonitorSession, continuations: ResumeTree) {
 
 // Follow a single continuation whatever its status. Among several, take the
 // preferred one and keep following it. The member shows the run reached last.
-function currentRun(source: MonitorSession, continuations: ResumeTree) {
-  const seen = new Set<MonitorSession>();
-  let current = source;
+function currentPath(source: MonitorSession, continuations: ResumeTree) {
+  const path = [source];
   for (;;) {
-    seen.add(current);
+    const current = path[path.length - 1];
     const next = (continuations.get(current) ?? []).filter(
-      (run) => !seen.has(run),
+      (run) => !path.includes(run),
     );
-    if (!next.length) return current;
-    current = next.reduce(preferred);
+    if (!next.length) return path;
+    path.push(next.reduce(preferred));
   }
 }
 
@@ -420,10 +419,12 @@ function collapseResumes(runs: readonly MonitorSession[]) {
   const { sources, continuations } = resumeTree(runs);
   return sources.map((source) => {
     if (!continuations.has(source)) return source;
-    const current = currentRun(source, continuations);
+    const path = currentPath(source, continuations);
+    const current = path[path.length - 1];
     return {
       ...current,
-      requestId: current.requestId ?? source.requestId,
+      // A run without an alias keeps the nearest alias along its path.
+      requestId: path.findLast((run) => run.requestId)?.requestId,
       conversationRunIds: treeRunIds(source, continuations),
     };
   });
