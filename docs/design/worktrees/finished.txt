@@ -1,0 +1,19 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Session details ──────────────────────────────────────────────────────────────────────────────────────────── Formatted ─┤
+│ Session / run                                        Caller / dispatcher                                                 │
+│ ACP session  acp-ref-04                              Caller host    claude                                               │
+│ Request ID   refactor-io                             Dispatcher     local                                                │
+│                                                                                                                          │
+│ Directories                                                                                                              │
+│ Project        /work/catalog                                                                                             │
+│ Target cwd     /work/catalog/.worktrees/refactor-io                                                                      │
+│                                                                                                                          │
+│ Worktree                                                                                                                 │
+│ Branch         ⑂ taube/refactor-io  from 9f8e7d6 (main) · not merged                                                     │
+│ Changes        5 files +61 −40 · 2 commits · clean                                                                       │
+│ Started from   main with 2 uncommitted files, which are not in the worktree                                              │
+│                                                                                                                          │
+│ Status ✓ completed   Duration 6m 30s   Started 8:40:12 PM   Finished 8:46:42 PM                                          │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  ↑/↓ item  │  m mode  d diff  y copy path                                                 q quit  ? help  F2 settings

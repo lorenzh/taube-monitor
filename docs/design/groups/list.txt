@@ -1,0 +1,19 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────── Live · 1 group · 1 workflow · 7 sessions ─╮
+│                                                                                                                          │
+│ Active  3 ────────────────────────────────────────────────────────────────────────────  1 group · 1 workflow · 1 session │
+│   NAME / MEMBER             HARNESS  STATUS        PROGRESS               DISPATCHER  STARTED   DURATION  TARGET CWD     │
+│ › ▾ ∥ cmp-parser            4 agents ● running     1/4 done · 1 failed    local       9:20 PM   3m 05s    …ork/catalog   │
+│       codex                 codex    ✓ completed   example-pro · high                 9:20 PM   2m 11s    …parser.codex  │
+│       claude                claude   ● running     example-live · medium              9:20 PM   3m 05s    …arser.claude  │
+│       grok                  grok     ✗ failed      example-mini · low                 9:20 PM   48s       …-parser.grok  │
+│       claude-2              claude   ◌ queued      example-live · high                                    …ser.claude-2  │
+│   ▸ ⧉ review-fix            2 agents ● running     round 2/3 · 4/50       local       9:06 PM   4m 12s    …ork/catalog   │
+│     acp-qa-02  test-suite   claude   ● running     —                      local       9:06 PM   6s        …talog-tests   │
+│                                                                                                                          │
+│ Finished  2 ───────────────────────────────────────────────────────────────────────────────────────────────  2 completed │
+│   NAME / MEMBER             HARNESS  STATUS        PROGRESS               DISPATCHER  STARTED   DURATION  TARGET CWD     │
+│   ▸ ∥ cmp-docs              3 agents ✓ completed   3/3 done               local       8:02 PM   4m 40s    …ork/catalog   │
+│     acp-doc-03  readme      grok     ✓ completed   —                      docs        9:05 PM   1m 0s     …atalog-docs   │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+↑/↓ move  → details  ←/→ fold  w view: all  │  / search  f status  h harness  d dispatcher       q quit  ? help  F2 settings
