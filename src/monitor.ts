@@ -24,6 +24,11 @@ import {
 } from "./monitor-config.ts";
 import { createMonitorInput, type MonitorMouseEvent } from "./monitor-input.ts";
 import {
+  createSessionReply,
+  latestReplyRun,
+  requestReply,
+} from "./session-reply.ts";
+import {
   createSessionStop,
   groupStopReason,
   latestStopRun,
@@ -218,6 +223,8 @@ export function projectSession(
     cwd: terminalText(record.cwd),
     worktree: recordedWorktree(record.worktree),
     sessionMode: recordedSessionMode(record.sessionMode),
+    permissionMode: terminalText(record.permissionMode),
+    permissionPending: record.permissionPending === true ? true : undefined,
     contextWindow: contextWindow(record.contextWindow),
     startedAt: timestamp(record.startedAt),
     finishedAt: timestamp(record.finishedAt),
@@ -414,6 +421,9 @@ export async function* sampleEvents(signal: AbortSignal) {
     target: "claude",
     status: "running",
     startedAt: new Date(now - 4_000).toISOString(),
+    // A synthetic caller-mode run that waits for a permission decision.
+    permissionMode: "caller",
+    permissionPending: true,
   };
   const previous = {
     id: "sample-03",
@@ -502,6 +512,7 @@ export async function* sampleEvents(signal: AbortSignal) {
       type: "status",
       session: {
         ...second,
+        permissionPending: undefined,
         status: "failed",
         finishedAt: new Date().toISOString(),
         exitCode: 1,
@@ -513,6 +524,9 @@ export async function* sampleEvents(signal: AbortSignal) {
 const enableMouse = "\x1b[?1000h\x1b[?1006h";
 const disableMouse = "\x1b[?1006l\x1b[?1000l";
 const enterScreen = "\x1b[?1049h\x1b[?25l";
+// Bracketed paste lets the reply input keep pasted newlines.
+const enablePaste = "\x1b[?2004h";
+const disablePaste = "\x1b[?2004l";
 const leaveScreen = "\x1b[0m\x1b[?25h\x1b[?1049l";
 
 function searchKey(text: string | undefined, key: Key) {
@@ -658,11 +672,23 @@ export async function runMonitor(
     scope.kind === "demo" ? undefined : requestStop,
     redraw,
   );
+  function currentSnapshot() {
+    snapshot ??= [...sessions.values()];
+    return snapshot;
+  }
+  const reply = createSessionReply({
+    selected: () => dashboard.inspectedSession(),
+    latest: () =>
+      latestReplyRun(dashboard.inspectedSession(), currentSnapshot()),
+    find: (id) => sessions.get(id),
+    request: replyRequest(scope, env),
+    redraw,
+  });
   const stopControls = {
     canStop: (run: MonitorSession | undefined) =>
       !watchFailed && !groupDisabled(run) && sessionStop.canStop(run),
     message: (run: MonitorSession | undefined) =>
-      groupDisabled(run) || sessionStop.message(run),
+      reply.message(run) || groupDisabled(run) || sessionStop.message(run),
   };
   function groupDisabled(run?: MonitorSession) {
     const group = dashboard.inspectedGroup();
@@ -682,16 +708,18 @@ export async function runMonitor(
       drawPending = undefined;
       try {
         snapshot ??= [...sessions.values()];
+        reply.validate();
         let frame = dashboard.render(
           snapshot,
           source,
           stdout.columns,
           stdout.rows,
           Date.now(),
-          turns.view,
+          reply.transcript(turns.view),
           !editor && sessionStop.confirmation === undefined,
           stopControls,
           groupReaders.views(),
+          reply.isOpen ? reply : undefined,
         );
         void groupReaders.sync(dashboard.groupReaders(), snapshot);
         if (editor) {
@@ -817,6 +845,11 @@ export async function runMonitor(
     redraw();
   }
 
+  function editorKey(text: string | undefined, key: Key) {
+    const id = key.name === "escape" ? "Escape" : keyId(text, key);
+    if (id) edit(editor?.key(id));
+  }
+
   function dashboardKey(text: string | undefined, key: Key) {
     if (sessionStop.confirmation === undefined && isFunctionKey(key, "f2")) {
       openSettings();
@@ -830,16 +863,25 @@ export async function runMonitor(
     );
     if (sessionStop.confirmation !== undefined) {
       confirmationKey(text, key, action);
-    } else if (isFunctionKey(key, "f3")) {
-      sessionStop.open();
-      redraw();
-    } else if (action === "quit") {
+      return;
+    }
+    reply.dismiss();
+    if (actionKey(key, action)) redraw();
+  }
+
+  // Run a dashboard action. Returns whether the screen needs a redraw.
+  function actionKey(key: Key, action: ReturnType<typeof monitorKey>) {
+    if (action === "reply" && !dashboard.isHelping()) reply.open();
+    else if (isFunctionKey(key, "f3")) sessionStop.open();
+    else if (action === "quit") {
       if (!dashboard.isHelping()) stop();
-    } else if (action) {
+      return false;
+    } else if (!action) return false;
+    else {
       dashboard.key(action);
       syncInspector();
-      redraw();
     }
+    return true;
   }
 
   function onKey(text: string | undefined, key: Key) {
@@ -850,12 +892,12 @@ export async function runMonitor(
         return;
       }
       if (settingsIO) return;
-      if (editor) {
-        const id = key.name === "escape" ? "Escape" : keyId(text, key);
-        if (id) edit(editor.key(id));
-        return;
-      }
-      dashboardKey(text, key);
+      if (editor) editorKey(text, key);
+      // The open reply input takes every key except Ctrl+C.
+      else if (reply.isOpen) {
+        reply.key(text, key);
+        redraw();
+      } else dashboardKey(text, key);
     } catch {
       failure = "Unable to update monitor.";
       stop();
@@ -864,6 +906,8 @@ export async function runMonitor(
 
   function dashboardMouse(event: MonitorMouseEvent) {
     if (sessionStop.confirmation !== undefined) return;
+    // While the reply input is open, only the wheel scrolls the timeline.
+    if (reply.isOpen && event.kind === "click") return;
     const action = dashboard.mouse(event);
     if (action === "settings") {
       openSettings();
@@ -976,7 +1020,9 @@ export async function runMonitor(
     stdin.on("data", input.write);
     entered = true;
     stdout.write(
-      enterScreen + (current.options.mouseEnabled === false ? "" : enableMouse),
+      enterScreen +
+        enablePaste +
+        (current.options.mouseEnabled === false ? "" : enableMouse),
     );
     stdin.resume();
   }
@@ -984,7 +1030,8 @@ export async function runMonitor(
   function leaveTerminal() {
     if (entered)
       stdout.write(
-        (current.options.mouseEnabled === false ? "" : disableMouse) +
+        disablePaste +
+          (current.options.mouseEnabled === false ? "" : disableMouse) +
           leaveScreen,
       );
   }
@@ -1031,6 +1078,15 @@ export async function runMonitor(
 
   if (failure) console.error(failure);
   return exitStatus || (failure || watchFailed ? 1 : 0);
+}
+
+function replyRequest(
+  scope: MonitorScope,
+  env: ReturnType<typeof taubeCliEnv>,
+) {
+  if (scope.kind === "demo") return;
+  return (session: MonitorSession, prompt: string, deny: boolean) =>
+    requestReply(session, prompt, deny, env);
 }
 
 async function stopWatcher(watcher: ReturnType<typeof spawnWatch>) {

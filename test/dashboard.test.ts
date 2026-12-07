@@ -1279,7 +1279,7 @@ test("centers Help over a live dashboard and isolates the background controls", 
   ui.mouse({ kind: "wheelUp", x: left + 3, y: top + 3 });
   expect(draw()).toBe(frame);
   ui.key("pagedown");
-  expect(draw()).toMatch(/│ F2 +Open settings/);
+  expect(draw()).toMatch(/│ Esc +Close help or details/);
   ui.key("pageup");
   expect(draw()).toBe(frame);
   ui.key("end");

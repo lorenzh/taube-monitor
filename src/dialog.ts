@@ -1,5 +1,6 @@
 import type { MonitorMouseEvent } from "./monitor-input.ts";
 import {
+  clean,
   clip,
   graphemes,
   pad,
@@ -9,6 +10,7 @@ import {
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
+import { type Permission, permissionOutcome } from "./timeline.ts";
 
 type DialogBounds = { x: number; y: number; width: number; height: number };
 
@@ -60,6 +62,47 @@ export function stopConfirmation(
     frame: overlayDialog(background, lines.join("\n"), bounds),
     ready,
   };
+}
+
+export const permissionReadOnly =
+  "Read only. The monitor does not answer permission requests. The caller that dispatched the run decides.";
+
+// Show a permission request as Taube recorded it in the turn journal. The
+// monitor makes no permission-channel calls, so it has no options to offer.
+export function permissionDialog(
+  background: string,
+  columns: number,
+  rows: number,
+  event: Permission,
+  time: (at?: string | null) => string,
+) {
+  const { width, height } = dialogBounds(columns, rows, 72, rows);
+  const { framed, inside, row, bottom } = terminalFrame(width, height);
+  const controls = "Esc Close";
+  const body = [
+    ...wrapText(clean(event.description), inside).map((line) =>
+      paint(line, "value"),
+    ),
+    "",
+    ...wrapText(`Status   ${permissionOutcome(event, time)}`, inside),
+    ...wrapText(`Request  ${clean(event.requestId)}`, inside),
+    "",
+    ...wrapText(permissionReadOnly, inside),
+  ];
+  const room = Math.max(0, height - 2 - Number(framed));
+  const shown =
+    body.length > room ? [...body.slice(0, room - 1), clip("…", inside)] : body;
+  const lines =
+    inside > 0 && room > 0
+      ? [
+          rule("Permission request", "", width),
+          ...shown.map(row),
+          row(paint(clip(controls, inside), "shortcut")),
+          ...(framed ? [bottom()] : []),
+        ]
+      : [paint(clip("Resize to read or press Esc", width), "title")];
+  const bounds = dialogBounds(columns, rows, width, lines.length);
+  return overlayDialog(background, lines.join("\n"), bounds);
 }
 
 // A wide glyph touching the edge of the dialog cannot be drawn half-visible.

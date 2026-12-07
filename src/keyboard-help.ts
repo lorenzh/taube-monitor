@@ -78,6 +78,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["switchView", "Switch group details between Overview and Compare"],
       ["openGroup", "Open the group details of a member session"],
       ["copyPath", "Copy worktree path"],
+      ["reply", "Reply: Enter sends, Alt+Enter or Ctrl+O adds a line"],
+      [["⚑"], "Pending permission request, shown read-only"],
       [
         "transcriptMode",
         "Switch between Formatted and Plain in session details",

@@ -81,6 +81,10 @@ In the timeline, Up/Down select long messages and tool groups. Enter, Space or p
 Tab and Shift+Tab jump to your next and previous messages. Shift+Down follows the latest event.
 Press F2 in the monitor to edit settings, including Mouse control (on by default).
 Press F3 to request a stop for the selected live run.
+Press r in session details to reply. Enter sends, Alt+Enter or Ctrl+O adds a line, Esc closes.
+A reply runs taube dispatch --session ID --detach: it queues a follow-up for a running run
+and resumes a completed or continues a failed or interrupted run in a new run.
+A ⚑ marks a pending permission request. The monitor shows permission requests but does not answer them.
 Monitor settings: ~/.taube/monitor/config.json. Themes: ~/.taube/themes/.
 Set LOSOFT_TAUBE_HOME to choose the Taube home directory. The default is ~/.taube.
 A custom Taube home needs Taube 0.1.9 or later or a build with --print-home.

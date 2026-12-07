@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
@@ -27,6 +28,7 @@ import {
   worktreeName,
   worktreeRows,
 } from "./session-presentation.ts";
+import { replyAvailability } from "./session-reply.ts";
 import {
   clean,
   clip,
@@ -41,13 +43,23 @@ import {
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
-import { type TimelineItem, timelineLayout } from "./timeline.ts";
+import {
+  type Permission,
+  type TimelineItem,
+  timelineLayout,
+} from "./timeline.ts";
 import {
   createTimestampDisplay,
   localCalendarDay,
   type TimestampDisplay,
 } from "./timestamp-display.ts";
 import { groupConversations, type Transcript } from "./turns.ts";
+
+// The open reply input of the details view. It replaces the facts footer.
+export type ReplyPanel = {
+  rows: (width: number) => string[];
+  hints: string;
+};
 
 export {
   changesText,
@@ -106,6 +118,10 @@ export type MonitorSession = Session & {
   cwd?: string;
   worktree?: Worktree;
   sessionMode?: { requested: string | null; applied: string | null };
+  // The effective Taube permission mode of this run, such as caller or deny.
+  permissionMode?: string;
+  // Taube marks a live caller-mode run while a permission request waits.
+  permissionPending?: true;
   contextWindow?: { used: number; size: number };
   startedAt?: string;
   queuedAt?: string;
@@ -342,6 +358,9 @@ function groupSummary(
           members.map(({ finishedAt }) => finishedAt),
           (a, b) => a > b,
         )
+      : undefined,
+    permissionPending: members.some((run) => run.permissionPending)
+      ? true
       : undefined,
   };
 }
@@ -891,12 +910,18 @@ function sessionColumn(
   }
 }
 
+export function permissionMark() {
+  return asciiLocale() ? "!perm" : "⚑";
+}
+
 function statusLabel(session: MonitorSession, width: number) {
   const { status } = session;
   if (status === "queued") return queuedCell(session, width);
-  return width < 11 && isKnownStatus(status)
-    ? shortStatus[status]
-    : clean(status);
+  const short = width < 11 && isKnownStatus(status);
+  const label = short ? shortStatus[status] : clean(status);
+  // A permission request waits. The monitor shows it but does not answer.
+  if (!session.permissionPending) return label;
+  return `${permissionMark()}${short ? "" : " "}${label}`;
 }
 
 function statusTone(status: string) {
@@ -1211,6 +1236,14 @@ function factsFooter(session: MonitorSession, width: number) {
   return join([paint(clipped[0], "harness"), ...clipped.slice(1), percent]);
 }
 
+// The open reply input with a divider slot first. A short view keeps the
+// last rows: the end of the draft, any error and the input footer.
+function replyRows(width: number, capacity: number, reply?: ReplyPanel) {
+  if (!reply || capacity < 3) return;
+  const rows = reply.rows(width);
+  return ["", ...rows.slice(-Math.min(rows.length, capacity - 2))];
+}
+
 function directoryFields(session: MonitorSession): DetailField[] {
   const paths = [
     ["Project", session.dispatcherProject ?? session.dispatcherCwd],
@@ -1437,6 +1470,7 @@ type DetailHints = {
   // The group that ← returns to.
   backTo?: string;
   openGroup: boolean;
+  reply: boolean;
 };
 
 function detailMetadata(
@@ -1569,7 +1603,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     tools: string[],
     offer: OfferHint,
     width: number,
-    { expandable, steps, worktree, backTo, openGroup }: DetailHints,
+    { expandable, steps, worktree, backTo, openGroup, reply }: DetailHints,
   ) {
     const back = `${primary("back")} back${backTo ? ` to ${backTo}` : ""}`;
     navigation.push(
@@ -1586,6 +1620,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         `${primary("previousSession")}/${primary("nextSession")} ${steps}`,
       );
     offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
+    if (reply && primary("reply")) offer(filters, `${primary("reply")} reply`);
     sessionTools(filters, offer, worktree, openGroup);
     const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
       .filter(Boolean)
@@ -1774,6 +1809,8 @@ export function createDashboard(
   let details = false;
   let mode: TranscriptMode = "Formatted";
   let help: ReturnType<typeof createKeyboardHelp> | undefined;
+  // The permission request shown read-only over the details.
+  let permission: Permission | undefined;
   let scroll = 0;
   let detailPageSize = 1;
   let activeRows = 0;
@@ -1793,6 +1830,8 @@ export function createDashboard(
   // Live text follows only while the reader has not scrolled since.
   let atEnd = true;
   let endScroll: number | undefined;
+  // Rows of the reply input in the last frame.
+  let panelSize = 0;
   // The snapshot drawn last. Only a new snapshot can bring new text.
   let shownView: Transcript | undefined;
   const headerHits = new Map<number, TimelineItem>();
@@ -1910,6 +1949,10 @@ export function createDashboard(
   function toggle(item?: TimelineItem) {
     if (!item?.expandable) return;
     reveal(item);
+    if (item.permission) {
+      permission = item.permission;
+      return;
+    }
     if (!expanded.delete(item.key)) expanded.add(item.key);
     cached = undefined;
   }
@@ -2243,11 +2286,19 @@ export function createDashboard(
     if (!details && detailSessionId !== undefined) resetDetailSession();
   }
 
-  function key(key: string) {
-    if (help) {
+  // Help and the permission dialog take every key while they are open.
+  function overlayKey(key: string) {
+    if (permission) {
+      if (["escape", "enter", "p", "left"].includes(key))
+        permission = undefined;
+    } else if (help) {
       if (help.key(key)) help = undefined;
-      return;
-    }
+    } else return false;
+    return true;
+  }
+
+  function key(key: string) {
+    if (overlayKey(key)) return;
     if (beforeSearch) return searchKey(key, beforeSearch);
     if (key === "?") {
       help = createKeyboardHelp();
@@ -2352,11 +2403,16 @@ export function createDashboard(
 
   function mouse(event: MonitorMouseEvent) {
     if (options.mouseEnabled === false) return;
-    if (help) {
-      if (help.mouse(event)) help = undefined;
+    if (permission) {
+      if (event.kind === "click") permission = undefined;
       return;
     }
-    if (beforeSearch) return;
+    if (help) {
+      if (help.mouse(event)) help = undefined;
+    } else if (!beforeSearch) return pointer(event);
+  }
+
+  function pointer(event: MonitorMouseEvent) {
     if (event.kind !== "click") return wheel(event.kind === "wheelUp");
     return click(event);
   }
@@ -2598,18 +2654,27 @@ export function createDashboard(
     now: number,
     today: number,
     transcript?: Transcript,
+    reply?: ReplyPanel,
   ) {
     const { inside, lines, row } = frame;
     const { jump, jumpKey, arrow } = jumpHint();
     const fits = widthOf(jump) <= inside;
+    // Whether the reader sat at the end before this frame moved anything.
+    const following = endScroll === scroll;
     const layout = inspectedLayout(selected, now, inside, today, transcript);
     const metadata = detailMetadata(selected, inside, now, timestamps, today);
     positionTranscript(layout.items, metadata.length, transcript);
     const content = metadata.concat(layout.rows);
     const maxWithoutFooter = Math.max(0, content.length - capacity);
-    const facts =
-      capacity >= 3 && Math.min(scroll, maxWithoutFooter) >= metadata.length;
-    const room = capacity - (facts ? 2 : 0);
+    const bottom = detailBottom(
+      frame,
+      selected,
+      replyRows(inside, capacity, reply) ??
+        (capacity >= 3 &&
+          Math.min(scroll, maxWithoutFooter) >= metadata.length),
+    );
+    followPanel(bottom.length, reply !== undefined, following);
+    const room = capacity - bottom.length;
     const reserve = fits && room > 2;
     detailPageSize = Math.max(1, room - Number(reserve));
     scroll = Math.min(scroll, Math.max(0, content.length - room));
@@ -2619,13 +2684,31 @@ export function createDashboard(
     const window = content.slice(scroll, scroll + shown);
     markTranscriptRows(frame, window);
     if (shown < room) appendJump(frame, window, jump, jumpKey, arrow);
-    lines.push(...window.map(row));
-    if (facts) {
-      const divider = frame.framed
-        ? `├${"─".repeat(frame.width - 2)}┤`
-        : "─".repeat(inside);
-      lines.push(paint(divider, "edge"), row(factsFooter(selected, inside)));
-    }
+    lines.push(...window.map(row), ...bottom);
+  }
+
+  // Opening, growing or closing the reply input keeps a reader at the end.
+  function followPanel(rows: number, open: boolean, following: boolean) {
+    const size = open ? rows : 0;
+    if (size !== panelSize && following) scroll = Number.MAX_SAFE_INTEGER;
+    panelSize = size;
+  }
+
+  // The rows below the timeline: the open reply input, or the facts once
+  // the header has scrolled away.
+  function detailBottom(
+    { framed, width, inside, row }: Frame,
+    selected: MonitorSession,
+    panel: string[] | boolean,
+  ) {
+    if (!panel) return [];
+    const divider = paint(
+      framed ? `├${"─".repeat(width - 2)}┤` : "─".repeat(inside),
+      "edge",
+    );
+    const rows =
+      panel === true ? [factsFooter(selected, inside)] : panel.slice(1);
+    return [divider, ...rows.map(row)];
   }
 
   function showSessionDates(today: number) {
@@ -2743,6 +2826,7 @@ export function createDashboard(
         worktree: selected?.worktree !== undefined,
         backTo: groupPage && clean(groupPage.group.name),
         openGroup: !groupPage && selected?.group !== undefined,
+        reply: !("reason" in replyAvailability(selected)),
       },
       features.groups || viewIndex ? viewFilters[viewIndex] : undefined,
     );
@@ -2763,6 +2847,7 @@ export function createDashboard(
     now: number,
     transcript?: Transcript,
     stopControls?: StopControls,
+    reply?: ReplyPanel,
   ) {
     const { lines, inset, inside, row, framed, bottom, width } = frame;
     if (groupPage && !details)
@@ -2795,7 +2880,15 @@ export function createDashboard(
     );
     const today = localCalendarDay(new Date(now));
     if (inspecting)
-      drawDetails(frame, selected, body.capacity, now, today, transcript);
+      drawDetails(
+        frame,
+        selected,
+        body.capacity,
+        now,
+        today,
+        transcript,
+        reply,
+      );
     else drawOverview(frame, rows[index], body, now, today);
     while (lines.length < body.contentEnd) lines.push(row(""));
     lines.push(...body.messageRows.map((line) => row(paint(line, "title"))));
@@ -2804,6 +2897,8 @@ export function createDashboard(
       lines.push(
         paint(searchPrompt(query, width, guide.primary("search")), "title"),
       );
+    else if (body.showFooter && inspecting && reply)
+      lines.push(footerLine(reply.hints, width));
     else if (body.showFooter)
       drawFooter(
         frame,
@@ -2826,6 +2921,7 @@ export function createDashboard(
     showHelp = true,
     stopControls?: StopControls,
     views: ReadonlyMap<string, Transcript> = new Map(),
+    reply?: ReplyPanel,
   ) {
     groupViews = views;
     prepareFrame(sessions);
@@ -2849,7 +2945,12 @@ export function createDashboard(
       now,
       transcript,
       stopControls,
+      reply,
     );
+    if (showHelp && permission)
+      return permissionDialog(background, width, height, permission, (at) =>
+        timestamps.display(at ?? undefined, undefined, true),
+      );
     return showHelp && help
       ? help.render(background, width, height, options)
       : background;
@@ -2861,9 +2962,12 @@ export function createDashboard(
     key,
     mouse,
     isSearching: () => beforeSearch !== undefined,
-    isHelping: () => help !== undefined,
+    // Help and the permission dialog take the keys until they close.
+    isHelping: () => help !== undefined || permission !== undefined,
     selectedSessionId: () => currentSession()?.id,
     inspectedSessionId,
+    inspectedSession: () =>
+      details && !beforeSearch ? currentSession() : undefined,
     inspectedGroup: () => (details ? undefined : groupPage?.group),
     groupReaders: () => (details ? [] : (groupPage?.readers ?? [])),
   };

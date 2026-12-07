@@ -50,6 +50,8 @@ An empty live list means no local Taube sessions yet, and the demo shows sample 
 - Find running, queued and finished sessions. Queued rows show `WAIT` and how long they have been waiting. Search the list or filter by status, agent, dispatcher or caller. [Session list](docs/terminal-monitor.md#session-list)
 - Open a session at its latest event. Press Home to see its caller, working directory and model. [Session details](docs/terminal-monitor.md#session-details)
 - Follow your messages, tool calls, permission decisions and answers in one timeline. Linked runs share one conversation. [Transcript](docs/terminal-monitor.md#read-a-transcript)
+- Reply to a session from its details: queue a follow-up for a running run, or resume or continue a finished one. [Reply](docs/terminal-monitor.md#reply-to-a-session)
+- See pending permission requests in the list and the timeline. The monitor shows them read-only. [Permissions](docs/terminal-monitor.md#permission-requests)
 - Ask Taube to stop the selected live run. [Stop a run](docs/terminal-monitor.md#stop-a-run)
 - Turn saved Taube events into a Markdown or JSON summary. [Reports](docs/terminal-monitor.md#export-a-report)
 - See a session count in Claude Code and inspect sessions for the current conversation. [Claude Code plugin](docs/claude-code-plugin.md)
