@@ -56,6 +56,12 @@ old automatic version bump.
 
 ## Publishing
 
+Before merging the release PR, check that the documentation describes every
+change in its release notes: `README.md`, the guides in `docs/` (such as
+`docs/terminal-monitor.md` and `docs/claude-code-plugin.md`), and the Claude
+Code plugin in `plugins/taube-monitor/`. The plugin ships hooks and no skills.
+Fix any gap in a normal PR to `main` first. That push refreshes the release PR.
+
 GitHub holds the `pull_request` workflow runs on the bot-owned release PR
 until a maintainer approves them. Before merging, approve and run the waiting
 **CI** and **Validate pull request title** runs on the PR. Then wait until
