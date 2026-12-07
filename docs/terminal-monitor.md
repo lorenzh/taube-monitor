@@ -68,7 +68,7 @@ alongside them when space permits.
 
 ## Read a transcript
 
-The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
+The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. One blank line separates blocks. Blank lines inside messages and answers are preserved. Trailing blank lines do not count toward the three-line preview. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
 
 Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Linked Taube runs share one timeline and keep their setup events. The header shows when the current selection took effect if Taube supplies that time.
 

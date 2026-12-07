@@ -5,6 +5,7 @@ import {
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
 import { paint } from "../src/terminal-chrome.ts";
+import { timelineLayout } from "../src/timeline.ts";
 import type { Transcript, Turn } from "../src/turns.ts";
 
 const now = new Date(2026, 11, 3, 17).getTime();
@@ -419,3 +420,53 @@ test("keyboard help lists both toggle keys and message jumps", () => {
   ])
     expect(frame).toContain(label);
 });
+
+test("text events have one separator after a trailing newline", () => {
+  const view = transcript(["Read"]);
+  view.turns[0].events = [
+    { type: "text", at: startedAt, text: "a\n" },
+    { type: "text", at: startedAt, text: "b" },
+  ];
+  expect(inspector(view).draw()).toMatch(/│ a +│\n│ +│\n│ 16:32:00 +│\n│ b +│/);
+});
+
+test.each([
+  ["x\n", ["┃ › x"], false],
+  ["1\n2\n3\n", ["┃ › 1", "┃   2", "┃   3"], false],
+  ["1\n\n3\n4\n", ["┃ › 1", "┃   ", "┃   3", "┃   4"], true],
+  [" \n\n", ["┃ › "], false],
+] satisfies [string, string[], boolean][])(
+  "prompt spacing and disclosure for %j",
+  (prompt, expected, long) => {
+    const view = transcript([prompt]);
+    const layout = (expanded: ReadonlySet<string>) =>
+      timelineLayout(
+        view,
+        60,
+        expanded,
+        () => "time",
+        (text) => text.split("\n").map((row) => `\x1b[32m${row}\x1b[0m`),
+        now,
+        session,
+      );
+    const closed = layout(new Set());
+    const item = closed.items[0];
+    expect(item.expandable).toBe(long);
+    if (long) expect(closed.rows[item.end - 1]).toContain("(+1 lines)");
+    const open = layout(new Set([item.key]));
+    expect(
+      open.rows.slice(1, open.items[0].end).map((row) => Bun.stripANSI(row)),
+    ).toEqual(expected);
+  },
+);
+
+test.each(["a\n\n", "a\r\n\r\n"])(
+  "plain answer %j has one separator before completion",
+  (answer) => {
+    const view = transcript(["Read"]);
+    view.turns[0].response = answer;
+    const { ui, draw } = inspector(view);
+    ui.key("m");
+    expect(draw()).toMatch(/│ a +│\n│ +│\n│ ✓ completed/);
+  },
+);
