@@ -313,9 +313,9 @@ test.each([...presetNames])(
     press(ui, left);
     expect(selected(draw(sessions))).toMatch(/› ▸ ∥ cmp-docs/);
     expect(draw(sessions)).not.toContain("      claude");
-    // Group details arrive with #68; Enter on a group opens nothing yet.
     ui.key("enter");
-    expect(draw(sessions)).not.toContain("Session details");
+    expect(draw(sessions)).toContain("Group details");
+    press(ui, left);
     press(ui, right, "down", "down", right);
     const details = draw(sessions);
     expect(details).toContain("Session details");
@@ -835,4 +835,163 @@ test("a queued continuation keeps the alias of the named resume it follows", asy
   const frame = draw(sessions);
   expect(frame).toContain("1/2 visible");
   expect(frame).toMatch(/ {5}codex +codex +◌ WAIT/);
+});
+
+test.each([...presetNames])(
+  "%s supports switching group views and yields an occupied t in help and settings",
+  async (preset) => {
+    const sessions = await watched(parser);
+    for (const occupied of [false, true]) {
+      const draft = { preset, bindings: occupied ? { quit: "t" } : {} };
+      const options = resolveMonitorConfig(draft);
+      expect(options.bindings.byAction.switchView).toEqual(
+        occupied ? [] : ["t"],
+      );
+      const { ui, draw } = screen(options);
+      draw(sessions);
+      ui.key("right");
+      expect(draw(sessions)).toContain("Group details");
+      ui.key("?");
+      expect(draw(sessions, 124, 60)).toContain("Switch group details");
+      expect(draw(sessions, 124, 60)).toMatch(
+        occupied ? /Unbound +Switch group/ : / t +Switch group/,
+      );
+      const editor = createSettingsEditor(draft);
+      editor.key("Tab");
+      editor.key("Tab");
+      expect(Bun.stripANSI(editor.render(72, 50))).toMatch(
+        occupied ? /Switch view +\(no keys\)/ : /Switch view +t /,
+      );
+    }
+    expect(
+      resolveMonitorConfig({
+        preset,
+        bindings: { switchView: "v" },
+      }).bindings.byKey.get("v"),
+    ).toBe("switchView");
+  },
+);
+
+test("eight members scroll in overview and compare, retain selection across resizes and session details", async () => {
+  const sessions = await watched(
+    Array.from({ length: 8 }, (_, i) => ({
+      ...parser[3],
+      id: `run-${i}`,
+      acpSessionId: `acp-${i}`,
+      group: { id: "review", label: `member-${i}`, index: i + 1, size: 8 },
+      worktree: null,
+    })),
+  );
+  const { ui, draw } = screen();
+  draw(sessions);
+  ui.key("enter");
+  for (let i = 0; i < 7; i++) ui.key("down");
+  const overview = draw(sessions, 124, 15);
+  expect(overview).toContain("› member-7");
+  expect(overview).not.toContain("member-0");
+  expect(overview).not.toMatch(/WORKTREE|Changes/);
+  expect(overview).toContain("Directory /work/catalog");
+  expect(
+    ui
+      .groupReaders()
+      .filter((r) => r.live)
+      .map((r) => r.session.id),
+  ).toEqual(["run-7"]);
+  ui.key("switchView");
+  const wide = draw(sessions);
+  expect(wide).toContain("3 of 8 side by side");
+  expect(wide).toContain("╔ member-7");
+  expect(wide).not.toContain("member-0");
+  expect(ui.groupReaders().map((r) => r.session.id)).toEqual([
+    "run-5",
+    "run-6",
+    "run-7",
+  ]);
+  ui.key("previoussession");
+  const narrow = draw(sessions, 78, 20);
+  expect(narrow).toContain("[member-6]");
+  expect(ui.groupReaders().map((r) => r.session.id)).toEqual(["run-6"]);
+  ui.key("enter");
+  expect(draw(sessions)).toContain("Session details");
+  expect(ui.inspectedSessionId()).toBe("run-6");
+  expect(ui.groupReaders()).toEqual([]);
+  ui.key("left");
+  expect(draw(sessions)).toContain("╔ member-6");
+  ui.key("left");
+  expect(draw(sessions)).toContain("Active sessions");
+  expect(ui.groupReaders()).toEqual([]);
+});
+
+test("group details use confirmed model, modes, watch context and live turn contents", async () => {
+  const sessions = await watched(
+    parser.map((s) => ({
+      ...s,
+      reportedModel: "reported",
+      contextWindow: { used: 1234, size: 9000 },
+      sessionMode: { requested: "edit", applied: "safe" },
+    })),
+  );
+  const running = sessions.find((s) => s.status === "running");
+  if (!running) throw new Error("Missing running member");
+  const turn = {
+    number: 1,
+    startedAt: at(2),
+    finishedAt: null,
+    status: "running",
+    stopReason: null,
+    prompt: "Brief first line\nHidden brief",
+    response: Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n"),
+    events: [
+      {
+        type: "tool" as const,
+        toolCallId: "one",
+        kind: "read",
+        title: "Read parser",
+        status: "in_progress",
+        startedAt: at(1),
+        finishedAt: null,
+      },
+    ],
+  };
+  const views = new Map([
+    [
+      running.id,
+      { sessionId: running.id, kind: "ready" as const, turns: [turn] },
+    ],
+  ]);
+  const ui = createDashboard();
+  const draw = (w = 124, h = 24) =>
+    Bun.stripANSI(
+      ui.render(sessions, "Live", w, h, now, undefined, true, undefined, views),
+    );
+  draw();
+  ui.key("enter");
+  ui.key("down");
+  const overview = draw();
+  expect(overview).toContain("Requested edit · Applied safe");
+  expect(overview).toContain("Brief  Brief first line");
+  expect(overview).not.toContain("Hidden brief");
+  expect(overview).toMatch(
+    /example-live +medium +● running +3m 5s +1,234 +1 +—/,
+  );
+  expect(overview).toContain("Now  Read parser");
+  ui.key("switchView");
+  ui.key("down");
+  const narrow = draw(78, 20);
+  expect(narrow).toContain("✓ [●] ✗ ◌");
+  expect(narrow).toContain("claude-2 queued");
+  expect(narrow).toContain("line 1");
+  expect(narrow).not.toContain("line 0");
+  views.set(running.id, {
+    sessionId: running.id,
+    kind: "ready",
+    turns: [
+      { ...turn, response: turn.response.replace("line 1", "new result") },
+    ],
+  });
+  expect(draw(78, 20)).toContain("new result");
+  ui.key("nextsession");
+  expect(draw(78, 20)).toContain("[grok]");
+  ui.key("nextsession");
+  expect(draw(78, 20)).toContain("[grok]");
 });

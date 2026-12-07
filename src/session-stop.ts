@@ -1,10 +1,15 @@
-import type { MonitorSession } from "./dashboard.ts";
+import {
+  type GroupEntry,
+  listEntries,
+  type MonitorSession,
+} from "./dashboard.ts";
 import { isObject } from "./events.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
 import { groupConversations, scopeArgs, type WatchScope } from "./turns.ts";
 
+type GroupStopReport = { message: string };
 type StopResult = "accepted" | "unsupported" | "invalid" | "failed";
 
 const messages = {
@@ -108,12 +113,49 @@ export async function requestSessionStop(
   }
 }
 
+export function groupStopReason(group: GroupEntry) {
+  const active = group.members.filter(
+    (s) => s.status === "running" || s.status === "queued",
+  );
+  if (!group.summary.dispatcher || active.some((s) => !s.dispatcher))
+    return "F3 disabled · missing recorded dispatcher";
+  if (!active.length) return "No running or queued members";
+}
+
+export async function stopGroup(
+  key: string,
+  refresh: () => Promise<MonitorSession[]>,
+  request: typeof requestSessionStop,
+) {
+  const entry = listEntries(await refresh()).find(
+    (e) => e.kind === "group" && e.group.key === key,
+  );
+  if (entry?.kind !== "group") return "Group no longer available";
+  const reason = groupStopReason(entry.group);
+  if (reason) return reason;
+  const outcomes = await Promise.all(
+    entry.group.members
+      .filter((s) => s.status === "running" || s.status === "queued")
+      .map(async (s) => {
+        if (!stoppable(s) || !s.dispatcher) return `${s.id} · invalid run`;
+        const result = await request(
+          { kind: "dispatcher", id: s.dispatcher },
+          s.id,
+        );
+        return result === "accepted"
+          ? undefined
+          : `${s.group?.label ?? s.id} · ${messages[result]}`;
+      }),
+  );
+  return outcomes.filter(Boolean).join("  ") || "Group stop requested.";
+}
+
 export function createSessionStop(
   selected: () => MonitorSession | undefined,
-  request: ((id: string) => Promise<StopResult>) | undefined,
+  request: ((id: string) => Promise<StopResult | GroupStopReport>) | undefined,
   redraw: () => void,
 ) {
-  const requests = new Map<string, StopResult | "sending">();
+  const requests = new Map<string, StopResult | GroupStopReport | "sending">();
   let confirmation: string | undefined;
   let shown = false;
   let notice: string | undefined;
@@ -172,7 +214,9 @@ export function createSessionStop(
     },
     message(run: MonitorSession | undefined) {
       if (notice) return notice;
-      const state = run && stoppable(run) && requests.get(run.id);
+      const state = run && requests.get(run.id);
+      if (typeof state === "object") return state.message;
+      if (!stoppable(run)) return;
       if (state) return messages[state];
     },
   };

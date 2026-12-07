@@ -25,8 +25,10 @@ import {
 import { createMonitorInput, type MonitorMouseEvent } from "./monitor-input.ts";
 import {
   createSessionStop,
+  groupStopReason,
   latestStopRun,
   requestSessionStop,
+  stopGroup,
 } from "./session-stop.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
 import { taubeCommand } from "./taube-cli.ts";
@@ -37,7 +39,12 @@ import {
 } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
 import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
-import { createTurnReader, scopeArgs, type WatchScope } from "./turns.ts";
+import {
+  createGroupReaders,
+  createTurnReader,
+  scopeArgs,
+  type WatchScope,
+} from "./turns.ts";
 
 export type MonitorScope = WatchScope | { kind: "demo" };
 
@@ -219,7 +226,8 @@ export function projectSession(
         ? record.exitCode
         : undefined,
     model,
-    confirmedModel: model !== confirmedModel ? confirmedModel : undefined,
+    confirmedModel:
+      group || model !== confirmedModel ? confirmedModel : undefined,
     confirmedAt: timestamp(selection.confirmedAt),
     effort: selectionText(confirmed.effort),
     requestedModel: selectionText(requested.model),
@@ -270,7 +278,25 @@ function sampleGroup(name: string, members: SampleMember[], now: number) {
       dispatcherCwd: "/demo/projects/catalog",
       dispatcher: "local",
       cwd: "/work/catalog",
-      worktree: sampleWorktree(`${name}.${member.label}`, id),
+      caller: { host: "claude", conversationId: "sample-caller" },
+      sessionMode: { requested: "accept-edits", applied: "accept-edits" },
+      contextWindow: queued
+        ? undefined
+        : { used: [48200, 61000, 9400][index], size: 128000 },
+      worktree: {
+        ...sampleWorktree(`${name}.${member.label}`, id),
+        changes: queued
+          ? null
+          : {
+              exists: true,
+              merged: false,
+              commits: 0,
+              files: [4, 2, 0][index],
+              added: [38, 12, 0][index],
+              removed: [12, 3, 0][index],
+              uncommitted: [4, 2, 0][index],
+            },
+      },
       target: member.target,
       status: member.status,
       queuedAt: new Date(now - 185_000).toISOString(),
@@ -602,23 +628,48 @@ export async function runMonitor(
   let failure: string | undefined;
   const { promise: quit, resolve: stop } = Promise.withResolvers<void>();
   const turns = createTurnReader(scope, redraw);
+  const groupReaders = createGroupReaders(scope, redraw);
+  async function requestStop(id: string) {
+    const group = dashboard.inspectedGroup();
+    if (scope.kind === "demo") return "failed" as const;
+    if (!group || group.key !== id) return requestSessionStop(scope, id, env);
+    try {
+      const dispatcher = group.summary.dispatcher;
+      if (!dispatcher) return "failed" as const;
+      const message = await stopGroup(
+        id,
+        () => freshGroupSnapshot(dispatcher, env),
+        (owner, run) => requestSessionStop(owner, run, env),
+      );
+      return { message };
+    } catch {
+      return { message: "Unable to refresh group." };
+    }
+  }
   const sessionStop = createSessionStop(
     () => {
       if (watchFailed || dashboard.isHelping() || dashboard.isSearching())
         return;
+      const group = dashboard.inspectedGroup();
+      if (group) return groupStopReason(group) ? undefined : group.summary;
       snapshot ??= [...sessions.values()];
       return latestStopRun(dashboard.selectedSessionId(), snapshot);
     },
-    scope.kind === "demo"
-      ? undefined
-      : (id) => requestSessionStop(scope, id, env),
+    scope.kind === "demo" ? undefined : requestStop,
     redraw,
   );
   const stopControls = {
     canStop: (run: MonitorSession | undefined) =>
-      !watchFailed && sessionStop.canStop(run),
-    message: sessionStop.message,
+      !watchFailed && !groupDisabled(run) && sessionStop.canStop(run),
+    message: (run: MonitorSession | undefined) =>
+      groupDisabled(run) || sessionStop.message(run),
   };
+  function groupDisabled(run?: MonitorSession) {
+    const group = dashboard.inspectedGroup();
+    return group && group.summary.id === run?.id
+      ? groupStopReason(group)
+      : undefined;
+  }
   function syncInspector() {
     const id = dashboard.inspectedSessionId();
     snapshot ??= [...sessions.values()];
@@ -640,7 +691,9 @@ export async function runMonitor(
           turns.view,
           !editor && sessionStop.confirmation === undefined,
           stopControls,
+          groupReaders.views(),
         );
+        void groupReaders.sync(dashboard.groupReaders(), snapshot);
         if (editor) {
           editorBounds = dialogBounds(stdout.columns, stdout.rows, 68, 15);
           const dialog = editor.render(editorBounds.width, editorBounds.height);
@@ -654,7 +707,8 @@ export async function runMonitor(
             frame,
             stdout.columns,
             stdout.rows,
-            sessionStop.confirmation,
+            dashboard.inspectedGroup()?.name ?? sessionStop.confirmation,
+            !!dashboard.inspectedGroup(),
           );
           frame = dialog.frame;
           sessionStop.setShown(dialog.ready);
@@ -963,7 +1017,7 @@ export async function runMonitor(
       stdin.setRawMode(wasRaw);
     } finally {
       leaveTerminal();
-      await Promise.all([turnsClosed, settingsIO]);
+      await Promise.all([turnsClosed, groupReaders.sync([], []), settingsIO]);
       if (child) {
         stream?.destroy();
         if (child.exitCode === null && child.signalCode === null)
@@ -997,4 +1051,23 @@ function spawnWatch(scope: WatchScope, env: ReturnType<typeof taubeCliEnv>) {
     stdout: "pipe",
     stderr: "ignore",
   });
+}
+
+async function freshGroupSnapshot(
+  dispatcher: string,
+  env: ReturnType<typeof taubeCliEnv>,
+) {
+  const watcher = spawnWatch({ kind: "dispatcher", id: dispatcher }, env);
+  const timeout = setTimeout(() => watcher.kill("SIGKILL"), 10000);
+  try {
+    for await (const event of readEvents(watcher.stdout, projectSession, {
+      unknownTypes: "skip",
+    })) {
+      if (event.type === "snapshot") return event.sessions;
+    }
+    throw new Error("Missing session snapshot");
+  } finally {
+    clearTimeout(timeout);
+    await stopWatcher(watcher);
+  }
 }

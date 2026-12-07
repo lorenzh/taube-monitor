@@ -39,6 +39,7 @@ export function stopConfirmation(
   columns: number,
   rows: number,
   id: string,
+  group = false,
 ) {
   const { width, height } = dialogBounds(columns, rows, 68, rows);
   const { framed, inside, row, bottom } = terminalFrame(width, height);
@@ -48,7 +49,7 @@ export function stopConfirmation(
   const ready = idRows.length > 0 && needed <= height;
   const lines = ready
     ? [
-        rule("Stop Taube run?", "", width),
+        rule(group ? "Stop Taube group?" : "Stop Taube run?", "", width),
         ...idRows.map((line) => row(paint(line, "value"))),
         row(paint(controls, "shortcut")),
         ...(framed ? [bottom()] : []),

@@ -83,6 +83,30 @@ members. A group shows when at least one member matches. Search also matches
 the group name and member labels. Without groups, the list looks as before.
 With `LC_ALL=C`, the monitor shows `||`, `v` and `>` instead of `∥`, `▾` and `▸`.
 
+### Group details
+
+Press Enter on a group row, or press `→` on an unfolded group. **Overview**
+lists the members in dispatch order. Use `↑` and `↓` to select a row and
+see its session, worktree, active tool and last message. Context usage is the
+number of tokens currently in the context window. The tool count includes the
+calls observed in the turn records. Missing values appear as `—`.
+Options shows the requested and applied session modes when Taube records them.
+
+Press `t` for **Compare**. Each started member has a column with its last
+answer. Use Shift+Left and Shift+Right to select a column and the up and down
+arrows to scroll its answer. At 78 columns, tabs share one column. Queued
+members appear in the section heading until they start. Live turn readers
+follow the selected Overview preview or visible running Compare columns.
+
+Enter opens the selected session. Press `←` to return to the same member
+and view, then `←` again to return to the list. All presets bind `switchView`
+to `t`. If another action already uses `t`, assign a key in **F2 → Shortcuts**.
+
+In a live group, press F3 and confirm with Enter to stop its active members.
+The monitor refreshes the group and requests a stop for each current running
+or queued run using its recorded dispatcher. The page shows failures by
+member. F3 requires a recorded dispatcher for the group and each active member.
+
 ## Session details
 
 Details show the session’s directories, model and effort when available. They group
@@ -160,18 +184,19 @@ These keys apply to the default preset.
 | → or click a session | Open its details, or unfold a group |
 | ← or Esc | Return to the overview. In the list, ← folds a group or selects a member's group |
 | Click a group | Fold or unfold it |
+| t | Switch group details between Overview and Compare |
 | w | Switch the list view: all rows, only groups or only single sessions |
 | f / h / d / a | Cycle status, harness, dispatcher or caller filters in the list |
 | / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch, group name or member label |
 | c | Clear the filters and the view in the list |
 | y | Copy the worktree path from the session details |
 | m | Toggle formatted and plain prompts and answers |
-| Enter / Space | Open session details or toggle the focused item |
+| Enter / Space | Open group or session details, or toggle the focused item |
 | p or click an expandable item | Toggle a long message or tool group |
 | Tab / Shift+Tab | Jump to your next or previous message, wrapping at either end |
-| ⇧← / ⇧→ | Show the previous or next session in the filtered list while details stay open |
+| ⇧← / ⇧→ | Select the previous or next Compare member, or step through the filtered session list |
 | F2 | Open the settings dialog |
-| F3 or click **F3 Stop** | Ask to stop the selected live run |
+| F3 or click **F3 Stop** | Ask to stop the selected live run. In group details, F3 asks to stop the group |
 | ? | Open keyboard help for the active shortcuts |
 | q | Quit |
 

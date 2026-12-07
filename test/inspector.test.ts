@@ -10,6 +10,7 @@ import {
 import { projectSession } from "../src/monitor.ts";
 import { clip, wrapText } from "../src/terminal-chrome.ts";
 import {
+  createGroupReaders,
   createTurnReader,
   sampleTranscript,
   type Transcript,
@@ -1112,4 +1113,56 @@ test("wraps at word boundaries and replaces graphemes wider than the row", () =>
     " ",
   ]);
   expect(wrapText("👩‍💻e\u0301", 1)).toEqual(["�", "e\u0301"]);
+});
+
+test("visible group readers load finished snapshots once and reap running children before replacement", async () => {
+  const calls: string[][] = [];
+  const children: ReturnType<typeof childFor>[] = [];
+  const group = createGroupReaders(
+    { kind: "mine" },
+    () => {},
+    (args) => {
+      calls.push(args);
+      const snapshot = JSON.stringify({
+        sessionId: args[2],
+        available: true,
+        turns: [turn],
+      });
+      const child = childFor(
+        `console.log(${JSON.stringify(snapshot)}); ${args.includes("--watch") ? "await Bun.sleep(20000)" : ""}`,
+      );
+      children.push(child);
+      return child;
+    },
+  );
+  const third = { ...first, id: "third" };
+  const sessions = [first, second, third];
+  try {
+    await group.sync(
+      [
+        { session: first, live: true },
+        { session: second, live: false },
+      ],
+      sessions,
+    );
+    await until(
+      () =>
+        group.views().get(first.id)?.kind === "ready" &&
+        group.views().get(second.id)?.kind === "ready",
+    );
+    await group.sync([{ session: third, live: true }], sessions);
+    await until(() => group.views().get(third.id)?.kind === "ready");
+    expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
+    expect(calls).toEqual([
+      ["sessions", "turns", first.id, "--watch", "--mine"],
+      ["sessions", "turns", second.id, "--mine"],
+      ["sessions", "turns", third.id, "--watch", "--mine"],
+    ]);
+  } finally {
+    await group.sync([], sessions);
+  }
+  expect(group.views().size).toBe(0);
+  expect(
+    children.every((c) => c.signalCode !== null || c.exitCode !== null),
+  ).toBe(true);
 });

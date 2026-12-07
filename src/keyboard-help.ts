@@ -44,7 +44,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["firstLine", "Jump to first filtered session or first line"],
       ["lastLine", "Jump to last filtered session or last line"],
       ["openDetails", "Open session details or unfold a group"],
-      ["toggleDetails", "Open details or toggle the focused item"],
+      ["toggleDetails", "Open a group or session, or toggle the focused item"],
       [
         "back",
         "Return to the previous view, fold a group or select a member's group",
@@ -75,6 +75,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
   [
     "Details",
     [
+      ["switchView", "Switch group details between Overview and Compare"],
       ["copyPath", "Copy worktree path"],
       [
         "transcriptMode",
@@ -83,8 +84,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["togglePrompt", "Expand or collapse the focused item"],
       ["nextPrompt", "Jump to your next message"],
       ["previousPrompt", "Jump to your previous message"],
-      ["previousSession", "Show the previous session in the list"],
-      ["nextSession", "Show the next session in the list"],
+      ["previousSession", "Show the previous session or Compare member"],
+      ["nextSession", "Show the next session or Compare member"],
     ],
   ],
   [
@@ -93,7 +94,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["help", "Toggle keyboard help"],
       [["Esc"], "Close help or details"],
       [["F2"], "Open settings"],
-      [["F3"], "Request a stop for the selected live run"],
+      [["F3"], "Request a stop for the selected live run or group"],
       ["quit", "Quit from the dashboard or details"],
       [["Ctrl+C"], "Quit anytime"],
     ],

@@ -1,5 +1,6 @@
 import { posix, win32 } from "node:path";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
+import { createGroupPage } from "./group-page.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
 import { createKeyboardHelp, keyLabel } from "./keyboard-help.ts";
 import {
@@ -11,6 +12,21 @@ import {
 } from "./monitor-config.ts";
 import type { MonitorMouseEvent } from "./monitor-input.ts";
 import {
+  asciiLocale,
+  cleanTranscript,
+  type DetailField,
+  duration,
+  elapsed,
+  isFinished,
+  queuedCell,
+  runStart,
+  transcriptText,
+  worktreeLabel,
+  worktreeMark,
+  worktreeName,
+  worktreeRows,
+} from "./session-presentation.ts";
+import {
   clean,
   clip,
   footerLine,
@@ -20,7 +36,6 @@ import {
   rule,
   sectionRule,
   selectionMarker,
-  type Tone,
   terminalFrame,
   widthOf,
   wrapText,
@@ -32,6 +47,15 @@ import {
   type TimestampDisplay,
 } from "./timestamp-display.ts";
 import { groupConversations, type Transcript } from "./turns.ts";
+
+export {
+  changesText,
+  queuedCell,
+  queuedMark,
+  transcriptText,
+  worktreeLabel,
+  worktreeRows,
+} from "./session-presentation.ts";
 
 export type WorktreeChanges = {
   exists: boolean;
@@ -66,6 +90,7 @@ export type MonitorSession = Session & {
   acpSessionId?: string;
   resumedFromSessionId?: string;
   conversationRunIds?: string[];
+  currentPathIds?: string[];
   requestId?: string;
   // Worktree root and cwd recorded when Taube was invoked.
   dispatcherProject?: string;
@@ -95,7 +120,7 @@ export type MonitorSession = Session & {
   requestedEffort?: string;
 };
 
-type GroupEntry = {
+export type GroupEntry = {
   key: string;
   name: string;
   size: number;
@@ -187,36 +212,9 @@ function searchPrompt(query: string, width: number, shortcut: string) {
   return clip(`${prefix}${value}▏${hint}`, width);
 }
 
-function duration(ms: number) {
-  const seconds = Math.floor(ms / 1000);
-  if (!Number.isFinite(seconds) || seconds < 0) return "—";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
-
-function runStart(session: MonitorSession) {
-  if (session.status === "queued") return;
-  return session.runStartedAt ?? session.startedAt;
-}
-
-function elapsed(session: MonitorSession, now: number) {
-  if (session.status === "queued")
-    return duration(now - Date.parse(session.queuedAt ?? ""));
-  const end =
-    session.status === "running" ? now : Date.parse(session.finishedAt ?? "");
-  return duration(end - Date.parse(runStart(session) ?? ""));
-}
-
 function finishTime(session: MonitorSession) {
   const stamp = Date.parse(session.finishedAt ?? "");
   return Number.isFinite(stamp) ? stamp : -Infinity;
-}
-
-function isFinished(status: string) {
-  return (
-    status === "completed" || status === "failed" || status === "interrupted"
-  );
 }
 
 function queuedTime(session: MonitorSession) {
@@ -425,6 +423,7 @@ function collapseResumes(runs: readonly MonitorSession[]) {
       ...current,
       // A run without an alias keeps the nearest alias along its path.
       requestId: path.findLast((run) => run.requestId)?.requestId,
+      currentPathIds: path.map((run) => run.id),
       conversationRunIds: treeRunIds(source, continuations),
     };
   });
@@ -521,24 +520,6 @@ type Column = {
 
 function clipPath(value: string, width: number) {
   return widthOf(value) <= width ? value : `…${tail(value, width - 1)}`;
-}
-
-function asciiLocale() {
-  const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG;
-  return locale === "C" || locale === "POSIX";
-}
-
-function worktreeMark() {
-  return asciiLocale() ? "wt:" : "⑂";
-}
-
-function worktreeName(path: string) {
-  return clean((path.startsWith("/") ? posix : win32).basename(path));
-}
-
-export function worktreeLabel(session: MonitorSession) {
-  if (session.worktree)
-    return `${worktreeMark()} ${worktreeName(session.worktree.path)}`;
 }
 
 // Keep the mark and the end of the name, which tells sibling worktrees apart.
@@ -744,19 +725,6 @@ function columnSizes(
   room = reserveColumnSpace(sizes, room, width, timestamps, showDates);
   distributeColumnSpace(sizes, room);
   return sizes;
-}
-
-export const queuedMark = "◌";
-const waiting = "WAIT";
-
-export function queuedCell(session: MonitorSession, width = Infinity) {
-  if (width < 6) return waiting;
-  const mark = asciiLocale() ? "o" : queuedMark;
-  const label = `${mark} ${waiting}`;
-  const position = session.queue?.position;
-  if (position === undefined) return label;
-  const withPosition = `${label} #${position}`;
-  return widthOf(withPosition) <= width ? withPosition : label;
 }
 
 const statusMarks = {
@@ -1067,17 +1035,6 @@ function wrapLine(line: string, width: number) {
     .map((part) => clip(part, width));
 }
 
-function cleanTranscript(value: string) {
-  return Bun.stripANSI(value)
-    .replace(/\r\n|[\r\u0085\u2028\u2029]/gu, "\n")
-    .replaceAll("\t", "    ")
-    .replace(/(?![\n\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}]/gu, "");
-}
-
-export function transcriptText(value: string, width: number) {
-  return wrapText(cleanTranscript(value), width);
-}
-
 const markdownStyle =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: Accept only Bun's display styles.
   /\x1b\[(?:[0-4]|9|2[2349]|[34][0-9]|[34]8;5;[0-9]{1,3})m/g;
@@ -1211,37 +1168,6 @@ function contextSummary(
   return [`${label}${paint(percent, tone)}  ${gauge}  ${count}`];
 }
 
-type DetailField = readonly [string, string | number | undefined, Tone?];
-
-export function changesText(changes: WorktreeChanges | null) {
-  if (!changes) return "—";
-  const { files, added, removed, commits, uncommitted } = changes;
-  const count = (value: number | null, sign = "") =>
-    value === null ? "—" : sign + value;
-  const pending =
-    uncommitted === 0 ? "clean" : `${count(uncommitted)} uncommitted`;
-  return `${count(files)} files ${count(added, "+")} ${count(removed, "−")} · ${count(commits)} ${commits === 1 ? "commit" : "commits"} · ${pending}`;
-}
-
-export function worktreeRows(session: MonitorSession): DetailField[] {
-  const tree = session.worktree;
-  if (!tree) return [];
-  const baseRef = tree.baseRef === null ? "" : ` (${tree.baseRef})`;
-  const removed = tree.changes?.exists === false ? " · removed" : "";
-  const unmerged =
-    isFinished(session.status) && tree.changes?.merged === false
-      ? " · not merged"
-      : "";
-  const branch = `${worktreeMark()} ${tree.branch} from ${tree.base.slice(0, 7)}${baseRef}${unmerged}${removed}`;
-  const rows: DetailField[] = [
-    ["Branch", branch],
-    ["Changes", changesText(tree.changes)],
-  ];
-  if (tree.changesError) rows.push(["", tree.changesError, "edge"]);
-  if (tree.dirtyAtStart) rows.push(["", "Started with uncommitted changes"]);
-  return rows;
-}
-
 function directoryFields(session: MonitorSession): DetailField[] {
   const paths = [
     ["Project", session.dispatcherProject ?? session.dispatcherCwd],
@@ -1370,7 +1296,12 @@ function detailRunFields(
     ["Harness", session.target, "harness"],
     ["Model", (session.model ?? "—") + (session.effort ? "" : since)],
     ["Effort", session.effort ? session.effort + since : "—"],
-    ["Confirmed", session.confirmedModel],
+    [
+      "Confirmed",
+      session.confirmedModel !== session.model
+        ? session.confirmedModel
+        : undefined,
+    ],
   ] as const;
   const time = (stamp?: string) =>
     stamp && timestamps.display(stamp, today, true);
@@ -1778,7 +1709,9 @@ export function createDashboard(
       }
     | undefined;
 
+  let groupPage: ReturnType<typeof createGroupPage> | undefined;
   function currentSession() {
+    if (groupPage) return details ? groupPage.member() : undefined;
     const row = rows[index];
     return row && row.kind !== "group" ? row.session : undefined;
   }
@@ -1972,9 +1905,14 @@ export function createDashboard(
       select(rowIndex(row.group.key));
       return true;
     }
-    if (key === "right" && !row.open) setOpen(row.group, true);
-    if (key === "left" && row.open) setOpen(row.group, false);
-    // Group details come later. Enter must not open a member instead.
+    return groupRowKey(row.group, !!row.open, key);
+  }
+
+  function groupRowKey(group: GroupEntry, open: boolean, key: string) {
+    if (key === "enter" || (key === "right" && open))
+      groupPage = createGroupPage(group);
+    else if (key === "right") setOpen(group, true);
+    if (key === "left" && open) setOpen(group, false);
     return key === "right" || key === "left" || key === "enter";
   }
 
@@ -2093,7 +2031,7 @@ export function createDashboard(
     switch (key) {
       case "enter":
       case "p":
-        if (detailSessionId === selectedId)
+        if (detailSessionId === currentSession()?.id)
           toggle(items.find((item) => item.key === focus));
         return true;
       case "m":
@@ -2171,9 +2109,20 @@ export function createDashboard(
       help = createKeyboardHelp();
       return;
     }
+    if (groupKeypress(key)) return;
     if (verticalKey(key) || jumpKey(key) || detailKey(key) || foldKey(key))
       return;
     viewKey(key);
+  }
+
+  function groupKeypress(key: string) {
+    if (groupPage && !details) {
+      if (key === "enter" && groupPage.member()) details = true;
+      else if (key === "left" || key === "escape") groupPage = undefined;
+      else groupPage.key(key);
+      return true;
+    }
+    return !!groupPage && (key === "/" || key.endsWith("session"));
   }
 
   function withinContent(x: number) {
@@ -2182,7 +2131,7 @@ export function createDashboard(
 
   function clickDetails({ x, y }: MonitorMouseEvent) {
     const item = headerHits.get(y);
-    if (item && detailSessionId === selectedId && withinContent(x)) {
+    if (item && detailSessionId === currentSession()?.id && withinContent(x)) {
       toggle(item);
       return;
     }
@@ -2227,7 +2176,7 @@ export function createDashboard(
     if (footerClicked(event, stopFooter, stopLabel)) return "stop";
     if (footerClicked(event, settingsFooter, settingsLabel)) return "settings";
     if (details) clickDetails(event);
-    else clickSession(event);
+    else if (!groupPage) clickSession(event);
   }
 
   function mouse(event: MonitorMouseEvent) {
@@ -2254,6 +2203,17 @@ export function createDashboard(
         worktrees: ordered.some((session) => session.worktree !== undefined),
         groups: entries.some((entry) => entry.kind === "group"),
       };
+      if (groupPage) {
+        const page = groupPage;
+        const entry = entries.find(
+          (e) => e.kind === "group" && e.group.key === page.group.key,
+        );
+        if (entry?.kind === "group") page.update(entry.group);
+        else {
+          groupPage = undefined;
+          details = false;
+        }
+      }
       refresh();
     }
     sessionRows.clear();
@@ -2623,6 +2583,17 @@ export function createDashboard(
     stopControls?: StopControls,
   ) {
     const { lines, inset, inside, row, framed, bottom, width } = frame;
+    if (groupPage && !details)
+      return groupPage.render(
+        frame.width,
+        frame.height,
+        source,
+        now,
+        timestamps,
+        guide.primary,
+        groupViews,
+        stopControls,
+      );
     const selected = currentSession();
     const inspecting = details && selected !== undefined;
     const sourceBelow = drawHeading(frame, source, inspecting);
@@ -2657,6 +2628,7 @@ export function createDashboard(
     return lines.map((line) => pad(line, width)).join("\n");
   }
 
+  let groupViews: ReadonlyMap<string, Transcript> = new Map();
   function render(
     sessions: MonitorSession[],
     source: string,
@@ -2666,7 +2638,9 @@ export function createDashboard(
     transcript?: Transcript,
     showHelp = true,
     stopControls?: StopControls,
+    views: ReadonlyMap<string, Transcript> = new Map(),
   ) {
+    groupViews = views;
     prepareFrame(sessions);
     const width = Math.floor(columns);
     const height = Math.floor(rows);
@@ -2703,5 +2677,7 @@ export function createDashboard(
     isHelping: () => help !== undefined,
     selectedSessionId: () => currentSession()?.id,
     inspectedSessionId,
+    inspectedGroup: () => (details ? undefined : groupPage?.group),
+    groupReaders: () => (details ? [] : (groupPage?.readers ?? [])),
   };
 }
