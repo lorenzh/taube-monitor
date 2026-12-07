@@ -218,6 +218,58 @@ function defaultPriority(width: number): ColumnSize[] {
   ];
 }
 
+function reserveColumnSpace(
+  sizes: ColumnSize[],
+  room: number,
+  width: number,
+  timestamps: TimestampDisplay,
+  showDates: boolean,
+) {
+  const status = sizes.find(([name]) => name === "status");
+  if (status && status[1] === 4 && room >= 7) {
+    const extra = room >= 9 && width >= 100 ? 9 : 7;
+    status[1] += extra;
+    room -= extra;
+  }
+  if (showDates) {
+    const timeColumns = sizes.filter(
+      ([name]) => name === "started" || name === "finished",
+    );
+    const dateRoom = timeColumns.length * timestamps.dateWidth;
+    if (room >= dateRoom) {
+      for (const column of timeColumns) column[1] += timestamps.dateWidth;
+      room -= dateRoom;
+    }
+  }
+  return room;
+}
+
+const columnWeights: Partial<Record<ColumnName, number>> = {
+  directory: 3,
+  session: 2,
+  project: 2,
+  alias: 2,
+  model: 2,
+  dispatcher: 1,
+  harness: 1,
+  caller: 1,
+};
+
+function distributeColumnSpace(sizes: ColumnSize[], room: number) {
+  let weights = sizes.reduce(
+    (sum, [name]) => sum + (columnWeights[name] ?? 0),
+    0,
+  );
+  for (const entry of sizes) {
+    const share = columnWeights[entry[0]];
+    if (!share) continue;
+    const extra = Math.floor((room * share) / weights);
+    entry[1] += extra;
+    room -= extra;
+    weights -= share;
+  }
+}
+
 function columnSizes(
   width: number,
   names: readonly ColumnName[] | undefined,
@@ -243,42 +295,8 @@ function columnSizes(
   }
   if (!names)
     sizes.sort(([a], [b]) => columnNames.indexOf(a) - columnNames.indexOf(b));
-  const status = sizes.find(([name]) => name === "status");
-  if (status && status[1] === 4 && room >= 7) {
-    const extra = room >= 9 && width >= 100 ? 9 : 7;
-    status[1] += extra;
-    room -= extra;
-  }
-  if (showDates) {
-    const timeColumns = sizes.filter(
-      ([name]) => name === "started" || name === "finished",
-    );
-    const dateRoom = timeColumns.length * timestamps.dateWidth;
-    if (room >= dateRoom) {
-      for (const column of timeColumns) column[1] += timestamps.dateWidth;
-      room -= dateRoom;
-    }
-  }
-  const weight = (name: ColumnName) =>
-    name === "directory"
-      ? 3
-      : name === "session" ||
-          name === "project" ||
-          name === "alias" ||
-          name === "model"
-        ? 2
-        : name === "dispatcher" || name === "harness" || name === "caller"
-          ? 1
-          : 0;
-  let weights = sizes.reduce((sum, [name]) => sum + weight(name), 0);
-  for (const entry of sizes) {
-    const share = weight(entry[0]);
-    if (!share) continue;
-    const extra = Math.floor((room * share) / weights);
-    entry[1] += extra;
-    room -= extra;
-    weights -= share;
-  }
+  room = reserveColumnSpace(sizes, room, width, timestamps, showDates);
+  distributeColumnSpace(sizes, room);
   return sizes;
 }
 
@@ -315,6 +333,11 @@ function sessionColumns(
   };
 }
 
+function sessionTitle(cells: number) {
+  if (cells >= 11) return "ACP session";
+  return cells >= 6 ? "ACP ID" : "ACP";
+}
+
 function sessionColumn(
   name: ColumnName,
   cells: number,
@@ -349,7 +372,7 @@ function sessionColumn(
     case "session":
       return {
         ...column,
-        title: cells >= 11 ? "ACP session" : cells >= 6 ? "ACP ID" : "ACP",
+        title: sessionTitle(cells),
         value: (s) => clean(s.acpSessionId ?? "—"),
         fit: clipMiddle,
       };
@@ -477,6 +500,23 @@ function activeHeight(
   );
 }
 
+function sectionSessionRow(
+  layout: SessionLayout,
+  session: MonitorSession,
+  selected: boolean,
+) {
+  const { columns, width } = layout;
+  if (width > 2) return sessionRow(layout, session, selected);
+  const value = columns[0].value(session);
+  return selected ? `›${clip(value, width - 1)}` : clip(value, width);
+}
+
+function sectionCount(first: number, slots: number, count: number) {
+  return count > slots
+    ? `${first + 1}–${first + slots} of ${count}`
+    : String(count);
+}
+
 // Each section owns its scroll offset. Keep the viewport still until focus crosses an edge.
 function createSection(title: string, empty: string) {
   let first = 0;
@@ -487,7 +527,7 @@ function createSection(title: string, empty: string) {
     layout: SessionLayout,
     breakdown = "",
   ) {
-    const { width, columns, headers, filtered, markSession } = layout;
+    const { width, headers, filtered, markSession } = layout;
     const heading = height >= 2;
     const columnHead = headers && sessions.length > 0;
     const slots = height - Number(heading) - Number(columnHead);
@@ -497,10 +537,7 @@ function createSection(title: string, empty: string) {
 
     const lines: string[] = [];
     if (heading) {
-      const badge =
-        sessions.length > slots
-          ? `${first + 1}–${first + slots} of ${sessions.length}`
-          : String(sessions.length);
+      const badge = sectionCount(first, slots, sessions.length);
       lines.push(sectionRule(title, badge, width, breakdown));
     }
     if (columnHead) lines.push(sessionRow(layout));
@@ -508,13 +545,7 @@ function createSection(title: string, empty: string) {
       lines.push(clip(filtered ? "No matching sessions" : empty, width));
     for (let i = first; i < Math.min(sessions.length, first + slots); i++) {
       markSession(lines.length, sessions[i]);
-      lines.push(
-        width <= 2
-          ? i === focus
-            ? `›${clip(columns[0].value(sessions[i]), width - 1)}`
-            : clip(columns[0].value(sessions[i]), width)
-          : sessionRow(layout, sessions[i], i === focus),
-      );
+      lines.push(sectionSessionRow(layout, sessions[i], i === focus));
     }
     return lines;
   };
@@ -696,7 +727,72 @@ function directoryFields(session: MonitorSession): DetailField[] {
   ]);
 }
 
-function detailMetadata(
+const detailGap = "   ";
+
+function detailFields(
+  entries: readonly DetailField[],
+  columns: number,
+  labelWidth = columns >= 28 ? 11 : 0,
+) {
+  return entries.flatMap(([label, value, role]) => {
+    if (value === undefined) return [];
+    const prefix = `${label.padEnd(labelWidth)} `;
+    const rows = wrapText(prefix + clean(String(value)), columns);
+    // Wrap plain text first so controls never consume cells or split a grapheme.
+    if (rows[0].startsWith(prefix)) {
+      const style = (text: string) => (role ? paint(text, role) : text);
+      rows[0] =
+        paint(label, "label") +
+        prefix.slice(label.length) +
+        style(rows[0].slice(prefix.length));
+      return [rows[0], ...rows.slice(1).map(style)];
+    }
+    return rows;
+  });
+}
+
+function detailGroup(
+  title: string,
+  entries: readonly DetailField[],
+  columns: number,
+  labelWidth?: number,
+) {
+  return [
+    ...wrapText(title, columns).map((line) => paint(line, "accent")),
+    ...detailFields(entries, columns, labelWidth),
+  ];
+}
+
+// Keep fields together when they fit and wrap long values on their own rows.
+function inlineDetailFields(entries: readonly DetailField[], width: number) {
+  const rows: string[] = [];
+  let line = "";
+  let used = 0;
+  function flush() {
+    if (line) rows.push(line);
+    line = "";
+    used = 0;
+  }
+  for (const [label, value, role] of entries) {
+    if (value === undefined) continue;
+    const cleanValue = clean(String(value));
+    const cells = widthOf(`${label} ${cleanValue}`);
+    if (cells > width) {
+      flush();
+      rows.push(...detailFields([[label, value, role]], width, 0));
+      continue;
+    }
+    const separator = line ? detailGap : "";
+    if (used + separator.length + cells > width) flush();
+    const shown = role ? paint(cleanValue, role) : cleanValue;
+    line += `${line ? detailGap : ""}${paint(label, "label")} ${shown}`;
+    used += (used ? detailGap.length : 0) + cells;
+  }
+  flush();
+  return rows;
+}
+
+function detailRunFields(
   session: MonitorSession,
   width: number,
   now: number,
@@ -729,6 +825,19 @@ function detailMetadata(
     ],
     ["Exit code", session.exitCode],
   ] as const;
+  return [
+    ...inlineDetailFields(harness, width),
+    ...inlineDetailFields(status, width),
+  ];
+}
+
+function detailMetadata(
+  session: MonitorSession,
+  width: number,
+  now: number,
+  timestamps: TimestampDisplay,
+  today: number,
+) {
   const identity = [
     ["ACP session", session.acpSessionId ?? "—", "title"],
     ["Taube ID", session.id],
@@ -748,28 +857,7 @@ function detailMetadata(
       sharedDispatcher ? "Same as caller (host:ID)" : session.dispatcher,
     ],
   ] as const;
-  const fields = (
-    entries: readonly DetailField[],
-    columns: number,
-    labelWidth = columns >= 28 ? 11 : 0,
-  ) =>
-    entries.flatMap(([label, value, role]) => {
-      if (value === undefined) return [];
-      const prefix = `${label.padEnd(labelWidth)} `;
-      const rows = wrapText(prefix + clean(String(value)), columns);
-      // Wrap plain text first so controls never consume cells or split a grapheme.
-      if (rows[0].startsWith(prefix)) {
-        const style = (text: string) => (role ? paint(text, role) : text);
-        rows[0] =
-          paint(label, "label") +
-          prefix.slice(label.length) +
-          style(rows[0].slice(prefix.length));
-        return [rows[0], ...rows.slice(1).map(style)];
-      }
-      return rows;
-    });
-
-  const gap = "   ";
+  const gap = detailGap;
   const leftWidth = Math.ceil((width - gap.length) / 2);
   const rightWidth = width - gap.length - leftWidth;
   const sideBySide = (left: string[], right: string[]) =>
@@ -778,69 +866,33 @@ function detailMetadata(
         ? pad(left[i] ?? "", leftWidth) + gap + right[i]
         : left[i],
     );
-  const group = (
-    title: string,
-    entries: readonly DetailField[],
-    columns: number,
-    labelWidth?: number,
-  ) => [
-    ...wrapText(title, columns).map((line) => paint(line, "accent")),
-    ...fields(entries, columns, labelWidth),
-  ];
   // Give session and caller identifiers about 48 cells per group on wide terminals.
   const identification =
     width >= 96
       ? sideBySide(
-          group("Session / run", identity, leftWidth),
-          group("Caller / dispatcher", origin, rightWidth, 13),
+          detailGroup("Session / run", identity, leftWidth),
+          detailGroup("Caller / dispatcher", origin, rightWidth, 13),
         )
       : [
-          ...group("Session / run", identity, width),
-          ...group("Caller / dispatcher", origin, width, width >= 28 ? 13 : 0),
+          ...detailGroup("Session / run", identity, width),
+          ...detailGroup(
+            "Caller / dispatcher",
+            origin,
+            width,
+            width >= 28 ? 13 : 0,
+          ),
         ];
-  // Put each group's fields on one row and wrap between whole fields.
-  const inline = (entries: readonly DetailField[]) => {
-    const rows: string[] = [];
-    let line = "";
-    let used = 0;
-    for (const [label, value, role] of entries) {
-      if (value === undefined) continue;
-      const text = `${label} ${clean(String(value))}`;
-      const cells = widthOf(text);
-      if (cells > width) {
-        if (line) rows.push(line);
-        rows.push(...fields([[label, value, role]], width, 0));
-        line = "";
-        used = 0;
-        continue;
-      }
-      const separator = line ? gap : "";
-      if (line && used + separator.length + cells > width) {
-        rows.push(line);
-        line = "";
-        used = 0;
-      }
-      const shown = role
-        ? paint(clean(String(value)), role)
-        : clean(String(value));
-      line += `${line ? gap : ""}${paint(label, "label")} ${shown}`;
-      used += (used ? gap.length : 0) + cells;
-    }
-    if (line) rows.push(line);
-    return rows;
-  };
-  const metadata = [...inline(harness), ...inline(status)];
   return [
     ...contextSummary(session.contextWindow, width),
     ...identification,
-    ...group(
+    ...detailGroup(
       "Directories",
       directoryFields(session),
       width,
       width >= 32 ? 14 : 0,
     ),
     "",
-    ...metadata,
+    ...detailRunFields(session, width, now, timestamps, today),
     "",
   ];
 }
@@ -861,6 +913,55 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     ...(primary("callerFilter") ? [`${primary("callerFilter")} caller`] : []),
   ];
   const clearHint = `${primary("clearFilters")} clear`;
+  type OfferHint = (group: string[], hint: string, first?: boolean) => void;
+
+  function overviewHints(
+    navigation: string[],
+    filters: string[],
+    tools: string[],
+    offer: OfferHint,
+    filtered: boolean,
+  ) {
+    offer(tools, helpHint, true);
+    offer(navigation, detailsHint);
+    offer(filters, searchHint);
+    if (filtered) offer(filters, clearHint);
+    offer(navigation, `${movement} move`, true);
+  }
+
+  function detailsHints(
+    navigation: string[],
+    filters: string[],
+    tools: string[],
+    offer: OfferHint,
+    width: number,
+    expandable: boolean,
+    sessions: boolean,
+  ) {
+    const back = `${primary("back")} back`;
+    navigation.push(
+      clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
+    );
+    if (expandable)
+      offer(
+        navigation,
+        `${bindings.byAction.toggleDetails.map(keyLabel).join("/")} toggle`,
+      );
+    if (sessions)
+      offer(
+        navigation,
+        `${primary("previousSession")}/${primary("nextSession")} session`,
+      );
+    offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
+    offer(filters, modeHint);
+    const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
+      .filter(Boolean)
+      .join("/");
+    if (messageKeys) offer(navigation, `${messageKeys} message`);
+    offer(filters, `${primary("pageUp")}/${primary("pageDown")} page`);
+    offer(tools, helpHint, true);
+  }
+
   function footer(
     width: number,
     view: "overview" | "details",
@@ -869,7 +970,6 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     canStop: boolean,
     sessions = false,
   ) {
-    const back = `${primary("back")} back`;
     const navigation: string[] = [];
     const filters: string[] = [];
     const tools = width >= 32 ? [settingsLabel] : [];
@@ -885,64 +985,69 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       if (first) group.unshift(hint);
       else group.push(hint);
       const used = [left(), tools.join("  ")].filter(Boolean).join("  ");
-      if (widthOf(used) > width) {
-        if (first) group.shift();
-        else group.pop();
-      }
+      if (widthOf(used) <= width) return;
+      if (first) group.shift();
+      else group.pop();
     }
     if (canStop) offer(tools, stopLabel, true);
-    if (view === "overview") {
-      offer(tools, helpHint, true);
-      offer(navigation, detailsHint);
-      offer(filters, searchHint);
-      if (filtered) offer(filters, clearHint);
-      offer(navigation, `${movement} move`, true);
-    } else {
-      navigation.push(
-        clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
+    if (view === "overview")
+      overviewHints(navigation, filters, tools, offer, filtered);
+    else
+      detailsHints(
+        navigation,
+        filters,
+        tools,
+        offer,
+        width,
+        expandable,
+        sessions,
       );
-      if (expandable)
-        offer(
-          navigation,
-          `${bindings.byAction.toggleDetails.map(keyLabel).join("/")} toggle`,
-        );
-      if (sessions)
-        offer(
-          navigation,
-          `${primary("previousSession")}/${primary("nextSession")} session`,
-        );
-      offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
-      offer(filters, modeHint);
-      const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
-        .filter(Boolean)
-        .join("/");
-      if (messageKeys) offer(navigation, `${messageKeys} message`);
-      offer(filters, `${primary("pageUp")}/${primary("pageDown")} page`);
-      offer(tools, helpHint, true);
-    }
     offer(tools, quitHint, true);
     if (view === "overview")
       for (const hint of filterHints) offer(filters, hint);
-    const right = tools.join("  ");
-    const stopIndex = tools.indexOf(stopLabel);
-    const hint = left() || (right ? "" : clip(helpHint, width));
-    return {
-      line: footerLine(pad(hint, width - widthOf(right)) + right, width),
-      settingsColumn: tools.includes(settingsLabel)
-        ? width - widthOf(settingsLabel) + 1
-        : undefined,
-      stopColumn:
-        stopIndex < 0
-          ? undefined
-          : width - widthOf(tools.slice(stopIndex).join("  ")) + 1,
-      backWidth: view === "overview" ? 0 : widthOf(navigation[0]),
-    };
+    const backWidth = view === "overview" ? 0 : widthOf(navigation[0]);
+    return footerBar(width, left(), tools, helpHint, backWidth);
   }
   return { primary, footer };
 }
 
+function footerBar(
+  width: number,
+  left: string,
+  tools: string[],
+  helpHint: string,
+  backWidth: number,
+) {
+  const right = tools.join("  ");
+  const stopIndex = tools.indexOf(stopLabel);
+  const hint = left || (right ? "" : clip(helpHint, width));
+  return {
+    line: footerLine(pad(hint, width - widthOf(right)) + right, width),
+    settingsColumn: tools.includes(settingsLabel)
+      ? width - widthOf(settingsLabel) + 1
+      : undefined,
+    stopColumn:
+      stopIndex < 0
+        ? undefined
+        : width - widthOf(tools.slice(stopIndex).join("  ")) + 1,
+    backWidth,
+  };
+}
+
 const settingsLabel = "F2 settings";
 const stopLabel = "F3 Stop";
+
+const movementKeys = new Map([
+  ["up", -1],
+  ["k", -1],
+  ["down", 1],
+  ["j", 1],
+]);
+
+type StopControls = {
+  canStop: (run: MonitorSession | undefined) => boolean;
+  message: (run: MonitorSession | undefined) => string | undefined;
+};
 
 export function createDashboard(options: DashboardOptions = {}) {
   let guide = keyboardGuide(options);
@@ -1166,124 +1271,221 @@ export function createDashboard(options: DashboardOptions = {}) {
     return position < 0 ? undefined : values[position + 1];
   }
 
-  function key(key: string) {
-    if (help) {
-      if (help.key(key)) help = undefined;
-      return;
-    }
-    if (beforeSearch) {
-      if (key === "escape") {
-        ({ query, selectedId, index, details } = beforeSearch);
-        beforeSearch = undefined;
-      } else if (key === "enter") {
-        beforeSearch = undefined;
-      } else if (key === "backspace") {
-        query = query.slice(
-          0,
-          graphemes.segment(query).containing(query.length - 1)?.index ?? 0,
-        );
-      } else {
-        const text = key.startsWith("text:")
-          ? key.slice(5)
-          : [...key].length === 1
-            ? key
-            : "";
-        // Keep joiners in the edit buffer so Backspace erases a whole emoji.
-        // Display and matching both pass through clean().
-        query += Bun.stripANSI(text).replace(
-          /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu,
-          "",
-        );
-      }
-      refresh();
-      return;
-    }
-    if (key === "?") {
-      help = createKeyboardHelp();
-      return;
-    }
-    let step =
-      key === "up" || key === "k" ? -1 : key === "down" || key === "j" ? 1 : 0;
-    if (details && (step || key === "tab" || key === "previoustab")) {
-      const byMessage = !step;
-      const candidates = items.filter((item) =>
-        byMessage ? item.message : item.expandable,
+  function searchKey(key: string, previous: NonNullable<typeof beforeSearch>) {
+    if (key === "escape") {
+      ({ query, selectedId, index, details } = previous);
+      beforeSearch = undefined;
+    } else if (key === "enter") {
+      beforeSearch = undefined;
+    } else if (key === "backspace") {
+      query = query.slice(
+        0,
+        graphemes.segment(query).containing(query.length - 1)?.index ?? 0,
       );
-      const current = items.find((item) => item.key === focus);
-      if (candidates.length) {
-        const forward = step > 0 || key === "tab";
-        const next = forward
-          ? candidates.find((item) => item.start > (current?.start ?? -1))
-          : candidates.findLast(
-              (item) => item.start < (current?.start ?? Infinity),
-            );
-        if (next) reveal(next);
-        else if (byMessage)
-          reveal(forward ? candidates[0] : candidates[candidates.length - 1]);
-        return;
-      }
+    } else {
+      const text = key.startsWith("text:")
+        ? key.slice(5)
+        : [...key].length === 1
+          ? key
+          : "";
+      // Keep joiners in the edit buffer so Backspace erases a whole emoji.
+      // Display and matching both pass through clean().
+      query += Bun.stripANSI(text).replace(
+        /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu,
+        "",
+      );
     }
-    if (key === "pageup" || key === "pagedown") {
-      const sectionRows =
-        index < activeSessions.length
-          ? activeRows
-          : sessionRows.size - activeRows;
-      const page = details ? detailPageSize : Math.max(1, sectionRows);
-      step = key === "pageup" ? -page : page;
-    }
-    if (step) {
-      if (details) scroll = Math.max(0, scroll + step);
-      else select(index + step);
-      return;
-    }
+    refresh();
+  }
+
+  function focusTimeline(step: number, key: string) {
+    const byMessage = !step;
+    const candidates = items.filter((item) =>
+      byMessage ? item.message : item.expandable,
+    );
+    if (!candidates.length) return false;
+    const current = items.find((item) => item.key === focus);
+    const forward = step > 0 || key === "tab";
+    const next = forward
+      ? candidates.find((item) => item.start > (current?.start ?? -1))
+      : candidates.findLast(
+          (item) => item.start < (current?.start ?? Infinity),
+        );
+    if (next) reveal(next);
+    else if (byMessage)
+      reveal(forward ? candidates[0] : candidates[candidates.length - 1]);
+    return true;
+  }
+
+  function pageStep(key: string) {
+    const sectionRows =
+      index < activeSessions.length
+        ? activeRows
+        : sessionRows.size - activeRows;
+    const page = details ? detailPageSize : Math.max(1, sectionRows);
+    return key === "pageup" ? -page : page;
+  }
+
+  function verticalKey(key: string) {
+    const step = movementKeys.get(key) ?? 0;
+    if (
+      details &&
+      (step || key === "tab" || key === "previoustab") &&
+      focusTimeline(step, key)
+    )
+      return true;
+    const distance =
+      key === "pageup" || key === "pagedown" ? pageStep(key) : step;
+    if (!distance) return false;
+    if (details) scroll = Math.max(0, scroll + distance);
+    else select(index + distance);
+    return true;
+  }
+
+  function jumpToBoundary(first: boolean) {
+    if (details) scroll = first ? 0 : Number.MAX_SAFE_INTEGER;
+    else select(first ? 0 : visible.length - 1);
+  }
+
+  function jumpKey(key: string) {
     if (key === "home" || key === "end") {
-      if (details) scroll = key === "home" ? 0 : Number.MAX_SAFE_INTEGER;
-      else select(key === "home" ? 0 : visible.length - 1);
-      return;
+      jumpToBoundary(key === "home");
+      return true;
     }
     if (key === "previoussession" || key === "nextsession") {
       // Step through the filtered list, also while details stay open.
       select(index + (key === "nextsession" ? 1 : -1));
-      return;
+      return true;
     }
-    if (details) {
-      if (key === "enter" || key === "p") {
-        if (detailSessionId === selectedId)
-          toggle(items.find((item) => item.key === focus));
-        return;
-      }
-      if (key === "m") {
-        mode = mode === "Formatted" ? "Plain" : "Formatted";
-        return;
-      }
+    return false;
+  }
+
+  function detailKey(key: string) {
+    if (!details) return false;
+    if (key === "enter" || key === "p") {
+      if (detailSessionId === selectedId)
+        toggle(items.find((item) => item.key === focus));
+      return true;
     }
+    if (key === "m") {
+      mode = mode === "Formatted" ? "Plain" : "Formatted";
+      return true;
+    }
+    return false;
+  }
+
+  function filterKey(key: string) {
+    switch (key) {
+      case "c":
+        statusIndex = 0;
+        harness = undefined;
+        dispatcher = undefined;
+        caller = undefined;
+        query = "";
+        break;
+      case "f":
+        statusIndex = (statusIndex + 1) % statusFilters.length;
+        break;
+      case "h":
+        harness = cycle((s) => s.target, harness);
+        break;
+      case "d":
+        dispatcher = cycle((s) => s.dispatcher, dispatcher);
+        break;
+      case "a":
+        caller = cycle(callerName, caller);
+        break;
+      default:
+        return false;
+    }
+    refresh();
+    return true;
+  }
+
+  function viewKey(key: string) {
     if (key === "escape" || key === "left") {
       details = false;
     } else if (key === "/") {
       beforeSearch = { query, selectedId, index, details };
       details = false;
-    } else if (key === "c") {
-      statusIndex = 0;
-      harness = undefined;
-      dispatcher = undefined;
-      caller = undefined;
-      query = "";
-      refresh();
-    } else if (["f", "h", "d", "a"].includes(key)) {
-      if (key === "f") statusIndex = (statusIndex + 1) % statusFilters.length;
-      if (key === "h") harness = cycle((s) => s.target, harness);
-      if (key === "d") dispatcher = cycle((s) => s.dispatcher, dispatcher);
-      if (key === "a") caller = cycle(callerName, caller);
-      refresh();
     } else if (
       (key === "right" || key === "enter") &&
       !details &&
       visible.length
-    )
+    ) {
       details = true;
-    else return;
+    } else if (!filterKey(key)) return;
     scroll = 0;
     if (!details && detailSessionId !== undefined) resetDetailSession();
+  }
+
+  function key(key: string) {
+    if (help) {
+      if (help.key(key)) help = undefined;
+      return;
+    }
+    if (beforeSearch) return searchKey(key, beforeSearch);
+    if (key === "?") {
+      help = createKeyboardHelp();
+      return;
+    }
+    if (verticalKey(key) || jumpKey(key) || detailKey(key)) return;
+    viewKey(key);
+  }
+
+  function withinContent(x: number) {
+    return x >= firstContentColumn && x <= lastContentColumn;
+  }
+
+  function clickDetails({ x, y }: MonitorMouseEvent) {
+    const item = headerHits.get(y);
+    if (item && detailSessionId === selectedId && withinContent(x)) {
+      toggle(item);
+      return;
+    }
+    if (
+      jumpHit &&
+      y === jumpHit.row &&
+      x >= jumpHit.start &&
+      x <= jumpHit.end
+    ) {
+      scroll = Number.MAX_SAFE_INTEGER;
+      return;
+    }
+    if (y === backRow && x >= 1 && x <= backWidth) key("left");
+  }
+
+  function clickSession({ x, y }: MonitorMouseEvent) {
+    if (x < firstContentColumn || x > lastContentColumn) return;
+    const id = sessionRows.get(y);
+    if (!id) return;
+    const next = visible.findIndex((session) => session.id === id);
+    if (next >= 0) {
+      select(next);
+      key("right");
+    }
+  }
+
+  function footerClicked(
+    { x, y }: MonitorMouseEvent,
+    hit: typeof settingsFooter,
+    label: string,
+  ) {
+    return (
+      hit && y === hit.row && x >= hit.column && x < hit.column + label.length
+    );
+  }
+
+  function wheel(up: boolean) {
+    if (details) scroll = Math.max(0, scroll + (up ? -1 : 1));
+    else key(up ? "up" : "down");
+  }
+
+  function click(event: MonitorMouseEvent) {
+    if (footerClicked(event, stopFooter, stopLabel)) return "stop";
+    if (footerClicked(event, settingsFooter, settingsLabel)) return "settings";
+    if (details) clickDetails(event);
+    else clickSession(event);
   }
 
   function mouse(event: MonitorMouseEvent) {
@@ -1293,56 +1495,397 @@ export function createDashboard(options: DashboardOptions = {}) {
       return;
     }
     if (beforeSearch) return;
+    if (event.kind !== "click") return wheel(event.kind === "wheelUp");
+    return click(event);
+  }
+
+  function prepareFrame(sessions: MonitorSession[]) {
+    if (sessions !== previousSnapshot) {
+      previousSnapshot = sessions;
+      ordered = groupConversations(sessions).sort(sessionOrder);
+      refresh();
+    }
+    sessionRows.clear();
+    headerHits.clear();
+    activeRows = 0;
+    settingsFooter = undefined;
+    stopFooter = undefined;
+    backRow = 0;
+    jumpHit = undefined;
+  }
+
+  function dashboardFrame(width: number, height: number) {
+    return {
+      width,
+      height,
+      lines: [] as string[],
+      ...terminalFrame(width, height),
+    };
+  }
+
+  type Frame = ReturnType<typeof dashboardFrame>;
+
+  function drawHeading(
+    { width, height, framed, inside, lines, row }: Frame,
+    source: string,
+    inspecting: boolean,
+  ) {
+    const sourceLabel = clean(source);
+    const sourceBelow =
+      framed && widthOf(`╭─ TAUBE MONITOR ─ ${sourceLabel} ─╮`) > width;
+    if (height >= 5)
+      lines.push(rule("TAUBE MONITOR", sourceBelow ? "" : sourceLabel, width));
+    if (sourceBelow) lines.push(row(clip(sourceLabel, inside)));
+    if (inspecting && height >= 3)
+      lines.push(
+        width >= widthOf(`Session details · ${mode}`)
+          ? rule("Session details", mode, width, framed)
+          : clip(mode, width),
+      );
+    return sourceBelow;
+  }
+
+  function filterEntries() {
+    const entries: [string, string][] = [];
+    if (statusIndex) entries.push(["Status", statusFilters[statusIndex]]);
+    if (harness !== undefined) entries.push(["Harness", harness]);
+    if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
+    if (caller !== undefined) entries.push(["Caller", clean(caller)]);
+    if (query && !beforeSearch) entries.push(["Search", query]);
+    return entries;
+  }
+
+  function drawFilters(
+    { inside, lines, row }: Frame,
+    entries: ReturnType<typeof filterEntries>,
+    inspecting: boolean,
+    contentEnd: number,
+  ) {
+    const filtered = Boolean(entries.length || query || beforeSearch);
+    const feedback =
+      filtered && !inspecting
+        ? `${visible.length}/${ordered.length} visible`
+        : "";
+    const room = contentEnd - lines.length - (inspecting ? 1 : 4);
+    if (room > 0)
+      lines.push(
+        ...filterLines(entries, inside, feedback).slice(0, room).map(row),
+      );
+    return { filtered, hasAppliedFilter: entries.length > 0 || Boolean(query) };
+  }
+
+  function stopMessageRows(
+    { width, inside, lines }: Frame,
+    bodyEnd: number,
+    message?: string,
+  ) {
+    if (!message || width < 2 || beforeSearch) return [];
+    return wrapText(message, inside).slice(
+      0,
+      Math.max(0, bodyEnd - lines.length - 1),
+    );
+  }
+
+  function bodyLayout(
+    frame: Frame,
+    sourceBelow: boolean,
+    inspecting: boolean,
+    selected: MonitorSession | undefined,
+    stopControls?: StopControls,
+  ) {
+    const { height, framed, lines, row } = frame;
+    const entries = filterEntries();
+    const showFooter =
+      height >= 3 || (beforeSearch !== undefined && height >= 2);
+    const bodyEnd = height - Number(showFooter) - Number(framed);
+    const messageRows = stopMessageRows(
+      frame,
+      bodyEnd,
+      stopControls?.message(selected),
+    );
+    const contentEnd = bodyEnd - messageRows.length;
+    const { filtered, hasAppliedFilter } = drawFilters(
+      frame,
+      entries,
+      inspecting,
+      contentEnd,
+    );
+    const remaining = contentEnd - lines.length;
+    const spaced = !inspecting && height >= 14 && remaining >= 10;
+    const topSpace = spaced && !sourceBelow;
+    if (topSpace) lines.push(row(""));
+    const capacity = remaining - Number(topSpace) - Number(spaced);
+    return {
+      capacity,
+      contentEnd,
+      messageRows,
+      showFooter,
+      filtered,
+      hasAppliedFilter,
+      spaced,
+    };
+  }
+
+  function positionTranscript(
+    nextItems: TimelineItem[],
+    prefix: number,
+    transcript?: Transcript,
+  ) {
+    // Follow live text while the reader sits at the end. A resize, toggle
+    // or mode change keeps the reader's place instead.
+    const fresh = transcript !== shownView;
+    const shownReady = shownView?.kind === "ready";
+    shownView = transcript;
+    if (fresh && endScroll === scroll && shownReady)
+      scroll = Number.MAX_SAFE_INTEGER;
+    else if (items !== nextItems || metadataRows !== prefix) {
+      const top = scroll - metadataRows;
+      const previous = items.find(
+        (item) => item.start <= top && top <= item.end,
+      );
+      const current =
+        previous && nextItems.find((item) => item.key === previous.key);
+      if (previous && current)
+        scroll =
+          prefix + Math.min(current.end, current.start + top - previous.start);
+    }
+    metadataRows = prefix;
+    items = nextItems;
+    if (!items.some((item) => item.key === focus))
+      focus =
+        items.find((item) => item.expandable)?.key ??
+        items.find((item) => item.message)?.key;
+  }
+
+  function markFocus(
+    inside: number,
+    window: string[],
+    item: TimelineItem,
+    offset: number,
+  ) {
     if (
-      event.kind === "click" &&
-      stopFooter &&
-      event.y === stopFooter.row &&
-      event.x >= stopFooter.column &&
-      event.x < stopFooter.column + stopLabel.length
+      inside >= 3 &&
+      item.key === focus &&
+      offset >= 0 &&
+      offset < window.length
     )
-      return "stop";
-    if (
-      event.kind === "click" &&
-      settingsFooter &&
-      event.y === settingsFooter.row &&
-      event.x >= settingsFooter.column &&
-      event.x < settingsFooter.column + settingsLabel.length
-    )
-      return "settings";
-    if (event.kind !== "click") {
-      const up = event.kind === "wheelUp";
-      if (details) scroll = Math.max(0, scroll + (up ? -1 : 1));
-      else key(up ? "up" : "down");
-      return;
+      window[offset] =
+        paint("›", "focus") +
+        " " +
+        paint(clip(Bun.stripANSI(window[offset]), inside - 2), "edge");
+  }
+
+  function markTranscriptRows({ inside, lines }: Frame, window: string[]) {
+    for (const item of items) {
+      const offset = metadataRows + item.start - scroll;
+      if (item.expandable) {
+        for (
+          let i = Math.max(0, offset);
+          i < Math.min(window.length, metadataRows + item.end - scroll);
+          i++
+        )
+          headerHits.set(lines.length + i + 1, item);
+      }
+      markFocus(inside, window, item, offset);
     }
-    if (details) {
-      const item = headerHits.get(event.y);
-      if (
-        item &&
-        detailSessionId === selectedId &&
-        event.x >= firstContentColumn &&
-        event.x <= lastContentColumn
-      )
-        toggle(item);
-      else if (
-        jumpHit &&
-        event.y === jumpHit.row &&
-        event.x >= jumpHit.start &&
-        event.x <= jumpHit.end
-      )
-        scroll = Number.MAX_SAFE_INTEGER;
-      else if (event.y === backRow && event.x >= 1 && event.x <= backWidth)
-        key("left");
-      return;
+  }
+
+  function appendJump(
+    { inside, lines }: Frame,
+    window: string[],
+    jump: string,
+    jumpKey: string,
+    arrow: string,
+  ) {
+    const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
+    // Color the key like the footer shortcuts so it reads as a key.
+    window.push(`${margin} ${arrow}${paint(jumpKey, "shortcut")} latest`);
+    const start = firstContentColumn + margin.length;
+    jumpHit = {
+      row: lines.length + window.length,
+      start,
+      end: start + widthOf(jump) - 1,
+    };
+  }
+
+  function jumpHint() {
+    // While the end lies below, the bottom row shows a centered jump.
+    const jumpKey = guide.primary("lastLine");
+    // The key label may already show the arrow, as for ⇧↓.
+    const arrow = jumpKey.includes("↓") ? "" : "↓ ";
+    const jump = ` ${arrow}${jumpKey} latest `;
+    return { jump, jumpKey, arrow };
+  }
+
+  function drawDetails(
+    frame: Frame,
+    selected: MonitorSession,
+    capacity: number,
+    now: number,
+    today: number,
+    transcript?: Transcript,
+  ) {
+    const { inside, lines, row } = frame;
+    const { jump, jumpKey, arrow } = jumpHint();
+    const fits = widthOf(jump) <= inside;
+    const layout = inspectedLayout(selected, now, inside, today, transcript);
+    const metadata = detailMetadata(selected, inside, now, timestamps, today);
+    // Keep the session header in place while turns scroll beneath it,
+    // as long as enough rows remain for reading the turns.
+    const pinned = capacity - metadata.length >= minimumTurnRows;
+    const prefix = pinned ? 0 : metadata.length;
+    const room = capacity - (pinned ? metadata.length : 0);
+    const reserve = fits && room > 2;
+    detailPageSize = Math.max(1, room - Number(reserve));
+    positionTranscript(layout.items, prefix, transcript);
+    if (pinned) lines.push(...metadata.map(row));
+    const content = pinned ? layout.rows : metadata.concat(layout.rows);
+    scroll = Math.min(scroll, Math.max(0, content.length - room));
+    atEnd = scroll + room >= content.length;
+    endScroll = atEnd ? scroll : undefined;
+    const shown = room - Number(reserve && !atEnd);
+    const window = content.slice(scroll, scroll + shown);
+    markTranscriptRows(frame, window);
+    if (shown < room) appendJump(frame, window, jump, jumpKey, arrow);
+    lines.push(...window.map(row));
+  }
+
+  function showSessionDates(today: number) {
+    if (dateColumns?.sessions !== visible || dateColumns.day !== today) {
+      const dated = (stamp?: string) => {
+        const date = new Date(stamp ?? "");
+        return (
+          Number.isFinite(date.getTime()) && localCalendarDay(date) !== today
+        );
+      };
+      dateColumns = {
+        sessions: visible,
+        day: today,
+        show: visible.some(
+          (session) =>
+            dated(session.startedAt) ||
+            (session.status !== "running" && dated(session.finishedAt)),
+        ),
+      };
     }
-    if (event.x < firstContentColumn || event.x > lastContentColumn) return;
-    const id = sessionRows.get(event.y);
-    if (!id) return;
-    const next = visible.findIndex((session) => session.id === id);
-    if (next >= 0) {
-      select(next);
-      key("right");
+    return dateColumns.show;
+  }
+
+  function drawOverview(
+    { inside, lines, row }: Frame,
+    selected: MonitorSession | undefined,
+    { capacity, spaced, hasAppliedFilter }: ReturnType<typeof bodyLayout>,
+    now: number,
+    today: number,
+  ) {
+    const layout: SessionLayout = {
+      markSession: (rowOffset, session) =>
+        sessionRows.set(lines.length + rowOffset + 1, session.id),
+      width: inside,
+      ...sessionColumns(
+        inside,
+        now,
+        options.columns,
+        timestamps,
+        today,
+        showSessionDates(today),
+      ),
+      headers: capacity >= 8 && inside >= 14,
+      filtered: hasAppliedFilter,
+    };
+    const both = capacity >= 4;
+    const top = both
+      ? activeHeight(
+          capacity,
+          activeSessions.length,
+          finishedSessions.length,
+          layout.headers,
+        )
+      : !selected || !isFinished(selected.status)
+        ? capacity
+        : 0;
+    if (top)
+      lines.push(...drawActive(activeSessions, index, top, layout).map(row));
+    activeRows = sessionRows.size;
+    if (spaced) lines.push(row(""));
+    if (top < capacity)
+      lines.push(
+        ...drawFinished(
+          finishedSessions,
+          index - activeSessions.length,
+          capacity - top,
+          layout,
+          finishedBreakdown,
+        ).map(row),
+      );
+  }
+
+  function drawFooter(
+    { width, lines }: Frame,
+    view: "overview" | "details",
+    filtered: boolean,
+    selected: MonitorSession | undefined,
+    stopControls?: StopControls,
+  ) {
+    const bar = guide.footer(
+      width,
+      view,
+      filtered,
+      items.some((item) => item.expandable),
+      stopControls?.canStop(selected) ?? false,
+      visible.length > 1,
+    );
+    if (bar.backWidth) backRow = lines.length + 1;
+    backWidth = bar.backWidth;
+    if (bar.settingsColumn !== undefined) {
+      settingsFooter = { row: lines.length + 1, column: bar.settingsColumn };
     }
+    if (bar.stopColumn !== undefined) {
+      stopFooter = { row: lines.length + 1, column: bar.stopColumn };
+    }
+    lines.push(bar.line);
+  }
+
+  function drawBackground(
+    frame: Frame,
+    source: string,
+    now: number,
+    transcript?: Transcript,
+    stopControls?: StopControls,
+  ) {
+    const { lines, inset, inside, row, framed, bottom, width } = frame;
+    const selected = visible[index];
+    const inspecting = details && selected !== undefined;
+    const sourceBelow = drawHeading(frame, source, inspecting);
+    firstContentColumn = inset + 1;
+    lastContentColumn = inset + inside;
+    const body = bodyLayout(
+      frame,
+      sourceBelow,
+      inspecting,
+      selected,
+      stopControls,
+    );
+    const today = localCalendarDay(new Date(now));
+    if (inspecting)
+      drawDetails(frame, selected, body.capacity, now, today, transcript);
+    else drawOverview(frame, selected, body, now, today);
+    while (lines.length < body.contentEnd) lines.push(row(""));
+    lines.push(...body.messageRows.map((line) => row(paint(line, "title"))));
+    if (framed) lines.push(bottom());
+    if (beforeSearch)
+      lines.push(
+        paint(searchPrompt(query, width, guide.primary("search")), "title"),
+      );
+    else if (body.showFooter)
+      drawFooter(
+        frame,
+        inspecting ? "details" : "overview",
+        body.filtered,
+        selected,
+        stopControls,
+      );
+    return lines.map((line) => pad(line, width)).join("\n");
   }
 
   function render(
@@ -1353,24 +1896,9 @@ export function createDashboard(options: DashboardOptions = {}) {
     now: number,
     transcript?: Transcript,
     showHelp = true,
-    stopControls?: {
-      canStop: (run: MonitorSession | undefined) => boolean;
-      message: (run: MonitorSession | undefined) => string | undefined;
-    },
+    stopControls?: StopControls,
   ) {
-    if (sessions !== previousSnapshot) {
-      previousSnapshot = sessions;
-      ordered = groupConversations(sessions).sort(sessionOrder);
-      refresh();
-    }
-    const { primary } = guide;
-    sessionRows.clear();
-    headerHits.clear();
-    activeRows = 0;
-    settingsFooter = undefined;
-    stopFooter = undefined;
-    backRow = 0;
-    jumpHit = undefined;
+    prepareFrame(sessions);
     const width = Math.floor(columns);
     const height = Math.floor(rows);
     if (
@@ -1382,230 +1910,21 @@ export function createDashboard(options: DashboardOptions = {}) {
       return "";
     if (beforeSearch && height === 1)
       return paint(
-        pad(searchPrompt(query, width, primary("search")), width),
+        pad(searchPrompt(query, width, guide.primary("search")), width),
         "title",
       );
-    const { framed, inset, inside, row, bottom } = terminalFrame(width, height);
-    const lines: string[] = [];
-    const sourceLabel = clean(source);
-    const sourceBelow =
-      framed && widthOf(`╭─ TAUBE MONITOR ─ ${sourceLabel} ─╮`) > width;
-    if (height >= 5)
-      lines.push(rule("TAUBE MONITOR", sourceBelow ? "" : sourceLabel, width));
-    if (sourceBelow) lines.push(row(clip(sourceLabel, inside)));
-    const selected = visible[index];
-    const inspecting = details && selected !== undefined;
-    firstContentColumn = inset + 1;
-    lastContentColumn = inset + inside;
-    const entries: [string, string][] = [];
-    if (statusIndex) entries.push(["Status", statusFilters[statusIndex]]);
-    if (harness !== undefined) entries.push(["Harness", harness]);
-    if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
-    if (caller !== undefined) entries.push(["Caller", clean(caller)]);
-    if (query && !beforeSearch) entries.push(["Search", query]);
-    if (inspecting && height >= 3)
-      lines.push(
-        width >= widthOf(`Session details · ${mode}`)
-          ? rule("Session details", mode, width, framed)
-          : clip(mode, width),
-      );
-    const footer = height >= 3 || (beforeSearch !== undefined && height >= 2);
-    const bodyEnd = height - Number(footer) - Number(framed);
-    const stopMessage = stopControls?.message(selected);
-    const messageRows =
-      stopMessage && width >= 2 && !beforeSearch
-        ? wrapText(stopMessage, inside).slice(
-            0,
-            Math.max(0, bodyEnd - lines.length - 1),
-          )
-        : [];
-    const contentEnd = bodyEnd - messageRows.length;
-    const filtered = Boolean(entries.length || query || beforeSearch);
-    const feedback =
-      filtered && !inspecting
-        ? `${visible.length}/${ordered.length} visible`
-        : "";
-    const room = contentEnd - lines.length;
-    const filterRoom = room - (inspecting ? 1 : 4);
-    if (filterRoom > 0)
-      lines.push(
-        ...filterLines(entries, inside, feedback).slice(0, filterRoom).map(row),
-      );
-    const remaining = contentEnd - lines.length;
-    const spaced = !inspecting && height >= 14 && remaining >= 10;
-    const topSpace = spaced && !sourceBelow;
-    if (topSpace) lines.push(row(""));
-    const capacity = remaining - Number(topSpace) - Number(spaced);
-    const today = localCalendarDay(new Date(now));
-    if (inspecting) {
-      // While the end lies below, the bottom row shows a centered jump.
-      const jumpKey = guide.primary("lastLine");
-      // The key label may already show the arrow, as for ⇧↓.
-      const arrow = jumpKey.includes("↓") ? "" : "↓ ";
-      const jump = ` ${arrow}${jumpKey} latest `;
-      const fits = widthOf(jump) <= inside;
-      const layout = inspectedLayout(selected, now, inside, today, transcript);
-      const metadata = detailMetadata(selected, inside, now, timestamps, today);
-      // Keep the session header in place while turns scroll beneath it,
-      // as long as enough rows remain for reading the turns.
-      const pinned = capacity - metadata.length >= minimumTurnRows;
-      const prefix = pinned ? 0 : metadata.length;
-      const room = capacity - (pinned ? metadata.length : 0);
-      const reserve = fits && room > 2;
-      detailPageSize = Math.max(1, room - Number(reserve));
-      // Follow live text while the reader sits at the end. A resize, toggle
-      // or mode change keeps the reader's place instead.
-      const fresh = transcript !== shownView;
-      const shownReady = shownView?.kind === "ready";
-      shownView = transcript;
-      if (fresh && endScroll === scroll && shownReady)
-        scroll = Number.MAX_SAFE_INTEGER;
-      else if (items !== layout.items || metadataRows !== prefix) {
-        const top = scroll - metadataRows;
-        const previous = items.find(
-          (item) => item.start <= top && top <= item.end,
-        );
-        const current =
-          previous && layout.items.find((item) => item.key === previous.key);
-        if (previous && current)
-          scroll =
-            prefix +
-            Math.min(current.end, current.start + top - previous.start);
-      }
-      metadataRows = prefix;
-      items = layout.items;
-      if (!items.some((item) => item.key === focus))
-        focus =
-          items.find((item) => item.expandable)?.key ??
-          items.find((item) => item.message)?.key;
-      if (pinned) lines.push(...metadata.map(row));
-      const content = pinned ? layout.rows : metadata.concat(layout.rows);
-      scroll = Math.min(scroll, Math.max(0, content.length - room));
-      atEnd = scroll + room >= content.length;
-      endScroll = atEnd ? scroll : undefined;
-      const shown = room - Number(reserve && !atEnd);
-      const window = content.slice(scroll, scroll + shown);
-      for (const item of items) {
-        const offset = metadataRows + item.start - scroll;
-        if (item.expandable) {
-          for (
-            let i = Math.max(0, offset);
-            i < Math.min(window.length, metadataRows + item.end - scroll);
-            i++
-          )
-            headerHits.set(lines.length + i + 1, item);
-        }
-        if (
-          inside >= 3 &&
-          item.key === focus &&
-          offset >= 0 &&
-          offset < window.length
-        )
-          window[offset] =
-            paint("›", "focus") +
-            " " +
-            paint(clip(Bun.stripANSI(window[offset]), inside - 2), "edge");
-      }
-      if (shown < room) {
-        const margin = " ".repeat(Math.floor((inside - widthOf(jump)) / 2));
-        // Color the key like the footer shortcuts so it reads as a key.
-        window.push(`${margin} ${arrow}${paint(jumpKey, "shortcut")} latest`);
-        const start = firstContentColumn + margin.length;
-        jumpHit = {
-          row: lines.length + window.length,
-          start,
-          end: start + widthOf(jump) - 1,
-        };
-      }
-      lines.push(...window.map(row));
-    } else {
-      if (dateColumns?.sessions !== visible || dateColumns.day !== today) {
-        const dated = (stamp?: string) => {
-          const date = new Date(stamp ?? "");
-          return (
-            Number.isFinite(date.getTime()) && localCalendarDay(date) !== today
-          );
-        };
-        dateColumns = {
-          sessions: visible,
-          day: today,
-          show: visible.some(
-            (session) =>
-              dated(session.startedAt) ||
-              (session.status !== "running" && dated(session.finishedAt)),
-          ),
-        };
-      }
-      const layout: SessionLayout = {
-        markSession: (rowOffset, session) =>
-          sessionRows.set(lines.length + rowOffset + 1, session.id),
-        width: inside,
-        ...sessionColumns(
-          inside,
-          now,
-          options.columns,
-          timestamps,
-          today,
-          dateColumns.show,
-        ),
-        headers: capacity >= 8 && inside >= 14,
-        filtered: entries.length > 0 || Boolean(query),
-      };
-      const both = capacity >= 4;
-      const top = both
-        ? activeHeight(
-            capacity,
-            activeSessions.length,
-            finishedSessions.length,
-            layout.headers,
-          )
-        : !selected || !isFinished(selected.status)
-          ? capacity
-          : 0;
-      if (top)
-        lines.push(...drawActive(activeSessions, index, top, layout).map(row));
-      activeRows = sessionRows.size;
-      if (spaced) lines.push(row(""));
-      if (top < capacity)
-        lines.push(
-          ...drawFinished(
-            finishedSessions,
-            index - activeSessions.length,
-            capacity - top,
-            layout,
-            finishedBreakdown,
-          ).map(row),
-        );
-    }
-    while (lines.length < contentEnd) lines.push(row(""));
-    lines.push(...messageRows.map((line) => row(paint(line, "title"))));
-    if (framed) lines.push(bottom());
-    if (beforeSearch)
-      lines.push(paint(searchPrompt(query, width, primary("search")), "title"));
-    else if (footer) {
-      const bar = guide.footer(
-        width,
-        inspecting ? "details" : "overview",
-        filtered,
-        items.some((item) => item.expandable),
-        stopControls?.canStop(selected) ?? false,
-        visible.length > 1,
-      );
-      if (bar.backWidth) backRow = lines.length + 1;
-      backWidth = bar.backWidth;
-      if (bar.settingsColumn !== undefined) {
-        settingsFooter = { row: lines.length + 1, column: bar.settingsColumn };
-      }
-      if (bar.stopColumn !== undefined) {
-        stopFooter = { row: lines.length + 1, column: bar.stopColumn };
-      }
-      lines.push(bar.line);
-    }
-    const background = lines.map((line) => pad(line, width)).join("\n");
+    const background = drawBackground(
+      dashboardFrame(width, height),
+      source,
+      now,
+      transcript,
+      stopControls,
+    );
     return showHelp && help
       ? help.render(background, width, height, options)
       : background;
   }
+
   return {
     render,
     configure,

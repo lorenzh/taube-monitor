@@ -135,38 +135,39 @@ export function footerLine(text: string, width: number) {
 export function wrapText(value: string, width: number) {
   const rows: string[] = [];
   for (const text of value.split("\n")) {
-    if (widthOf(text) <= width) {
-      rows.push(text);
-      continue;
-    }
-    let line = "";
-    let used = 0;
-    for (const [part] of text.matchAll(/ +|[^ ]+/gu)) {
-      const cells = widthOf(part);
-      if (used && used + cells > width && part[0] !== " ") {
-        rows.push(line);
-        line = "";
-        used = 0;
-      }
-      if (used + cells <= width) {
-        line += part;
-        used += cells;
-        continue;
-      }
-      for (const { segment } of graphemes.segment(part)) {
-        const cells = widthOf(segment);
-        const glyph = cells <= width ? segment : "�";
-        const size = cells <= width ? cells : 1;
-        if (used && used + size > width) {
-          rows.push(line);
-          line = "";
-          used = 0;
-        }
-        line += glyph;
-        used += size;
-      }
-    }
-    rows.push(line);
+    if (widthOf(text) <= width) rows.push(text);
+    else wrapParagraph(text, width, rows);
   }
   return rows;
+}
+
+function wrapParagraph(text: string, width: number, rows: string[]) {
+  let line = "";
+  let used = 0;
+  function flush() {
+    rows.push(line);
+    line = "";
+    used = 0;
+  }
+  function appendGraphemes(part: string) {
+    for (const { segment } of graphemes.segment(part)) {
+      const cells = widthOf(segment);
+      const fits = cells <= width;
+      const size = fits ? cells : 1;
+      if (used && used + size > width) flush();
+      line += fits ? segment : "�";
+      used += size;
+    }
+  }
+  for (const [part] of text.matchAll(/ +|[^ ]+/gu)) {
+    const cells = widthOf(part);
+    if (used && used + cells > width && part[0] !== " ") flush();
+    if (used + cells <= width) {
+      line += part;
+      used += cells;
+      continue;
+    }
+    appendGraphemes(part);
+  }
+  rows.push(line);
 }

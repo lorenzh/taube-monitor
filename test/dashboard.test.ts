@@ -1234,3 +1234,33 @@ test("fits Help into tiny terminals and respects color and mouse settings", () =
     else process.env.NO_COLOR = noColor;
   }
 });
+
+test("keeps the stop hit target and status message in the current dashboard frame", () => {
+  const ui = createDashboard();
+  const sessions = [active, done];
+  const draw = (width: number, height: number, showHelp = true) =>
+    Bun.stripANSI(
+      ui.render(sessions, "Offline", width, height, now, undefined, showHelp, {
+        canStop: (session) => session?.id === active.id,
+        message: () => "Sample stop request is pending",
+      }),
+    ).split("\n");
+  const frame = draw(64, 15);
+  expect(frame[12]).toContain("Sample stop request is pending");
+  const x = frame[14].indexOf("F3 Stop") + 1;
+  expect(x).toBeGreaterThan(0);
+  expect(ui.mouse({ kind: "click", x: x - 1, y: 15 })).toBeUndefined();
+  expect(ui.mouse({ kind: "click", x, y: 15 })).toBe("stop");
+  ui.key("down");
+  expect(draw(64, 15)[14]).not.toContain("F3 Stop");
+  expect(ui.mouse({ kind: "click", x, y: 15 })).toBeUndefined();
+
+  ui.key("?");
+  expect(draw(64, 15, false).join("\n")).not.toContain("Keyboard help");
+  expect(draw(64, 15).join("\n")).toContain("Keyboard help");
+  ui.key("escape");
+  ui.key("/");
+  ui.key("text:sample");
+  expect(draw(24, 1)).toEqual(["Search / sample▏        "]);
+  expect(draw(0, 15)).toEqual([""]);
+});

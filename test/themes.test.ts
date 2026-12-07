@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSettingsEditor } from "../src/settings-editor.ts";
@@ -142,4 +142,37 @@ test("keeps a failed theme preview editable and shows the error in the dialog", 
   expect(editor.draft().theme).toBe("dark");
   expect(editor.render(40, 8)).not.toContain("Unable to load theme.");
   expect(editor.key("Escape")).toBe("cancel");
+});
+
+test("follows file symlinks and reports invalid targets as theme errors", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "monitor-theme-links-"));
+  const old = process.env.LOSOFT_TAUBE_HOME;
+  process.env.LOSOFT_TAUBE_HOME = dir;
+  try {
+    const themeDir = join(dir, "themes");
+    await mkdir(themeDir);
+    await writeFile(join(dir, "palette"), '{"colors":{"accent":"#abcdef"}}');
+    await symlink("../palette", join(themeDir, "linked.json"));
+    await symlink("..", join(themeDir, "directory.yml"));
+    await symlink("../missing", join(themeDir, "broken.json"));
+    await mkdir(join(themeDir, "skipped.json"));
+    const themes = await loadThemes();
+    expect(themes.names).toEqual([
+      "default",
+      "light",
+      "dark",
+      "broken",
+      "directory",
+      "linked",
+    ]);
+    expect(themes.get("linked")).toEqual({ accent: "#abcdef" });
+    expect(() => themes.get("directory")).toThrow(
+      "Invalid theme directory.yml.",
+    );
+    expect(() => themes.get("broken")).toThrow("Invalid theme broken.json.");
+  } finally {
+    if (old === undefined) delete process.env.LOSOFT_TAUBE_HOME;
+    else process.env.LOSOFT_TAUBE_HOME = old;
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -8,7 +8,7 @@ import {
   transcriptText,
 } from "../src/dashboard.ts";
 import { projectSession } from "../src/monitor.ts";
-import { clip } from "../src/terminal-chrome.ts";
+import { clip, wrapText } from "../src/terminal-chrome.ts";
 import {
   createTurnReader,
   sampleTranscript,
@@ -1100,4 +1100,16 @@ test("bundled snapshot preserves setup-only runs, terminal states and selection 
     await reader.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("wraps at word boundaries and replaces graphemes wider than the row", () => {
+  expect(wrapText("ab cd\n\n界e\u0301\n x  ", 3)).toEqual([
+    "ab ",
+    "cd",
+    "",
+    "界e\u0301",
+    " x ",
+    " ",
+  ]);
+  expect(wrapText("👩‍💻e\u0301", 1)).toEqual(["�", "e\u0301"]);
 });

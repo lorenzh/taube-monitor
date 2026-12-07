@@ -102,6 +102,30 @@ const mouseGroup = [
   ],
 ] as const;
 
+function shortcutLines(
+  keys: string,
+  meaning: string,
+  width: number,
+  keyWidth: number,
+) {
+  if (width < 24) {
+    const indent = width >= 8 ? "  " : "";
+    return [
+      ...wrapText(keys, width).map((line) => paint(line.trim(), "shortcut")),
+      ...wrapText(meaning, width - indent.length).map(
+        (line) => indent + line.trim(),
+      ),
+    ];
+  }
+  const labels = wrapText(keys, keyWidth);
+  const descriptions = wrapText(meaning, width - keyWidth - 2);
+  return Array.from(
+    { length: Math.max(labels.length, descriptions.length) },
+    (_, i) =>
+      `${pad(paint(labels[i]?.trim() ?? "", "shortcut"), keyWidth)}  ${descriptions[i]?.trim() ?? ""}`,
+  );
+}
+
 function helpColumn(
   width: number,
   bindings: NonNullable<DashboardOptions["bindings"]>,
@@ -125,33 +149,12 @@ function helpColumn(
       ),
     ),
   );
-  const stacked = width < 24;
   const lines: string[] = [];
   for (const { title, entries } of sections) {
     if (lines.length) lines.push("");
     lines.push(paint(clip(title, width), "accent"));
-    for (const { keys, meaning } of entries) {
-      if (stacked) {
-        lines.push(
-          ...wrapText(keys, width).map((line) =>
-            paint(line.trim(), "shortcut"),
-          ),
-        );
-        const indent = width >= 8 ? "  " : "";
-        lines.push(
-          ...wrapText(meaning, width - indent.length).map(
-            (line) => indent + line.trim(),
-          ),
-        );
-      } else {
-        const labels = wrapText(keys, keyWidth);
-        const descriptions = wrapText(meaning, width - keyWidth - 2);
-        for (let i = 0; i < Math.max(labels.length, descriptions.length); i++)
-          lines.push(
-            `${pad(paint(labels[i]?.trim() ?? "", "shortcut"), keyWidth)}  ${descriptions[i]?.trim() ?? ""}`,
-          );
-      }
-    }
+    for (const { keys, meaning } of entries)
+      lines.push(...shortcutLines(keys, meaning, width, keyWidth));
   }
   return lines;
 }
@@ -178,6 +181,55 @@ function helpLines(
   return Array.from({ length: Math.max(left.length, right.length) }, (_, i) =>
     right[i] ? pad(left[i] ?? "", leftWidth) + gap + right[i] : (left[i] ?? ""),
   );
+}
+
+function scrollHint(
+  bindings: NonNullable<DashboardOptions["bindings"]>,
+  width: number,
+) {
+  const primary = (action: ShortcutAction) =>
+    keyLabel(bindings.byAction[action][0]);
+  const step = `${primary("moveUp")}/${primary("moveDown")}`;
+  const page = `${primary("pageUp")}/${primary("pageDown")}`;
+  return (
+    [`${step} scroll  ${page} page`, `${step} scroll`, step].find(
+      (text) => widthOf(text) <= width,
+    ) ?? ""
+  );
+}
+
+function helpLayout(
+  columns: number,
+  rows: number,
+  bindings: NonNullable<DashboardOptions["bindings"]>,
+  mouseEnabled: boolean,
+) {
+  const preferredWidth = Math.min(
+    columns >= 100 ? 96 : 76,
+    columns >= 24 ? columns - 2 : columns,
+  );
+  const preferredHeight = rows >= 8 ? rows - 2 : rows;
+  const available = dialogBounds(
+    columns,
+    rows,
+    preferredWidth,
+    preferredHeight,
+  );
+  const { width } = available;
+  const framed = width >= 10 && available.height >= 4;
+  const border = framed ? 1 : 0;
+  const inset = framed && width >= 24 ? 2 : border;
+  const inside = width - 2 * inset;
+  const content = helpLines(inside, bindings, mouseEnabled);
+  const title = framed || available.height >= 3;
+  const chrome = Number(title) + 1 + border;
+  const bounds = dialogBounds(
+    columns,
+    rows,
+    preferredWidth,
+    Math.min(preferredHeight, content.length + chrome),
+  );
+  return { bounds, width, framed, inset, inside, title, chrome, content };
 }
 
 export function createKeyboardHelp() {
@@ -243,31 +295,8 @@ export function createKeyboardHelp() {
     rows: number,
     { bindings = defaultBindings, mouseEnabled = true }: DashboardOptions,
   ) {
-    const preferredWidth = Math.min(
-      columns >= 100 ? 96 : 76,
-      columns >= 24 ? columns - 2 : columns,
-    );
-    const preferredHeight = rows >= 8 ? rows - 2 : rows;
-    const available = dialogBounds(
-      columns,
-      rows,
-      preferredWidth,
-      preferredHeight,
-    );
-    const { width } = available;
-    const framed = width >= 10 && available.height >= 4;
-    const border = framed ? 1 : 0;
-    const inset = framed && width >= 24 ? 2 : border;
-    const inside = width - 2 * inset;
-    const content = helpLines(inside, bindings, mouseEnabled);
-    const title = framed || available.height >= 3;
-    const chrome = Number(title) + 1 + border;
-    const bounds = dialogBounds(
-      columns,
-      rows,
-      preferredWidth,
-      Math.min(preferredHeight, content.length + chrome),
-    );
+    const { bounds, width, framed, inset, inside, title, chrome, content } =
+      helpLayout(columns, rows, bindings, mouseEnabled);
     capacity = bounds.height - chrome;
     maxScroll = Math.max(0, content.length - capacity);
     scroll = Math.min(scroll, maxScroll);
@@ -288,15 +317,9 @@ export function createKeyboardHelp() {
           : paint(clip("Keyboard help", width), "accent"),
       );
     lines.push(...content.slice(scroll, scroll + capacity).map(row));
-    const primary = (action: ShortcutAction) =>
-      keyLabel(bindings.byAction[action][0]);
-    const step = `${primary("moveUp")}/${primary("moveDown")}`;
-    const page = `${primary("pageUp")}/${primary("pageDown")}`;
     const hint =
       maxScroll && capacity > 0
-        ? ([`${step} scroll  ${page} page`, `${step} scroll`, step].find(
-            (text) => widthOf(text) + widthOf(close) + 2 <= inside,
-          ) ?? "")
+        ? scrollHint(bindings, inside - widthOf(close) - 2)
         : "";
     hit = {
       bounds,
