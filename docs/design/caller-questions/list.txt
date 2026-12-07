@@ -1,0 +1,16 @@
+╭─ TAUBE MONITOR ───────────────────────────────────────────────────────────────────────────────────────────────── Live · all dispatchers ─╮
+│                                                                                                                                          │
+│ Active sessions  4  ─────────────────────────────────────────────────────────────────────────────────────────────  1 question · 1 queued │
+│   ACP ID      ALIAS          PROJECT  HARNESS  STATUS        PROGRESS               MODEL          STARTED   DURATION  TARGET CWD        │
+│ › acp-cat-02  split-valid    catalog  claude   ? ASK 7m      validate · 3/7         example-model  9:21 PM   5m 40s    ⑂ split-valid     │
+│   acp-cat-01  split-reader   catalog  codex    ● running     read · 4/6             example-model  9:20 PM   6m 12s    ⑂ split-reader    │
+│   acp-qa-05   date-tests     qa       claude   ● running     write tests · 5/9      example-model  9:22 PM   4m 02s    …rk/catalog-tests │
+│   acp-doc-06  api-docs       docs     grok     ◌ WAIT #1     —                      —                        1m 10s    ⑂ api-docs        │
+│                                                                                                                                          │
+│ Finished sessions  2  ─────────────────────────────────────────────────────────────────────────────────────────────────────  2 completed │
+│   ACP ID      ALIAS          PROJECT  HARNESS  STATUS        PROGRESS               MODEL          STARTED   DURATION  TARGET CWD        │
+│   acp-cat-00  split-plan     catalog  claude   ✓ completed   report · 3/3           example-model  9:12 PM   4m 31s    ⑂ split-plan      │
+│   acp-doc-03  readme-check   docs     grok     ✓ completed   —                      —              9:10 PM   1m 0s     ⑂ docs-pass       │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+↑/↓ move  → details  │  / search  f status  h harness  d dispatcher  a caller                           q quit  ? help  F3 Stop  F2 settings
