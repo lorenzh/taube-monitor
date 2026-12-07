@@ -96,9 +96,16 @@ export function timelineLayout(
   time: (stamp?: string | null) => string,
   renderBody: (text: string, width: number) => string[],
   now: number,
-  session: { status: string; startedAt?: string; finishedAt?: string },
+  session: {
+    status: string;
+    startedAt?: string;
+    finishedAt?: string;
+    group?: unknown;
+  },
 ) {
   const rows: string[] = [];
+  // A group member's first prompt is the brief that every member received.
+  let brief = session.group !== undefined;
   const items: TimelineItem[] = [];
   let ticking = false;
   function body(text: string, room: number) {
@@ -114,11 +121,12 @@ export function timelineLayout(
     lines: string[],
     message = false,
     expandable = false,
+    note?: string,
   ) {
     if (rows.length) rows.push("");
     const start = rows.length;
     rows.push(
-      paint(clip(time(at), width), "edge"),
+      paint(clip(note ? `${time(at)} · ${note}` : time(at), width), "edge"),
       ...lines.map((line) =>
         widthOf(line) > width ? clip(Bun.stripANSI(line), width) : line,
       ),
@@ -130,6 +138,7 @@ export function timelineLayout(
     at: string | undefined,
     text: string,
     status?: string,
+    note?: string,
   ) {
     const wrapped = body(text, Math.max(1, width - 4));
     if (!wrapped.length) wrapped.push("");
@@ -145,7 +154,7 @@ export function timelineLayout(
       (line, i) => paint(clip(i ? "┃   " : "┃ › ", width), "prompt") + line,
     );
     if (status) lines.push(paint(clip(`┃   ${status}`, width), "label"));
-    block(key, at, lines, true, long);
+    block(key, at, lines, true, long, note);
   }
   function toolBlock(
     key: string,
@@ -248,7 +257,14 @@ export function timelineLayout(
       event.type === "selection" &&
       Date.parse(event.at) < Date.parse(turn.startedAt);
     events(`${base}/before`, list.filter(early), false);
-    prompt(`${base}/prompt`, turn.startedAt, turn.prompt);
+    prompt(
+      `${base}/prompt`,
+      turn.startedAt,
+      turn.prompt,
+      undefined,
+      brief ? "group brief" : undefined,
+    );
+    brief = false;
     if (turn.events)
       events(
         `${base}/events`,

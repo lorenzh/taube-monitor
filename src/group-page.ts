@@ -344,6 +344,16 @@ export function createGroupPage(initial: GroupEntry) {
       : group.members;
   const member = () =>
     members().find((s) => s.group?.index === selected) ?? members()[0];
+  // Session details reach every member, queued ones included.
+  const session = () =>
+    group.members.find((s) => s.group?.index === selected) ?? member();
+  // Step to the previous or next member by group.index. The ends stop.
+  function step(direction: number) {
+    const current = session();
+    if (!current) return;
+    const next = group.members[group.members.indexOf(current) + direction];
+    if (next) selected = next.group?.index;
+  }
   function key(key: string) {
     if (key === "switchView") {
       compare = !compare;
@@ -520,6 +530,11 @@ export function createGroupPage(initial: GroupEntry) {
     key,
     render,
     member,
+    session,
+    step,
+    select(index: number | undefined) {
+      selected = index;
+    },
     update(next: GroupEntry) {
       group = next;
     },
