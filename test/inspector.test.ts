@@ -336,7 +336,7 @@ test("renders timestamped prompt and answer paragraphs, sanitizes controls and s
   expect(render()).toContain("Loading turns");
   dashboard.key("m");
   render(transcript, 40, 36);
-  dashboard.key("up");
+  dashboard.key("previoustab");
   dashboard.key("enter");
   const detail = render(transcript, 40, 36);
   expect(detail).toContain("┃ › Position");
@@ -417,12 +417,12 @@ test("switches transcript presentation within details using the same snapshot", 
 
   dashboard.key("m");
   expect(render()).toBe(formatted);
-  for (let i = 0; i < 20 && !render(8).includes('"sample"'); i++)
-    dashboard.key("down");
-  expect(render(8)).toContain('"sample"');
+  render(12);
+  dashboard.key("tab");
+  expect(render(12)).toContain('"sample"');
   dashboard.key("m");
-  expect(render(8)).toContain(prompt);
-  expect(render(8)).not.toContain(first.id);
+  expect(render(12)).toContain(prompt);
+  expect(render(12)).not.toContain(first.id);
   dashboard.key("?");
   expect(render(40)).toContain("Switch between Formatted and Plain");
 });

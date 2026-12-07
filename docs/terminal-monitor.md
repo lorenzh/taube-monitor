@@ -191,7 +191,9 @@ Each finished turn ends with its status and a divider. Queued, discarded and unk
 
 Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items.
 
-While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again. The session header stays above the turns while at least ten rows remain for them.
+Each time you open details, the timeline starts at the bottom with the last focusable item selected. Press Home to read the session header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status.
+
+While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
 
 ## Stop a run
 

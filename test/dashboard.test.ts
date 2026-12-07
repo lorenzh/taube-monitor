@@ -1071,9 +1071,9 @@ test("clicks the session at its rendered coordinates after filtering, scrolling 
     sessions.find((s) => s.acpSessionId === id)?.id,
   );
   const firstPage = draw(58, 8);
-  ui.mouse({ kind: "wheelDown", x: 4, y: 4 });
-  expect(draw(58, 8)).not.toBe(firstPage);
   ui.mouse({ kind: "wheelUp", x: 4, y: 4 });
+  expect(draw(58, 8)).not.toBe(firstPage);
+  ui.mouse({ kind: "wheelDown", x: 4, y: 4 });
   expect(draw(58, 8)).toBe(firstPage);
 });
 
