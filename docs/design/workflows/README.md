@@ -20,11 +20,11 @@ The text files are the reference for layout, column widths and glyphs; the image
 
 ## Colours in the text files
 
-The text files have no colour. The images use these roles of the active theme:
+The text files have no colour. The table lists the roles and colours shown in the mockup images.
 
 | Glyph or text | Role |
 | --- | --- |
-| `●`, `running`, `▼` | running (yellow in the default theme) |
+| `●`, `running`, `▼` | running (yellow) |
 | `✓`, `completed`, `━` | success (green) |
 | `✗`, `failed` | failure (red) |
 | `○`, `┄`, dashed edges `┆` | muted |

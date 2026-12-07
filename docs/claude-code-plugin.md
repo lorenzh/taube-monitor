@@ -34,12 +34,15 @@ claude --plugin-dir ./plugins/taube-monitor
 
 ## Use the pane
 
-Click a session or press its number while the pane has focus. Details show the
+The pane shows up to five sessions per page. Use **Previous page** or **Next page**
+to browse. Click a session or press its number (1–5) on the current page while
+the pane has focus. Details show the
 Taube ID, harness, status, working directory and confirmed model when available.
 Choose **Show turns** (`t`) to read the five newest turns. Each preview shows
 up to 300 prompt characters and 600 answer characters.
 
-Choose **Back to sessions** (`b`) to close the turn previews. Tab and Enter
+Press `t` again to hide the turns and keep session details open. Choose
+**Back to sessions** (`b`) to return to the list. Tab and Enter
 operate the pane buttons. Esc closes the focused pane.
 
 ## Session scope
@@ -64,7 +67,9 @@ session ID makes the pane unavailable. The
 The plugin checks the current scope every four seconds, including while Claude
 is idle. After repeated failures, it waits up to 32 seconds between attempts
 for the affected read. It keeps up to 32 sessions in Taube’s newest-first
-order. It counts all matching rows in a valid snapshot.
+order. It counts all matching rows in a valid snapshot. Sessions with an
+unfamiliar status stay visible and count toward the total. Only sessions
+marked `running` count as running.
 
 Each Taube command has a two-second timeout. The reader rejects truncated output
 and JSON over 1,048,576 UTF-16 code units. A temporary read failure keeps the

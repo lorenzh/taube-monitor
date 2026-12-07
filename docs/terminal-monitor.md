@@ -16,7 +16,10 @@ You can also install it globally to run `taube-monitor` directly.
 npm install --global @losoft/taube-monitor
 ```
 
-With no flags, the monitor shows all local dispatchers. Use `--mine` for sessions
+With no arguments, the monitor shows all local dispatchers when both stdin and
+stdout are terminals. If either stream is redirected, it reads stdin and prints
+a [report](#export-a-report) at end of input. The legacy `--monitor` flag also
+starts the live monitor in a terminal. Use `--mine` for sessions
 owned by the calling dispatcher. Use `--dispatcher review` for a dispatcher
 named `review`.
 
@@ -35,7 +38,8 @@ npx --yes github:lorenzh/taube-monitor --demo
 
 ## Session list
 
-The overview groups running and finished sessions. **ACP ID** identifies the session
+The overview groups running and finished sessions. Sessions with an unfamiliar
+status appear under **Active sessions**. **ACP ID** identifies the session
 in its harness (the agent it runs in). **Alias** shows the optional name from Taube’s
 `--request-id`. **Project** shows the recorded project root or the invocation
 directory if Taube recorded no root. **Harness** names the target agent.
@@ -60,7 +64,7 @@ unknown. Times use your local time zone.
 
 The **Model** field uses `reportedModel` if Taube recorded one. Otherwise, it uses
 the model that the adapter confirmed. If those values differ, the details also
-show **Confirmed model**. If the harness reports context usage, the top of the
+show **Confirmed**. If the harness reports context usage, the top of the
 details shows the percentage and exact token counts. A slim gauge appears
 alongside them when space permits.
 
@@ -70,7 +74,7 @@ alongside them when space permits.
 
 The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. One blank line separates blocks. Blank lines inside messages and answers are preserved. Trailing blank lines do not count toward the three-line preview. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
 
-Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Linked Taube runs share one timeline and keep their setup events. The header shows when the current selection took effect if Taube supplies that time.
+Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. The header shows when the current selection took effect if Taube supplies that time.
 
 Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items.
 
@@ -114,8 +118,8 @@ These keys apply to the default preset.
 
 A page in the overview is the number of session rows visible in the selected group. Paging can cross between active and finished sessions.
 
-The mouse wheel scrolls the active view. Shift with an arrow, page, Home or End
-key acts like the plain key unless you bind it in the settings.
+The mouse wheel scrolls the active view. If Shift with an arrow, page, Home or End
+key has no binding in the active shortcuts, it acts like the plain key.
 
 All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to change **Open details / toggle item**, **Toggle item**, **Next message** or **Previous message**. An existing Space binding takes precedence over the preset toggle. If p or Tab is already assigned, the monitor tries P or n respectively.
 
@@ -123,13 +127,13 @@ All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to
 
 Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (preset, mouse control, theme and date/time format), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes. Esc cancels and returns to the previous view.
 
-In **F2 → General → Date/time format**, choose **System default**, **English (US)**, **English (UK)** or **German**. The default is the system format, taken from `LC_ALL`, `LC_TIME` or `LANG`. You can also set `"dateTimeFormat"` in `monitor/config.json` to `system`, `en-US`, `en-GB` or `de-DE`. Times stay in your local time zone. A timestamp from an earlier day includes the date.
+In **F2 → General → Date/time format**, choose **System default**, **English (US)**, **English (UK)** or **German**. The default is the system format, taken from `LC_ALL`, `LC_TIME` or `LANG`. You can also set `"dateTimeFormat"` in `monitor/config.json` to `system`, `en-US`, `en-GB` or `de-DE`. Times stay in your local time zone. A timestamp from an earlier day includes the date when it fits.
 
 Press ? for keyboard help. Scroll the shortcut list with ↑/↓ or Page Up/Page Down. Esc returns to the same session and scroll position.
 
 ### Taube home
 
-Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. The default is `~/.taube`. The monitor and the plugin resolve relative paths from their working directories. Published Taube versions from 0.1.9 onward support custom homes. Other builds must report the configured path with `taube --print-home`. The monitor saves settings to `monitor/config.json` inside Taube home.
+Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or blank, the monitor and plugin check the legacy `LOSOFT_TABE_HOME` variable, then fall back to `~/.taube`. The monitor and the plugin resolve relative paths from their working directories. Published Taube versions from 0.1.9 onward support custom homes. Other builds must report the configured path with `taube --print-home`. The monitor saves settings to `monitor/config.json` inside Taube home.
 
 ### Settings file
 
@@ -151,7 +155,7 @@ If there is no config in Taube home, the monitor reads the old `taube-monitor/co
 
 In **F2 → General → Theme**, press Enter or Space to preview the next palette. Ctrl-S saves the selection and Esc restores the previous one. The live monitor and demo both start with **dark** unless you have saved a theme. Choose **default** to use your terminal's colors and background. **light** and **dark** set both the text and the background. Projects and harnesses have matching colors in the table and session details. Your messages have a colored bar, and keyboard shortcuts are highlighted in gold in the light and dark themes. The monitor respects `NO_COLOR`.
 
-To add a theme, create a JSON, YAML or YML file in the `themes/` directory inside Taube home (`~/.taube/themes/` by default). Reopen F2 to discover it. The filename without its extension is the name in the picker. Use letters, digits, underscores or hyphens and choose a unique name. The three built-in names are reserved.
+To add a theme, create a JSON, YAML or YML file in the `themes/` directory inside Taube home (`~/.taube/themes/` by default). Reopen F2 to discover it. The filename without its extension is the name in the picker. Choose a unique name that starts with an ASCII letter or digit. The remaining characters can be ASCII letters, digits, underscores or hyphens. The three built-in names are reserved.
 
 Save this example as `themes/lagoon.yaml` in Taube home.
 
@@ -167,13 +171,28 @@ JSON uses the same fields. `extends` accepts a built-in name and defaults to `de
 
 ## Export a report
 
-Report mode consumes Taube watch events as newline-delimited JSON and prints a summary when the input ends. A snapshot replaces the session list. A status event updates one entry. The report contains session IDs, harnesses and observed statuses.
+Report mode reads UTF-8 newline-delimited JSON, one watch event per line. A
+`snapshot` replaces the list with its `sessions` array. A `status` event adds or
+updates one `session` by ID. Each session needs nonblank strings for `id`,
+`target` (the harness) and `status`. For example, this line records a running session.
+
+```json
+{"type":"status","session":{"id":"demo-run","target":"demo-agent","status":"running"}}
+```
+
+At end of input, `--json` prints an object with `total`, `counts` and `sessions`.
+The session list is sorted by ID. Unfamiliar statuses appear in the list and
+count toward the total. Only `running`, `completed`, `failed` and `interrupted`
+have status counts.
 
 The live monitor ignores Taube watch lines of unknown types; report mode rejects them.
+For an unknown event type or malformed input, the report prints the line number
+and exits with status 1.
 
 Use `--dispatcher review` to capture a dispatcher named `review`. Use `--json`
 for JSON output. The report uses Markdown by default and reads from a file
-or standard input.
+or standard input. You can omit `report` with a file, `--json` or piped input.
+Use `taube-monitor --help` or `-h` for usage and `taube-monitor --version` for the installed version.
 
 ```sh
 taube sessions watch --dispatcher review > review.local.ndjson
