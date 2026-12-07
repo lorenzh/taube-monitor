@@ -106,7 +106,9 @@ to `t`. If another action already uses `t`, assign a key in **F2 → Shortcuts**
 
 The session details of a group member show where the session belongs. The
 section title is a breadcrumb such as `Group cmp-parser › claude › Session
-details`. **Session / run** adds the group and the member position, such as
+details`. On a narrow terminal the breadcrumb first drops the mode badge, then
+shortens to `Group cmp-parser › claude` and `cmp-parser › claude`, and only
+then falls back to `Session details`. **Session / run** adds the group and the member position, such as
 `cmp-parser · member 2 of 4`. A member with a worktree also shows the worktree
 path and its branch below the session block, such as
 `.worktrees/cmp-parser.claude on taube/cmp-parser.claude`. The path is

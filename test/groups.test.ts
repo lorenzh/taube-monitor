@@ -1183,19 +1183,28 @@ test("a session without a group keeps its details, list stepping and ignores g",
   expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
 });
 
-test("the breadcrumb yields to the plain title on a narrow terminal", async () => {
+test("the breadcrumb wins over the mode badge and shortens before Session details", async () => {
   const sessions = await watched([...parser, single]);
   const { ui, draw } = memberScreen();
   draw(sessions);
   ui.key("down");
   ui.key("right");
-  expect(draw(sessions, 78)).toContain(
-    "Group cmp-parser › codex › Session details",
+  const title = (width: number) =>
+    draw(sessions, width, 80)
+      .split("\n")
+      .find((line) => /^[├╭]─ (?!TAUBE)/.test(line));
+  expect(title(78)).toMatch(
+    /^├─ Group cmp-parser › codex › Session details ─+ Formatted ─┤$/,
   );
-  const narrow = draw(sessions, 44, 80);
-  expect(narrow).not.toContain("Group cmp-parser ›");
-  expect(narrow).toMatch(/├─ Session details ─+ Formatted ─┤/);
-  expect(narrow).toContain("cmp-parser · member 1 of 4");
+  // At 47 columns the full breadcrumb fits without the badge.
+  expect(title(47)).toBe("├─ Group cmp-parser › codex › Session details ┤");
+  // Shorter forms keep the group, with the badge while it fits.
+  expect(title(44)).toBe("├─ Group cmp-parser › codex ─── Formatted ─┤");
+  expect(title(30)).toBe("├─ Group cmp-parser › codex ─┤");
+  expect(title(24)).toBe("├─ cmp-parser › codex ─┤");
+  // Session details comes last.
+  expect(title(20)).toBe("╭─ Session details ╮");
+  expect(draw(sessions, 44, 80)).toContain("cmp-parser · member 1 of 4");
 });
 
 test.each([

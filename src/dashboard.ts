@@ -1365,22 +1365,39 @@ function memberWorktreeRows(session: MonitorSession, width: number) {
 }
 
 // The section title of a member session is a breadcrumb to its group.
-function detailTitle(session: MonitorSession | undefined) {
+// Shorter forms follow, and each keeps the group.
+function breadcrumbs(session: MonitorSession | undefined) {
   const group = session?.group;
-  return group
-    ? `Group ${clean(group.id)} › ${clean(group.label)} › Session details`
-    : "Session details";
+  if (!group) return [];
+  const id = clean(group.id);
+  const label = clean(group.label);
+  return [
+    `Group ${id} › ${label} › Session details`,
+    `Group ${id} › ${label}`,
+    `${id} › ${label}`,
+  ];
 }
 
+function ruleFits(title: string, badge: string, width: number) {
+  return widthOf(`├─ ${title} ${badge ? ` ${badge} ─┤` : "┤"}`) <= width;
+}
+
+// The breadcrumb wins over the mode badge, and the full breadcrumb over a
+// shorter one. "Session details" comes last, as for a session without group.
 function detailHeading(
-  title: string,
+  titles: readonly string[],
   mode: string,
   width: number,
   framed: boolean,
 ) {
-  for (const shown of [title, "Session details"])
-    if (width >= widthOf(`${shown} · ${mode}`))
-      return rule(shown, mode, width, framed);
+  for (const title of titles)
+    for (const badge of [mode, ""])
+      if (ruleFits(title, badge, width))
+        return rule(title, badge, width, framed);
+  if (width >= widthOf(`Session details · ${mode}`))
+    return rule("Session details", mode, width, framed);
+  if (titles.length && ruleFits("Session details", "", width))
+    return rule("Session details", "", width, framed);
   return clip(mode, width);
 }
 
@@ -2364,7 +2381,7 @@ export function createDashboard(
     { width, height, framed, inside, lines, row }: Frame,
     source: string,
     inspecting: boolean,
-    title: string,
+    titles: readonly string[],
   ) {
     const sourceLabel = clean(source);
     const sourceBelow =
@@ -2373,7 +2390,7 @@ export function createDashboard(
       lines.push(rule("TAUBE MONITOR", sourceBelow ? "" : sourceLabel, width));
     if (sourceBelow) lines.push(row(clip(sourceLabel, inside)));
     if (inspecting && height >= 3)
-      lines.push(detailHeading(title, mode, width, framed));
+      lines.push(detailHeading(titles, mode, width, framed));
     return sourceBelow;
   }
 
@@ -2735,7 +2752,7 @@ export function createDashboard(
       frame,
       source,
       inspecting,
-      detailTitle(selected),
+      breadcrumbs(selected),
     );
     firstContentColumn = inset + 1;
     lastContentColumn = inset + inside;
