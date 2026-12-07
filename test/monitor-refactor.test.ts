@@ -231,3 +231,91 @@ esac
     }
   },
 );
+
+test.skipIf(process.platform === "win32")(
+  "F3 confirms the group then refreshes and stops only current run IDs with their dispatcher",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "monitor-group-stop-"));
+    const member = {
+      id: "original",
+      status: "running",
+      target: "test",
+      dispatcher: "desk",
+      group: { id: "review", label: "reviewer", index: 1, size: 2 },
+    };
+    const waiting = {
+      ...member,
+      id: "waiting",
+      status: "queued",
+      group: { ...member.group, label: "writer", index: 2 },
+    };
+    const original = JSON.stringify({
+      type: "snapshot",
+      sessions: [member, waiting],
+    });
+    const fresh = JSON.stringify({
+      type: "snapshot",
+      sessions: [
+        { ...member, status: "failed" },
+        { ...member, id: "resumed", resumedFromSessionId: member.id },
+        waiting,
+      ],
+    });
+    try {
+      await writeFile(
+        join(root, "taube"),
+        `#!/bin/sh
+case "$2 $3" in
+  'watch --all') printf '%s\\n' '${original}'; exec sleep 15 ;;
+  'watch --dispatcher') [ "$4" = desk ] || exit 1; printf '%s\\n' '${fresh}'; exec sleep 15 ;;
+  'stop resumed') [ "$4 $5" = '--dispatcher desk' ] || exit 1; echo '{"sessionId":"resumed","status":"stopping"}';;
+  'stop waiting') exit 1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      let output = "";
+      const steps: [string, string][] = [
+        ["∥ review", "\r"],
+        ["F3 Stop group", "\x1bOR"],
+        ["Stop Taube group?", "\r"],
+        ["writer · Unable to request session stop.", "q"],
+      ];
+      const child = Bun.spawn(
+        [process.execPath, join(import.meta.dir, "../src/cli.ts")],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            LOSOFT_TAUBE_HOME: join(root, ".taube"),
+            XDG_CONFIG_HOME: root,
+            PATH: [root, process.env.PATH].join(delimiter),
+          },
+          terminal: {
+            cols: 124,
+            rows: 24,
+            data(terminal, bytes) {
+              output += Bun.stripANSI(new TextDecoder().decode(bytes));
+              const next = steps[0];
+              if (next && output.includes(next[0])) {
+                steps.shift();
+                terminal.write(next[1]);
+              }
+            },
+          },
+        },
+      );
+      const timeout = setTimeout(() => child.kill("SIGKILL"), 4000);
+      try {
+        expect(await child.exited, output.slice(-800)).toBe(0);
+        expect(steps).toEqual([]);
+        expect(output).not.toContain("reviewer ·");
+      } finally {
+        clearTimeout(timeout);
+        child.terminal?.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

@@ -67,6 +67,7 @@ export const commands = {
   search: "/",
   clearFilters: "c",
   viewFilter: "viewFilter",
+  switchView: "switchView",
   copyPath: "copyPath",
   transcriptMode: "m",
   togglePrompt: "p",
@@ -120,6 +121,7 @@ const defaults: Bindings = {
   search: ["/"],
   clearFilters: ["c"],
   viewFilter: ["w"],
+  switchView: ["t"],
   copyPath: ["y"],
   transcriptMode: ["m"],
   togglePrompt: ["p"],
@@ -237,6 +239,7 @@ const shortcutFallbacks = [
   ["callerFilter", "A"],
   ["copyPath"],
   ["viewFilter"],
+  ["switchView"],
 ] as const;
 
 export function keysForDraft({

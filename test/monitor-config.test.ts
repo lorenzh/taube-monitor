@@ -227,6 +227,7 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   expect(draw(90)).toContain("p/v page");
   send("v");
   expect(draw(90)).toMatch(/│ F \/ Alt\+h +Toggle keyboard help/);
+  send("n");
   expect(draw(90)).toMatch(/│ Ctrl\+C +Quit anytime/);
   send(undefined, { meta: true, name: "h" });
   expect(dashboard.isHelping()).toBe(false);

@@ -2,13 +2,17 @@ import { expect, test } from "bun:test";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MonitorSession } from "../src/dashboard.ts";
+import { listEntries, type MonitorSession } from "../src/dashboard.ts";
 import { stopConfirmation } from "../src/dialog.ts";
 import {
   createSessionStop,
+  groupStopReason,
   latestStopRun,
   requestSessionStop,
+  stopGroup,
 } from "../src/session-stop.ts";
+
+import { scopeArgs } from "../src/turns.ts";
 
 const first: MonitorSession = {
   id: "sample-first",
@@ -241,3 +245,69 @@ switch (process.env.TEST_STOP_CASE) {
     }
   },
 );
+
+test("group stop requires every active owner and refreshes the resolved runs after confirmation", async () => {
+  const membership = { id: "review", index: 1, label: "code", size: 3 };
+  const source = { ...first, group: membership, dispatcher: "desk" };
+  const queued = {
+    ...source,
+    id: "waiting",
+    acpSessionId: undefined,
+    status: "queued",
+    group: { ...membership, index: 2, label: "docs" },
+  };
+  const completed = {
+    ...source,
+    id: "old",
+    status: "completed",
+    group: { ...membership, index: 3, label: "tests" },
+  };
+  const next = { ...source, id: "current", resumedFromSessionId: source.id };
+  const [entry] = listEntries([source, queued, completed]);
+  if (entry.kind !== "group") throw new Error("Missing group");
+  expect(
+    groupStopReason({
+      ...entry.group,
+      summary: { ...entry.group.summary, dispatcher: undefined },
+    }),
+  ).toContain("missing recorded dispatcher");
+  expect(
+    groupStopReason({
+      ...entry.group,
+      members: [source, { ...queued, dispatcher: undefined }],
+    }),
+  ).toContain("missing recorded dispatcher");
+  const calls: string[][] = [];
+  const settled = Promise.withResolvers<void>();
+  const control = createSessionStop(
+    () => entry.group.summary,
+    async (id) => ({
+      message: await stopGroup(
+        id,
+        async () => {
+          calls.push(["refresh"]);
+          return [source, next, queued, completed];
+        },
+        async (scope, run) => {
+          calls.push(["stop", run, ...scopeArgs(scope)]);
+          return run === queued.id ? "failed" : "accepted";
+        },
+      ),
+    }),
+    settled.resolve,
+  );
+  control.open();
+  control.confirm();
+  expect(calls).toEqual([]);
+  control.setShown(true);
+  control.confirm();
+  await settled.promise;
+  expect(calls).toEqual([
+    ["refresh"],
+    ["stop", "current", "--dispatcher", "desk"],
+    ["stop", "waiting", "--dispatcher", "desk"],
+  ]);
+  expect(control.message(entry.group.summary)).toContain(
+    "docs · Unable to request session stop.",
+  );
+});

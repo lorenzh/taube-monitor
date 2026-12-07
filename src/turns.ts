@@ -1,5 +1,6 @@
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject, type Session, statuses } from "./events.ts";
+import type { MemberReader } from "./group-page.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
@@ -358,7 +359,27 @@ async function watchTurns(
   if (!signal.aborted) publish({ sessionId, kind });
 }
 
+const parserBrief =
+  "Find why the catalog parser drops numeric IDs and fix it. Add a regression test.";
 const sampleMessages: Record<string, [string, string][]> = {
+  "sample-cmp-parser-1": [
+    [
+      parserBrief,
+      "The parser converts IDs with Number(), which loses precision above 2^53. Keep IDs as strings. Added a failing regression test first.",
+    ],
+  ],
+  "sample-cmp-parser-2": [
+    [
+      parserBrief,
+      "Found it: parseRow() calls Number() on the id before the schema check.\n\nWriting a failing test first, then switching the id column to a string.",
+    ],
+  ],
+  "sample-cmp-parser-3": [
+    [
+      parserBrief,
+      "Looking at the catalog schema to see which rows are dropped.",
+    ],
+  ],
   "sample-01": [
     [
       'Review the **catalog parser**.\n\n```json\n{"module":"index","limit":20}\n```',
@@ -411,6 +432,21 @@ export function sampleTranscript(session: MonitorSession): Transcript {
           : new Date(start + (index + 1) * 1000).toISOString(),
         status,
         prompt,
+        ...(session.id === "sample-cmp-parser-2"
+          ? {
+              events: [
+                {
+                  type: "tool",
+                  toolCallId: "parser-test",
+                  kind: "execute",
+                  title: "bun test test/parser.test.ts",
+                  status: "in_progress",
+                  startedAt: new Date(start + 1000).toISOString(),
+                  finishedAt: null,
+                },
+              ] satisfies TurnEvent[],
+            }
+          : {}),
         ...(session.id === "sample-01" && index === 0
           ? {
               events: [
@@ -441,7 +477,7 @@ export function sampleTranscript(session: MonitorSession): Transcript {
             }
           : {}),
         response:
-          status === "running"
+          status === "running" && !session.group
             ? answer.split(" ").slice(0, 3).join(" ")
             : answer,
         stopReason: null,
@@ -587,10 +623,20 @@ function combinedTranscript(
   };
 }
 
+function inspectedRuns(
+  selected: MonitorSession,
+  sessions: readonly MonitorSession[],
+) {
+  if (selected.currentPathIds)
+    return { ids: selected.currentPathIds, incomplete: false };
+  return conversationRuns(selected, sessions);
+}
+
 export function createTurnReader(
   scope: WatchScope | { kind: "demo" },
   redraw: () => void,
   spawn = spawnTurns,
+  live = true,
 ) {
   let view: Transcript | undefined;
   let controller: AbortController | undefined;
@@ -630,7 +676,7 @@ export function createTurnReader(
     if (session === selected && sessions === knownSessions) return;
     selected = session;
     knownSessions = sessions;
-    const next = session && conversationRuns(session, sessions ?? []);
+    const next = session && inspectedRuns(session, sessions ?? []);
     if (scope.kind !== "demo" && canReuseView(session, next)) {
       refreshRunStatus(sessions);
       return;
@@ -677,7 +723,7 @@ export function createTurnReader(
             current.signal,
             publish,
             spawn,
-            index === next.ids.length - 1,
+            live && index === next.ids.length - 1,
           );
         } catch {
           publish({ sessionId: id, kind: "error" });
@@ -693,6 +739,54 @@ export function createTurnReader(
     close() {
       inspect(undefined);
       return job;
+    },
+  };
+}
+
+// Wait for retired children to exit before assigning their screen space to new readers.
+export function createGroupReaders(
+  scope: WatchScope | { kind: "demo" },
+  redraw: () => void,
+  spawn = spawnTurns,
+) {
+  const active = new Map<
+    string,
+    { reader: ReturnType<typeof createTurnReader>; live: boolean }
+  >();
+  let retiring = Promise.resolve();
+  let generation = 0;
+  async function sync(
+    wanted: MemberReader[],
+    sessions: readonly MonitorSession[],
+  ) {
+    const current = ++generation;
+    const pending = [];
+    for (const [id, entry] of active) {
+      if (wanted.some((w) => w.session.id === id && w.live === entry.live))
+        continue;
+      pending.push(entry.reader.close());
+      active.delete(id);
+    }
+    if (pending.length)
+      retiring = Promise.all([retiring, ...pending]).then(() => {});
+    await retiring;
+    if (current !== generation) return;
+    for (const { session, live } of wanted) {
+      let entry = active.get(session.id);
+      if (!entry) {
+        entry = { reader: createTurnReader(scope, redraw, spawn, live), live };
+        active.set(session.id, entry);
+      }
+      entry.reader.inspect(session, sessions);
+    }
+  }
+  return {
+    sync,
+    views() {
+      const views = new Map<string, Transcript>();
+      for (const [id, { reader }] of active)
+        if (reader.view) views.set(id, reader.view);
+      return views;
     },
   };
 }
