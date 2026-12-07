@@ -31,11 +31,13 @@ npx @losoft/taube-monitor --demo
 
 Press Enter to open a sample session, Esc to go back, or `q` to quit.
 
-With no flags, the monitor shows all Taube sessions on this machine. Use
-`--mine` to show only sessions from the calling dispatcher.
+With no arguments, the monitor shows all local Taube sessions when both stdin and
+stdout are terminals. Use `--mine` to show only sessions from the calling
+dispatcher. Redirecting either stream with no arguments selects [report mode](docs/terminal-monitor.md#export-a-report).
 
 If `taube` is on your PATH, the monitor uses it. Otherwise it uses the included
-Taube CLI. The included CLI needs Node.js 22.13 or newer.
+Taube CLI. The included CLI needs Node.js 22.13 or newer. If the monitor says
+a journal requires Taube 0.5.0 or later, upgrade the copy on your PATH.
 
 ```sh
 npx @losoft/taube-monitor
