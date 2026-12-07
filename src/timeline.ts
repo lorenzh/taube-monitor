@@ -1,5 +1,5 @@
 import { clean, clip, paint, widthOf, wrapText } from "./terminal-chrome.ts";
-import type { Transcript, TurnEvent } from "./turns.ts";
+import type { Transcript, Turn, TurnEvent } from "./turns.ts";
 
 type Tool = Extract<TurnEvent, { type: "tool" }>;
 type Permission = Extract<TurnEvent, { type: "permission" }>;
@@ -41,6 +41,21 @@ function toolDuration(tools: Tool[], end: number) {
     covered = Math.max(covered, finish);
   }
   return duration(total);
+}
+
+function finishedToolSummary(calls: Tool[], terminal: boolean) {
+  const counts = new Map<string, number>();
+  for (const call of calls) {
+    const state = toolState(call, terminal);
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+  }
+  return ["✓", "✗", "–"]
+    .filter((state) => counts.has(state))
+    .map(
+      (state) =>
+        `${counts.get(state)} ${state === "–" ? "– interrupted" : state}`,
+    )
+    .join(" ");
 }
 
 function permissionLines(
@@ -132,6 +147,59 @@ export function timelineLayout(
     if (status) lines.push(paint(clip(`┃   ${status}`, width), "label"));
     block(key, at, lines, true, long);
   }
+  function toolBlock(
+    key: string,
+    calls: Tool[],
+    terminal: boolean,
+    finish?: string | null,
+  ) {
+    const running = calls.findLast((call) => toolState(call, terminal) === "…");
+    const end = terminal ? Date.parse(finish ?? "") : now;
+    const open = expanded.has(key);
+    ticking ||= !!running;
+    const info = running
+      ? `running: ${clean(running.title)}`
+      : finishedToolSummary(calls, terminal);
+    const elapsed = running
+      ? duration(now - Date.parse(calls[0].startedAt))
+      : toolDuration(calls, end);
+    const tail = ` · ${elapsed}`;
+    const heading = `${open ? "▾" : "▸"} ${calls.length} tool call${calls.length === 1 ? "" : "s"} · ${info}`;
+    const lines = [
+      clip(clip(heading, width - widthOf(tail)) + tail, width),
+      ...(open ? calls.map((call) => toolLine(call, terminal, end)) : []),
+    ];
+    block(key, calls[0].startedAt, lines, false, true);
+  }
+
+  function toolLine(call: Tool, terminal: boolean, end: number) {
+    const suffix = `  ${toolDuration([call], end)}  ${time(call.startedAt)}`;
+    const label = `    ${toolState(call, terminal)} ${clean(call.kind)}  ${clean(call.title)}`;
+    return clip(clip(label, width - widthOf(suffix)) + suffix, width);
+  }
+
+  function eventBlock(key: string, event: Exclude<TurnEvent, Tool>) {
+    if (event.type === "text") {
+      block(key, event.at, body(event.text, width));
+    } else if (event.type === "selection") {
+      const lines = [];
+      for (const [name, change] of [
+        ["Model", event.model],
+        ["Effort", event.effort],
+      ] as const)
+        if (change)
+          lines.push(
+            clip(
+              `◆ ${name} ${clean(change.from ?? "—")} → ${clean(change.to ?? "—")}`,
+              width,
+            ),
+          );
+      block(key, event.at, lines);
+    } else if (event.type === "permission") {
+      block(key, event.at, permissionLines(width, event, time));
+    }
+  }
+
   function events(
     base: string,
     list: TurnEvent[],
@@ -144,63 +212,13 @@ export function timelineLayout(
       if (event.type === "tool") {
         const calls = [event];
         while (list[i + 1]?.type === "tool") calls.push(list[++i] as Tool);
-        const running = calls.findLast(
-          (call) => toolState(call, terminal) === "…",
-        );
-        const end = terminal ? Date.parse(finish ?? "") : now;
-        const counts = new Map<string, number>();
-        for (const call of calls) {
-          const state = toolState(call, terminal);
-          counts.set(state, (counts.get(state) ?? 0) + 1);
-        }
-        const open = expanded.has(key);
-        ticking ||= !!running;
-        const info = running
-          ? `running: ${clean(running.title)}`
-          : ["✓", "✗", "–"]
-              .filter((state) => counts.has(state))
-              .map(
-                (state) =>
-                  `${counts.get(state)} ${state === "–" ? "– interrupted" : state}`,
-              )
-              .join(" ");
-        const elapsed = running
-          ? duration(now - Date.parse(event.startedAt))
-          : toolDuration(calls, end);
-        const tail = ` · ${elapsed}`;
-        const heading = `${open ? "▾" : "▸"} ${calls.length} tool call${calls.length === 1 ? "" : "s"} · ${info}`;
-        const lines = [
-          clip(clip(heading, width - widthOf(tail)) + tail, width),
-        ];
-        if (open)
-          for (const call of calls) {
-            const suffix = `  ${toolDuration([call], end)}  ${time(call.startedAt)}`;
-            const label = `    ${toolState(call, terminal)} ${clean(call.kind)}  ${clean(call.title)}`;
-            lines.push(
-              clip(clip(label, width - widthOf(suffix)) + suffix, width),
-            );
-          }
-        block(key, event.startedAt, lines, false, true);
-      } else if (event.type === "text") {
-        block(key, event.at, body(event.text, width));
-      } else if (event.type === "selection") {
-        const lines = [];
-        for (const [name, change] of [
-          ["Model", event.model],
-          ["Effort", event.effort],
-        ] as const)
-          if (change)
-            lines.push(
-              clip(
-                `◆ ${name} ${clean(change.from ?? "—")} → ${clean(change.to ?? "—")}`,
-                width,
-              ),
-            );
-        block(key, event.at, lines);
-      } else if (event.type === "permission")
-        block(key, event.at, permissionLines(width, event, time));
+        toolBlock(key, calls, terminal, finish);
+      } else {
+        eventBlock(key, event);
+      }
     }
   }
+
   function endLine(
     status: string,
     start?: string,
@@ -223,46 +241,29 @@ export function timelineLayout(
       paint("─".repeat(width), "edge"),
     );
   }
-  if (view.incomplete)
-    rows.push(clip("Some conversation history is unavailable.", width));
-  for (const run of view.runs ?? [
-    { ...session, id: view.sessionId, runEvents: view.runEvents },
-  ]) {
-    const runTurns = view.turns.filter(
-      (t) => (t.runId ?? view.sessionId) === run.id,
-    );
-    events(
-      `${run.id}/setup`,
-      run.runEvents ?? [],
-      run.status !== "running",
-      run.finishedAt,
-    );
-    if (!runTurns.length && run.status !== "running")
-      endLine(run.status, run.startedAt, run.finishedAt);
-    for (const turn of runTurns) {
-      const base = JSON.stringify([run.id, turn.messageId ?? turn.number]);
-      const list = turn.events ?? [];
-      const early = (event: TurnEvent) =>
-        event.type === "selection" &&
-        Date.parse(event.at) < Date.parse(turn.startedAt);
-      events(`${base}/before`, list.filter(early), false);
-      prompt(`${base}/prompt`, turn.startedAt, turn.prompt);
-      if (turn.events)
-        events(
-          `${base}/events`,
-          list.filter((e) => !early(e)),
-          turn.status !== "running",
-          turn.finishedAt,
-        );
-      else block(`${base}/answer`, turn.startedAt, body(turn.response, width));
-      if (turn.omittedEvents)
-        rows.push(clip(`${turn.omittedEvents} events omitted`, width));
-      if (turn.status !== "running")
-        endLine(turn.status, turn.startedAt, turn.finishedAt, turn.stopReason);
-    }
+  function turnBlock(runId: string, turn: Turn) {
+    const base = JSON.stringify([runId, turn.messageId ?? turn.number]);
+    const list = turn.events ?? [];
+    const early = (event: TurnEvent) =>
+      event.type === "selection" &&
+      Date.parse(event.at) < Date.parse(turn.startedAt);
+    events(`${base}/before`, list.filter(early), false);
+    prompt(`${base}/prompt`, turn.startedAt, turn.prompt);
+    if (turn.events)
+      events(
+        `${base}/events`,
+        list.filter((e) => !early(e)),
+        turn.status !== "running",
+        turn.finishedAt,
+      );
+    else block(`${base}/answer`, turn.startedAt, body(turn.response, width));
+    if (turn.omittedEvents)
+      rows.push(clip(`${turn.omittedEvents} events omitted`, width));
+    if (turn.status !== "running")
+      endLine(turn.status, turn.startedAt, turn.finishedAt, turn.stopReason);
   }
-  for (const msg of view.messages ?? []) {
-    if (msg.status === "delivered") continue;
+
+  function deliveryBlock(msg: NonNullable<typeof view.messages>[number]) {
     if (msg.prompt !== undefined)
       prompt(
         JSON.stringify([
@@ -279,6 +280,28 @@ export function timelineLayout(
         "",
         clip(`Follow-up ${clean(msg.messageId)} · ${msg.status}`, width),
       );
+  }
+
+  if (view.incomplete)
+    rows.push(clip("Some conversation history is unavailable.", width));
+  for (const run of view.runs ?? [
+    { ...session, id: view.sessionId, runEvents: view.runEvents },
+  ]) {
+    const runTurns = view.turns.filter(
+      (t) => (t.runId ?? view.sessionId) === run.id,
+    );
+    events(
+      `${run.id}/setup`,
+      run.runEvents ?? [],
+      run.status !== "running",
+      run.finishedAt,
+    );
+    if (!runTurns.length && run.status !== "running")
+      endLine(run.status, run.startedAt, run.finishedAt);
+    for (const turn of runTurns) turnBlock(run.id, turn);
+  }
+  for (const msg of view.messages ?? []) {
+    if (msg.status !== "delivered") deliveryBlock(msg);
   }
   if (!rows.length) rows.push(clip("No turns yet.", width));
   return { rows, items, ticking };

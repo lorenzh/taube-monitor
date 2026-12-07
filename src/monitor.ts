@@ -22,7 +22,7 @@ import {
   loadSettingsDocument,
   MonitorConfigError,
 } from "./monitor-config.ts";
-import { createMonitorInput } from "./monitor-input.ts";
+import { createMonitorInput, type MonitorMouseEvent } from "./monitor-input.ts";
 import {
   createSessionStop,
   latestStopRun,
@@ -215,6 +215,14 @@ const enableMouse = "\x1b[?1000h\x1b[?1006h";
 const disableMouse = "\x1b[?1006l\x1b[?1000l";
 const enterScreen = "\x1b[?1049h\x1b[?25l";
 const leaveScreen = "\x1b[0m\x1b[?25h\x1b[?1049l";
+
+function searchKey(text: string | undefined, key: Key) {
+  if (key.ctrl || key.meta) return;
+  if (key.name === "return" || key.name === "enter") return "enter";
+  if (key.name === "backspace") return "backspace";
+  if (text && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)) return `text:${text}`;
+}
+
 export function monitorKey(
   text: string | undefined,
   key: Key,
@@ -225,15 +233,7 @@ export function monitorKey(
   // Readline marks a standalone Escape as a meta key.
   if (key.name === "escape") return "escape";
 
-  if (searching) {
-    if (key.ctrl || key.meta) return;
-    if (key.name === "return" || key.name === "enter") return "enter";
-    if (key.name === "backspace") return "backspace";
-    if (text && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)) {
-      return `text:${text}`;
-    }
-    return;
-  }
+  if (searching) return searchKey(text, key);
   const id = keyId(text, key);
   if (!id) return;
   const bound = bindings.byKey.get(id);
@@ -243,17 +243,48 @@ export function monitorKey(
 
 type SettingsDocument = Awaited<ReturnType<typeof loadSettingsDocument>>;
 
+function initialTheme(
+  themes: Awaited<ReturnType<typeof loadThemes>>,
+  name: string | undefined,
+) {
+  const renderer = themeRenderer(themes.get());
+  if (!name) return { renderer };
+  try {
+    return { renderer: themeRenderer(themes.get(name)) };
+  } catch (error) {
+    if (!(error instanceof ThemeError)) throw error;
+    return { renderer, problem: error.message };
+  }
+}
+
+function isFunctionKey(key: Key, name: "f2" | "f3") {
+  return key.name === name && !key.ctrl && !key.meta && !key.shift;
+}
+
+const liveLabels = {
+  all: "Live · all dispatchers",
+  mine: "Live · my sessions",
+  dispatcher: "Live · selected dispatcher",
+};
+
+function canUseTaubeHome(
+  scope: MonitorScope,
+  env: ReturnType<typeof taubeCliEnv>,
+) {
+  return (
+    scope.kind === "demo" ||
+    env.LOSOFT_TAUBE_HOME === defaultTaubeHome() ||
+    cliSupportsCustomHome(env)
+  );
+}
+
 export async function runMonitor(
   scope: MonitorScope,
   document: SettingsDocument,
   presetOverride?: string,
 ) {
   const env = taubeCliEnv();
-  if (
-    scope.kind !== "demo" &&
-    env.LOSOFT_TAUBE_HOME !== defaultTaubeHome() &&
-    !cliSupportsCustomHome(env)
-  ) {
+  if (!canUseTaubeHome(scope, env)) {
     console.error(
       "Taube could not verify the configured home. Use Taube 0.1.9 or later or a build with --print-home.",
     );
@@ -262,16 +293,11 @@ export async function runMonitor(
   const { createDashboard } = await import("./dashboard.ts");
   const { stdin, stdout } = process;
   let themes = await loadThemes();
-  let activeTheme = themeRenderer(themes.get());
-  let themeProblem: string | undefined;
-  if (document.draft.theme) {
-    try {
-      activeTheme = themeRenderer(themes.get(document.draft.theme));
-    } catch (error) {
-      if (!(error instanceof ThemeError)) throw error;
-      themeProblem = error.message;
-    }
-  }
+  const { renderer, problem: themeProblem } = initialTheme(
+    themes,
+    document.draft.theme,
+  );
+  let activeTheme = renderer;
   let drawTheme = activeTheme;
   const previewTheme = (name?: string) => {
     drawTheme = themeRenderer(themes.get(name));
@@ -395,6 +421,21 @@ export async function runMonitor(
       });
   }
 
+  function applySavedSettings(
+    saved: Pick<SettingsDocument, "draft" | "options">,
+  ) {
+    if (abort.signal.aborted) return;
+    if (current.options.mouseEnabled !== saved.options.mouseEnabled)
+      stdout.write(
+        saved.options.mouseEnabled === false ? disableMouse : enableMouse,
+      );
+    activeTheme = drawTheme;
+    current = saved;
+    dashboard.configure(saved.options);
+    editor = undefined;
+    editDocument = undefined;
+  }
+
   function edit(action: "save" | "cancel" | undefined) {
     if (action === "cancel") {
       drawTheme = activeTheme;
@@ -418,16 +459,7 @@ export async function runMonitor(
         .save(draft)
         .then((saved) => {
           if (changedPreset) presetOverride = undefined;
-          if (abort.signal.aborted) return;
-          if (current.options.mouseEnabled !== saved.options.mouseEnabled)
-            stdout.write(
-              saved.options.mouseEnabled === false ? disableMouse : enableMouse,
-            );
-          activeTheme = drawTheme;
-          current = saved;
-          dashboard.configure(saved.options);
-          editor = undefined;
-          editDocument = undefined;
+          applySavedSettings(saved);
         })
         .catch((error) => {
           editor?.error(
@@ -444,6 +476,43 @@ export async function runMonitor(
     redraw();
   }
 
+  function confirmationKey(
+    text: string | undefined,
+    key: Key,
+    action: ReturnType<typeof monitorKey>,
+  ) {
+    const id = keyId(text, key);
+    if (key.name === "escape") sessionStop.cancel();
+    else if (id === "Enter") sessionStop.confirm();
+    else if (action === "quit") stop();
+    redraw();
+  }
+
+  function dashboardKey(text: string | undefined, key: Key) {
+    if (sessionStop.confirmation === undefined && isFunctionKey(key, "f2")) {
+      openSettings();
+      return;
+    }
+    const action = monitorKey(
+      text,
+      key,
+      dashboard.isSearching(),
+      current.options.bindings,
+    );
+    if (sessionStop.confirmation !== undefined) {
+      confirmationKey(text, key, action);
+    } else if (isFunctionKey(key, "f3")) {
+      sessionStop.open();
+      redraw();
+    } else if (action === "quit") {
+      if (!dashboard.isHelping()) stop();
+    } else if (action) {
+      dashboard.key(action);
+      syncInspector();
+      redraw();
+    }
+  }
+
   function onKey(text: string | undefined, key: Key) {
     try {
       if (key.ctrl && key.name === "c") {
@@ -457,64 +526,41 @@ export async function runMonitor(
         if (id) edit(editor.key(id));
         return;
       }
-      if (
-        sessionStop.confirmation === undefined &&
-        key.name === "f2" &&
-        !key.ctrl &&
-        !key.meta &&
-        !key.shift
-      ) {
-        openSettings();
-        return;
-      }
-      const action = monitorKey(
-        text,
-        key,
-        dashboard.isSearching(),
-        current.options.bindings,
-      );
-      if (sessionStop.confirmation !== undefined) {
-        const id = keyId(text, key);
-        if (key.name === "escape") sessionStop.cancel();
-        else if (id === "Enter") sessionStop.confirm();
-        else if (action === "quit") stop();
-        redraw();
-      } else if (key.name === "f3" && !key.ctrl && !key.meta && !key.shift) {
-        sessionStop.open();
-        redraw();
-      } else if (action === "quit") {
-        if (!dashboard.isHelping()) stop();
-      } else if (action) {
-        dashboard.key(action);
-        syncInspector();
-        redraw();
-      }
+      dashboardKey(text, key);
     } catch {
       failure = "Unable to update monitor.";
       stop();
     }
   }
 
-  const input = createMonitorInput(onKey, (event) => {
+  function dashboardMouse(event: MonitorMouseEvent) {
+    if (sessionStop.confirmation !== undefined) return;
+    const action = dashboard.mouse(event);
+    if (action === "settings") {
+      openSettings();
+      return;
+    }
+    if (action === "stop") sessionStop.open();
+    syncInspector();
+    redraw();
+  }
+
+  function onMouse(event: MonitorMouseEvent) {
     try {
       if (settingsIO || current.options.mouseEnabled === false) return;
       if (editor) {
         const local = editorBounds && dialogMouse(event, editorBounds);
         if (local) edit(editor.mouse(local));
-      } else if (sessionStop.confirmation === undefined) {
-        const action = dashboard.mouse(event);
-        if (action === "settings") openSettings();
-        else {
-          if (action === "stop") sessionStop.open();
-          syncInspector();
-          redraw();
-        }
+        return;
       }
+      dashboardMouse(event);
     } catch {
       failure = "Unable to update monitor.";
       stop();
     }
-  });
+  }
+
+  const input = createMonitorInput(onKey, onMouse);
 
   function onSignal(signal: "SIGINT" | "SIGTERM" | "SIGHUP" | "SIGQUIT") {
     exitStatus = 128 + constants.signals[signal];
@@ -526,25 +572,33 @@ export async function runMonitor(
     stop();
   }
 
+  function watchEnded() {
+    source = "Taube watch ended";
+    watchFailed = true;
+  }
+
+  function updateSessions(
+    event: Parameters<typeof applyEvent<MonitorSession>>[1],
+    liveLabel: string | undefined,
+  ) {
+    applyEvent(sessions, event);
+    snapshot = undefined;
+    sessionStop.validate();
+    if (liveLabel && !watchFailed) source = liveLabel;
+    redraw();
+  }
+
   async function consume(input: AsyncIterable<Uint8Array>, liveLabel?: string) {
     try {
       for await (const event of readEvents(input, projectSession, {
         unknownTypes: "skip",
       })) {
         if (abort.signal.aborted) return;
-        applyEvent(sessions, event);
-        snapshot = undefined;
-        sessionStop.validate();
-        if (liveLabel && !watchFailed) source = liveLabel;
-        redraw();
+        updateSessions(event, liveLabel);
       }
       if (abort.signal.aborted) return;
-      if (liveLabel) {
-        source = "Taube watch ended";
-        watchFailed = true;
-      } else {
-        source = "Offline · playback finished";
-      }
+      if (liveLabel) watchEnded();
+      else source = "Offline · playback finished";
     } catch (error) {
       if (abort.signal.aborted) return;
       source =
@@ -563,13 +617,32 @@ export async function runMonitor(
     redraw();
   }
 
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
-  for (const signal of signals) process.on(signal, onSignal);
-  stdin.on("error", onTerminalError);
-  stdout.on("error", onTerminalError);
-  stdout.on("resize", onResize);
-  const ticker = setInterval(redraw, 1_000);
-  try {
+  function startSource() {
+    if (scope.kind === "demo") {
+      source = "Offline · sample sessions";
+      void consume(sampleEvents(abort.signal));
+      return;
+    }
+    try {
+      child = spawnWatch(scope, env);
+      // Bun's subprocess stream type omits its Bun-specific helper methods.
+      stream = Readable.fromWeb(
+        child.stdout as unknown as Parameters<typeof Readable.fromWeb>[0],
+      );
+      void child.exited.then(() => {
+        if (abort.signal.aborted || watchFailed) return;
+        watchEnded();
+        sessionStop.validate();
+        redraw();
+      });
+      void consume(stream, liveLabels[scope.kind]);
+    } catch {
+      failure = "Unable to start Taube watch. Check that taube is installed.";
+      stop();
+    }
+  }
+
+  function enterTerminal() {
     stdin.setRawMode(true);
     stdin.on("data", input.write);
     entered = true;
@@ -577,69 +650,49 @@ export async function runMonitor(
       enterScreen + (current.options.mouseEnabled === false ? "" : enableMouse),
     );
     stdin.resume();
+  }
 
-    if (scope.kind === "demo") {
-      source = "Offline · sample sessions";
-      void consume(sampleEvents(abort.signal));
-    } else {
-      try {
-        child = spawnWatch(scope, env);
-        // Bun's subprocess stream type omits its Bun-specific helper methods.
-        stream = Readable.fromWeb(
-          child.stdout as unknown as Parameters<typeof Readable.fromWeb>[0],
-        );
-        const liveLabel =
-          scope.kind === "all"
-            ? "Live · all dispatchers"
-            : scope.kind === "mine"
-              ? "Live · my sessions"
-              : "Live · selected dispatcher";
-        void child.exited.then(() => {
-          if (abort.signal.aborted || watchFailed) return;
-          source = "Taube watch ended";
-          watchFailed = true;
-          sessionStop.validate();
-          redraw();
-        });
-        void consume(stream, liveLabel);
-      } catch {
-        failure = "Unable to start Taube watch. Check that taube is installed.";
-        stop();
-      }
-    }
+  function leaveTerminal() {
+    if (entered)
+      stdout.write(
+        (current.options.mouseEnabled === false ? "" : disableMouse) +
+          leaveScreen,
+      );
+  }
+
+  function disconnectInput() {
+    if (drawPending !== undefined) clearImmediate(drawPending);
+    stdout.off("resize", onResize);
+    stdin.off("data", input.write);
+    input.close();
+    stdin.pause();
+  }
+
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
+  for (const signal of signals) process.on(signal, onSignal);
+  stdin.on("error", onTerminalError);
+  stdout.on("error", onTerminalError);
+  stdout.on("resize", onResize);
+  const ticker = setInterval(redraw, 1_000);
+  try {
+    enterTerminal();
+    startSource();
     redraw();
     await quit;
   } finally {
     abort.abort();
     const turnsClosed = turns.close();
     clearInterval(ticker);
-    if (drawPending !== undefined) clearImmediate(drawPending);
-    stdout.off("resize", onResize);
-    stdin.off("data", input.write);
-    input.close();
-    stdin.pause();
+    disconnectInput();
     try {
       stdin.setRawMode(wasRaw);
     } finally {
-      if (entered)
-        stdout.write(
-          (current.options.mouseEnabled === false ? "" : disableMouse) +
-            leaveScreen,
-        );
+      leaveTerminal();
       await Promise.all([turnsClosed, settingsIO]);
       if (child) {
-        const watcher = child;
         stream?.destroy();
-        if (watcher.exitCode === null && watcher.signalCode === null) {
-          watcher.kill();
-          // Bound shutdown if the watcher ignores SIGTERM.
-          const escalation = setTimeout(() => watcher.kill("SIGKILL"), 250);
-          try {
-            await watcher.exited;
-          } finally {
-            clearTimeout(escalation);
-          }
-        }
+        if (child.exitCode === null && child.signalCode === null)
+          await stopWatcher(child);
       }
       for (const signal of signals) process.off(signal, onSignal);
       stdin.off("error", onTerminalError);
@@ -649,6 +702,17 @@ export async function runMonitor(
 
   if (failure) console.error(failure);
   return exitStatus || (failure || watchFailed ? 1 : 0);
+}
+
+async function stopWatcher(watcher: ReturnType<typeof spawnWatch>) {
+  watcher.kill();
+  // Bound shutdown if the watcher ignores SIGTERM.
+  const escalation = setTimeout(() => watcher.kill("SIGKILL"), 250);
+  try {
+    await watcher.exited;
+  } finally {
+    clearTimeout(escalation);
+  }
 }
 
 function spawnWatch(scope: WatchScope, env: ReturnType<typeof taubeCliEnv>) {

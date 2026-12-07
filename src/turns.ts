@@ -283,6 +283,31 @@ async function predatesTimeline(spawn: typeof spawnTurns, signal: AbortSignal) {
   }
 }
 
+async function readSnapshots(
+  stdout: ReadableStream<Uint8Array<ArrayBuffer>>,
+  sessionId: string,
+  signal: AbortSignal,
+  publish: (view: Transcript) => void,
+) {
+  let received = false;
+  let oldCli = false;
+  try {
+    for await (const line of snapshotLines(stdout)) {
+      if (signal.aborted) break;
+      if (!line.trim()) continue;
+      if (!received && !line.trimStart().startsWith("{") && unsupported(line)) {
+        oldCli = true;
+        break;
+      }
+      publish(parseSnapshot(line, sessionId));
+      received = true;
+    }
+  } catch {
+    return { received, invalid: true, oldCli };
+  }
+  return { received, invalid: false, oldCli };
+}
+
 async function watchTurns(
   scope: WatchScope,
   sessionId: string,
@@ -309,45 +334,28 @@ async function watchTurns(
   }
   signal.addEventListener("abort", stop, { once: true });
   const diagnostic = outputPrefix(child.stderr).catch(() => "");
-  let received = false;
-  let invalid = false;
-  let oldCli = false;
-  try {
-    for await (const line of snapshotLines(child.stdout)) {
-      if (signal.aborted) break;
-      if (!line.trim()) continue;
-      if (!received && !line.trimStart().startsWith("{") && unsupported(line)) {
-        oldCli = true;
-        break;
-      }
-      publish(parseSnapshot(line, sessionId));
-      received = true;
-    }
-  } catch {
-    invalid = true;
-  } finally {
-    if (oldCli || invalid || signal.aborted) stop();
-    const [exit, oldDiagnostic] = await Promise.all([child.exited, diagnostic]);
-    clearTimeout(escalation);
-    signal.removeEventListener("abort", stop);
-    if (!signal.aborted && (exit !== 0 || !received || invalid)) {
-      let kind: "incompatible" | "unsupported" | "error" =
-        !received && (oldCli || unsupported(oldDiagnostic))
-          ? "unsupported"
-          : "error";
-      if (
-        exit !== 0 &&
-        /Invalid record in the selected turn journal\./i.test(oldDiagnostic) &&
-        (await predatesTimeline(spawn, signal))
-      )
-        kind = "incompatible";
-      if (!signal.aborted)
-        publish({
-          sessionId,
-          kind,
-        });
-    }
-  }
+  const { received, invalid, oldCli } = await readSnapshots(
+    child.stdout,
+    sessionId,
+    signal,
+    publish,
+  );
+  if (oldCli || invalid || signal.aborted) stop();
+  const [exit, oldDiagnostic] = await Promise.all([child.exited, diagnostic]);
+  clearTimeout(escalation);
+  signal.removeEventListener("abort", stop);
+  if (signal.aborted || (exit === 0 && received && !invalid)) return;
+  let kind: "incompatible" | "unsupported" | "error" =
+    !received && (oldCli || unsupported(oldDiagnostic))
+      ? "unsupported"
+      : "error";
+  if (
+    exit !== 0 &&
+    /Invalid record in the selected turn journal\./i.test(oldDiagnostic) &&
+    (await predatesTimeline(spawn, signal))
+  )
+    kind = "incompatible";
+  if (!signal.aborted) publish({ sessionId, kind });
 }
 
 const sampleMessages: Record<string, [string, string][]> = {
@@ -524,13 +532,10 @@ function combinedTranscript(
   const runs: RunHistory[] = [];
   let ready = false;
   let incomplete = missingAncestor;
-  for (const id of ids) {
-    const snapshot = snapshots.get(id);
-    if (snapshot?.kind !== "ready") {
-      incomplete ||= snapshot !== undefined;
-      continue;
-    }
-    ready = true;
+  function appendSnapshot(
+    id: string,
+    snapshot: Extract<Transcript, { kind: "ready" }>,
+  ) {
     const run = sessions.find((session) => session.id === id);
     if (run)
       runs.push({
@@ -555,6 +560,16 @@ function combinedTranscript(
         turnNumber:
           message.turnNumber === null ? null : offset + message.turnNumber,
       });
+  }
+
+  for (const id of ids) {
+    const snapshot = snapshots.get(id);
+    if (snapshot?.kind !== "ready") {
+      incomplete ||= snapshot !== undefined;
+      continue;
+    }
+    ready = true;
+    appendSnapshot(id, snapshot);
   }
   if (!ready) {
     const active = snapshots.get(ids[ids.length - 1]);
@@ -583,6 +598,31 @@ export function createTurnReader(
   let selected: MonitorSession | undefined;
   let knownSessions: readonly MonitorSession[] | undefined;
   let conversation: ReturnType<typeof conversationRuns> | undefined;
+  function canReuseView(
+    session: MonitorSession | undefined,
+    next: typeof conversation,
+  ) {
+    return (
+      view?.sessionId === session?.id &&
+      conversation?.incomplete === next?.incomplete &&
+      conversation?.ids.length === next?.ids.length &&
+      next?.ids.every((id, i) => conversation?.ids[i] === id)
+    );
+  }
+
+  function refreshRunStatus(sessions: readonly MonitorSession[] | undefined) {
+    if (view?.kind !== "ready" || !view.runs || !sessions) return;
+    const previous = view.runs;
+    const runs = previous.map((run) => {
+      const latest = sessions.find((s) => s.id === run.id);
+      return latest &&
+        (run.status !== latest.status || run.finishedAt !== latest.finishedAt)
+        ? { ...run, status: latest.status, finishedAt: latest.finishedAt }
+        : run;
+    });
+    if (runs.some((run, i) => run !== previous[i])) view = { ...view, runs };
+  }
+
   function inspect(
     session: MonitorSession | undefined,
     sessions?: readonly MonitorSession[],
@@ -591,26 +631,8 @@ export function createTurnReader(
     selected = session;
     knownSessions = sessions;
     const next = session && conversationRuns(session, sessions ?? []);
-    if (
-      scope.kind !== "demo" &&
-      view?.sessionId === session?.id &&
-      conversation?.incomplete === next?.incomplete &&
-      conversation?.ids.length === next?.ids.length &&
-      next?.ids.every((id, i) => conversation?.ids[i] === id)
-    ) {
-      if (view?.kind === "ready" && view.runs && sessions) {
-        const previous = view.runs;
-        const runs = previous.map((run) => {
-          const latest = sessions.find((s) => s.id === run.id);
-          return latest &&
-            (run.status !== latest.status ||
-              run.finishedAt !== latest.finishedAt)
-            ? { ...run, status: latest.status, finishedAt: latest.finishedAt }
-            : run;
-        });
-        if (runs.some((run, i) => run !== previous[i]))
-          view = { ...view, runs };
-      }
+    if (scope.kind !== "demo" && canReuseView(session, next)) {
+      refreshRunStatus(sessions);
       return;
     }
     conversation = next;

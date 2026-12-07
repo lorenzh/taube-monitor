@@ -4,6 +4,20 @@ import { delimiter, dirname, relative, resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
 
+function externalTaube(path: string, entry: string, shimDirectory: string) {
+  // npm exec prepends its dependency shims to PATH, ahead of the caller's CLI.
+  for (const directory of path.split(delimiter)) {
+    const binary = Bun.which("taube", { PATH: directory });
+    if (!binary) continue;
+    if (
+      process.platform === "win32" &&
+      relative(shimDirectory, dirname(binary)) === ""
+    )
+      continue;
+    if (relative(entry, realpathSync(binary)) !== "") return binary;
+  }
+}
+
 export function taubeCommand(args: string[], env: NodeJS.ProcessEnv) {
   const pathKey =
     process.platform === "win32"
@@ -26,17 +40,7 @@ export function taubeCommand(args: string[], env: NodeJS.ProcessEnv) {
   const entry = resolve(dirname(manifest), bin.taube);
   const shimDirectory = resolve(dirname(manifest), "../../.bin");
 
-  // npm exec prepends its dependency shims to PATH, ahead of the caller's CLI.
-  for (const directory of path.split(delimiter)) {
-    const binary = Bun.which("taube", { PATH: directory });
-    if (!binary) continue;
-    if (
-      process.platform === "win32" &&
-      relative(shimDirectory, dirname(binary)) === ""
-    )
-      continue;
-    if (relative(entry, realpathSync(binary)) !== "") return [binary, ...args];
-  }
-
+  const binary = externalTaube(path, entry, shimDirectory);
+  if (binary) return [binary, ...args];
   return [Bun.which("node", { PATH: path }) ?? "node", entry, ...args];
 }
