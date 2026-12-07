@@ -609,3 +609,60 @@ test("only members that wait now set a queued group's place in the queue", async
   if (latest?.kind !== "group") throw new Error("Missing group");
   expect(latest.group.summary.queuedAt).toBe(at(600));
 });
+
+test("a running retry stays the member when an earlier resume expired", async () => {
+  const source = member({
+    label: "codex",
+    index: 1,
+    target: "codex",
+    status: "completed",
+    model: "example-pro",
+    effort: "high",
+    group: "review",
+    size: 2,
+    started: 600,
+    finished: 400,
+  });
+  const sibling = member({
+    label: "claude",
+    index: 2,
+    target: "claude",
+    status: "completed",
+    model: "example-live",
+    effort: "high",
+    group: "review",
+    size: 2,
+    started: 600,
+    finished: 300,
+  });
+  // The expired attempt never got an ACP ID, so Taube allowed a retry.
+  const expired = {
+    ...source,
+    id: "expired",
+    acpSessionId: null,
+    resumedFromSessionId: source.id,
+    status: "failed",
+    queuedAt: at(300),
+    startedAt: at(300),
+    finishedAt: at(240),
+  };
+  const retry = {
+    ...source,
+    id: "retry",
+    resumedFromSessionId: source.id,
+    status: "running",
+    queuedAt: at(120),
+    startedAt: at(120),
+    finishedAt: undefined,
+  };
+  const sessions = await watched([source, expired, retry, sibling]);
+  const { ui, draw } = screen();
+  const frame = draw(sessions);
+  const [activePart] = frame.split("Finished sessions");
+  expect(activePart).toMatch(/▾ ∥ review +2 agents +● running +1\/2 done/);
+  ui.key("down");
+  expect(selected(draw(sessions))).toMatch(/› {5}codex +codex +● running/);
+  ui.key("right");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("retry");
+});

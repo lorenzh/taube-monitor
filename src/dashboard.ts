@@ -350,6 +350,38 @@ function runIds(run: MonitorSession) {
   return run.conversationRunIds ?? [run.id];
 }
 
+// An active run outranks an admitted one, which outranks an attempt that
+// never got an ACP ID, such as a resume that expired in the queue.
+function runRank(run: MonitorSession) {
+  if (!isFinished(run.status)) return 2;
+  return run.acpSessionId ? 1 : 0;
+}
+
+function runTime(run: MonitorSession) {
+  return stampOf(runStart(run) ?? run.queuedAt, -Infinity);
+}
+
+// Several runs can resume one parent. The member shows the current run.
+function currentRun(parent: MonitorSession, child: MonitorSession) {
+  const rank = runRank(child) - runRank(parent);
+  if (rank) return rank > 0 ? child : parent;
+  return runTime(parent) > runTime(child) ? parent : child;
+}
+
+// Keep the run IDs in run order. An older attempt goes before the
+// parent's latest run when that run stays current.
+function mergedRunIds(
+  parent: MonitorSession,
+  child: MonitorSession,
+  current: MonitorSession,
+) {
+  const ids = runIds(parent);
+  const added = runIds(child).filter((id) => !ids.includes(id));
+  return current === parent && ids.length > 1
+    ? [...ids.slice(0, -1), ...added, ...ids.slice(-1)]
+    : [...ids, ...added];
+}
+
 // Merge one resume into the run it continues, if that run is a member.
 function mergeResume(runs: MonitorSession[]) {
   const owners = new Map<string, MonitorSession>();
@@ -357,14 +389,11 @@ function mergeResume(runs: MonitorSession[]) {
   for (const child of runs) {
     const parent = owners.get(child.resumedFromSessionId ?? "");
     if (!parent || parent === child) continue;
-    const ids = runIds(parent);
+    const current = currentRun(parent, child);
     const merged = {
-      ...child,
-      requestId: child.requestId ?? parent.requestId,
-      conversationRunIds: [
-        ...ids,
-        ...runIds(child).filter((id) => !ids.includes(id)),
-      ],
+      ...current,
+      requestId: current.requestId ?? parent.requestId ?? child.requestId,
+      conversationRunIds: mergedRunIds(parent, child, current),
     };
     return [...runs.filter((run) => run !== parent && run !== child), merged];
   }
