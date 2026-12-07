@@ -66,26 +66,33 @@ test("releases the exact push, keeps skipped merges, and retries without changin
   const releases: RecordBody[] = [];
   const writes: string[] = [];
   let failCreate = false;
+  function tagRef(tag: string) {
+    const sha = tags.get(tag);
+    if (!sha) return undefined;
+    return {
+      object: { type: annotatedTags.has(sha) ? "tag" : "commit", sha },
+    };
+  }
+  function tagObject(sha: string) {
+    const commit = annotatedTags.get(sha);
+    if (!commit) throw new Error("Missing annotated tag object");
+    return { object: { type: "commit", sha: commit } };
+  }
+  function createTag(body: RecordBody) {
+    const tag = body.ref.slice("refs/tags/".length);
+    expect(tags.has(tag)).toBe(false);
+    tags.set(tag, body.sha);
+    git("tag", tag, body.sha);
+  }
   async function request(path: string, data?: unknown) {
     const body = data as RecordBody;
     if (path === "releases?per_page=100&page=1") return releases;
-    if (path.startsWith("git/ref/tags/")) {
-      const sha = tags.get(path.slice("git/ref/tags/".length));
-      if (!sha) return undefined;
-      return {
-        object: { type: annotatedTags.has(sha) ? "tag" : "commit", sha },
-      };
-    }
-    if (path.startsWith("git/tags/")) {
-      const commit = annotatedTags.get(path.slice("git/tags/".length));
-      if (!commit) throw new Error("Missing annotated tag object");
-      return { object: { type: "commit", sha: commit } };
-    }
+    if (path.startsWith("git/ref/tags/"))
+      return tagRef(path.slice("git/ref/tags/".length));
+    if (path.startsWith("git/tags/"))
+      return tagObject(path.slice("git/tags/".length));
     if (path === "git/refs") {
-      const tag = body.ref.slice("refs/tags/".length);
-      expect(tags.has(tag)).toBe(false);
-      tags.set(tag, body.sha);
-      git("tag", tag, body.sha);
+      createTag(body);
     } else if (path === "releases") {
       if (failCreate) throw new Error("temporary create failure");
       releases.push(body);

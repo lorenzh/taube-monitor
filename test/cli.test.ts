@@ -237,6 +237,41 @@ test("direct and legacy monitor flags require a terminal", () => {
   }
 });
 
+async function expectScopedReads(
+  invocation: string,
+  home: string,
+  scope: string[],
+  {
+    customHome,
+    probeHome,
+    blocked,
+  }: {
+    customHome: boolean;
+    probeHome?: boolean;
+    blocked?: boolean;
+  },
+) {
+  const calls = (await readFile(invocation, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const probes = !customHome ? [] : [{ args: ["--version"], canonical: home }];
+  if (probeHome) probes.push({ args: ["--print-home"], canonical: home });
+  const reads = blocked
+    ? []
+    : [
+        {
+          args: ["sessions", "watch", ...scope],
+          canonical: home,
+        },
+        {
+          args: ["sessions", "turns", "synthetic-watch", "--watch", ...scope],
+          canonical: home,
+        },
+      ];
+  expect(calls).toEqual([...probes, ...reads]);
+}
+
 test.skipIf(process.platform === "win32")(
   "passes the resolved home to watch and turns and skips unknown lines live and offline",
   async () => {
@@ -388,36 +423,11 @@ setInterval(() => {}, 1000);
             expect(output).not.toContain("Taube watch stopped");
           }
           if (scope) {
-            const calls = (await readFile(invocation, "utf8"))
-              .trim()
-              .split("\n")
-              .map((line) => JSON.parse(line));
-            const home = join(dir, expected);
-            const probes =
-              expected === ".taube"
-                ? []
-                : [{ args: ["--version"], canonical: home }];
-            if (probeHome)
-              probes.push({ args: ["--print-home"], canonical: home });
-            const reads = blocked
-              ? []
-              : [
-                  {
-                    args: ["sessions", "watch", ...scope],
-                    canonical: home,
-                  },
-                  {
-                    args: [
-                      "sessions",
-                      "turns",
-                      "synthetic-watch",
-                      "--watch",
-                      ...scope,
-                    ],
-                    canonical: home,
-                  },
-                ];
-            expect(calls).toEqual([...probes, ...reads]);
+            await expectScopedReads(invocation, join(dir, expected), scope, {
+              customHome: expected !== ".taube",
+              probeHome,
+              blocked,
+            });
           } else {
             expect(await Bun.file(invocation).exists()).toBe(false);
             expect(output).not.toMatch(/sample-0[123]/);

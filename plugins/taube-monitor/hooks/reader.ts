@@ -41,6 +41,7 @@ type ReadHost = {
   env: Pick<EngineInterface["env"], "get">;
   process: Pick<EngineInterface["process"], "run">;
 };
+type ProcessResult = Awaited<ReturnType<ReadHost["process"]["run"]>>;
 
 export class CustomHomeUnsupported extends Error {
   constructor() {
@@ -52,12 +53,44 @@ export class CustomHomeUnsupported extends Error {
 
 // A rooted Windows path can still depend on the working drive. Only a
 // drive-qualified or UNC path is independent of cwd on that host.
+function isPosix(platform: SessionInfo["platform"]) {
+  return platform === "linux" || platform === "macos" || platform === "wsl";
+}
+
 function needsCwd(path: string, platform: SessionInfo["platform"]) {
   if (platform === "windows")
     return !/^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/i.test(path);
-  if (platform === "linux" || platform === "macos" || platform === "wsl")
-    return !path.startsWith("/");
+  if (isPosix(platform)) return !path.startsWith("/");
   return true;
+}
+
+function windowsHome(home: string, cwd: string | undefined) {
+  const path = home.replaceAll("\\", "/");
+  const absolute = /^([a-z]:(?=\/)|\/\/[^/]+\/[^/]+(?=\/|$))/i;
+  const ownRoot = path.match(absolute)?.[1];
+  if (ownRoot) return { root: `${ownRoot}/`, path: path.slice(ownRoot.length) };
+
+  const current = cwd?.replaceAll("\\", "/") ?? "";
+  const currentRoot = current.match(absolute)?.[1];
+  if (!currentRoot) return;
+  const drive = path.match(/^[a-z]:/i)?.[0];
+  // Another drive can have its own cwd inside the child environment.
+  if (drive && drive.toLowerCase() !== currentRoot.toLowerCase()) return;
+  return {
+    root: `${drive ?? currentRoot}/`,
+    path: path.startsWith("/")
+      ? path
+      : `${current.slice(currentRoot.length)}/${path.slice(drive?.length ?? 0)}`,
+  };
+}
+
+function normalizeHome(root: string, path: string) {
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return root + parts.join("/");
 }
 
 // Hook modules cannot import node:path. Resolve lexically like Taube so the
@@ -71,38 +104,135 @@ function resolveHome(
     platform === "windows" ||
     ((!platform || platform === "unknown") &&
       /^[a-z]:[/\\]|^\\\\/i.test(cwd ?? ""));
-  let root = "/";
-  let path = home;
   if (windows) {
-    path = path.replaceAll("\\", "/");
-    const current = cwd?.replaceAll("\\", "/") ?? "";
-    const absolute = /^([a-z]:(?=\/)|\/\/[^/]+\/[^/]+(?=\/|$))/i;
-    const ownRoot = path.match(absolute)?.[1];
-    if (ownRoot) {
-      root = `${ownRoot}/`;
-      path = path.slice(ownRoot.length);
-    } else {
-      const currentRoot = current.match(absolute)?.[1];
-      if (!currentRoot) return;
-      const drive = path.match(/^[a-z]:/i)?.[0];
-      // Another drive can have its own cwd inside the child environment.
-      if (drive && drive.toLowerCase() !== currentRoot.toLowerCase()) return;
-      root = `${drive ?? currentRoot}/`;
-      if (!path.startsWith("/")) {
-        path = `${current.slice(currentRoot.length)}/${path.slice(drive?.length ?? 0)}`;
-      }
+    const resolved = windowsHome(home, cwd);
+    if (resolved)
+      return normalizeHome(resolved.root, resolved.path).replaceAll("/", "\\");
+    return;
+  }
+  if (home.startsWith("/")) return normalizeHome("/", home);
+  if (cwd?.startsWith("/")) return normalizeHome("/", `${cwd}/${home}`);
+}
+
+// Leave selection of the default .taube folder to Taube's os.homedir().
+// Pin the environment it consults and include it in the scope comparison.
+async function pinDefaultHome(
+  $: ReadHost,
+  env: Record<string, string>,
+  platform: SessionInfo["platform"],
+) {
+  let relative = false;
+  if (platform !== "windows") {
+    const base = await $.env.get("HOME");
+    if (base !== undefined) {
+      env.HOME = base;
+      relative = needsCwd(base, platform);
     }
-  } else if (!path.startsWith("/")) {
-    if (!cwd?.startsWith("/")) return;
-    path = `${cwd}/${path}`;
   }
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
+  if (!platform || platform === "unknown" || platform === "windows") {
+    const base = await $.env.get("USERPROFILE");
+    if (base !== undefined) {
+      env.USERPROFILE = base;
+      relative ||= needsCwd(base, platform);
+    }
   }
-  const result = root + parts.join("/");
-  return windows ? result.replaceAll("/", "\\") : result;
+  return relative;
+}
+
+function supportsCustomHome(version: string | undefined) {
+  if (
+    !version ||
+    !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)
+  )
+    return false;
+  const [major = 0, minor = 0, patch = 0] = version.split(".").map(Number);
+  // The first Taube release that reads LOSOFT_TAUBE_HOME is 0.1.9.
+  return major > 0 || minor > 1 || (minor === 1 && patch >= 9);
+}
+
+function parse(result: ProcessResult): unknown {
+  if (
+    result.exitCode !== 0 ||
+    result.isStdoutTruncated ||
+    result.stdout.length > 1024 * 1024
+  )
+    throw new Error("Read unavailable");
+  return JSON.parse(result.stdout);
+}
+
+function sessionRow(
+  s: Record<string, unknown>,
+  id: string,
+  status: string,
+): Session {
+  const confirmed = record(s.selection) ? s.selection.confirmed : null;
+  return {
+    id,
+    alias: text(s.requestId, 60),
+    status: text(status),
+    target: text(s.target, 40),
+    cwd: text(s.cwd),
+    model: record(confirmed) ? text(confirmed.model) : "",
+  };
+}
+
+function summarizeSessions(
+  sessions: Record<string, unknown>[],
+  matches: (session: Record<string, unknown>) => boolean,
+) {
+  let total = 0;
+  let running = 0;
+  const rows: Session[] = [];
+  for (const s of sessions) {
+    if (!matches(s) || !validId(s.id) || typeof s.status !== "string") continue;
+    total++;
+    if (s.status === "running") running++;
+    if (rows.length >= 32) continue;
+    rows.push(sessionRow(s, s.id, s.status));
+  }
+  return { rows, total, running };
+}
+
+function turn(value: unknown, number: number) {
+  if (
+    !record(value) ||
+    value.number !== number ||
+    !status(value.status) ||
+    typeof value.prompt !== "string" ||
+    typeof value.response !== "string"
+  )
+    return;
+  return {
+    number,
+    status: value.status,
+    prompt: text(value.prompt, 300),
+    response: text(value.response, 600),
+  };
+}
+
+function readTurns(raw: ProcessResult, id: string) {
+  let result: unknown;
+  try {
+    result = parse(raw);
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  if (
+    !record(result) ||
+    result.sessionId !== id ||
+    result.available !== true ||
+    !Array.isArray(result.turns)
+  )
+    return;
+  const first = Math.max(0, result.turns.length - 5);
+  const turns = [];
+  for (let i = first; i < result.turns.length; i++) {
+    const row = turn(result.turns[i], i + 1);
+    if (!row) return;
+    turns.push(row);
+  }
+  return turns;
 }
 
 export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
@@ -128,31 +258,13 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
   const env: Record<string, string> = { LOSOFT_TAUBE_HOME: home };
   // The host overlays env and has no per-child unset option. Use env -u
   // on hosts that provide it without changing Claude's own environment.
-  const stripLegacy =
-    legacy !== undefined &&
-    (platform === "linux" || platform === "macos" || platform === "wsl");
+  const stripLegacy = legacy !== undefined && isPosix(platform);
   const taube = stripLegacy
     ? ["env", "-u", "LOSOFT_TABE_HOME", "taube"]
     : ["taube"];
-  let relative = home !== "" && needsCwd(home, platform);
-  if (!home) {
-    // Leave selection of the default .taube folder to Taube's os.homedir().
-    // Pin the environment it consults and include it in the scope comparison.
-    if (platform !== "windows") {
-      const base = await $.env.get("HOME");
-      if (base !== undefined) {
-        env.HOME = base;
-        relative ||= needsCwd(base, platform);
-      }
-    }
-    if (!platform || platform === "unknown" || platform === "windows") {
-      const base = await $.env.get("USERPROFILE");
-      if (base !== undefined) {
-        env.USERPROFILE = base;
-        relative ||= needsCwd(base, platform);
-      }
-    }
-  }
+  const relative = home
+    ? needsCwd(home, platform)
+    : await pinDefaultHome($, env, platform);
   const cwd = relative || home ? await $.session.cwd() : undefined;
   if (relative && !cwd) return;
 
@@ -165,15 +277,7 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
       return result.stdout;
   }
   async function checkHomeSupport() {
-    const version = (await probe("--version"))?.trim();
-    if (
-      version &&
-      /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)
-    ) {
-      const [major = 0, minor = 0, patch = 0] = version.split(".").map(Number);
-      // The first Taube release that reads LOSOFT_TAUBE_HOME is 0.1.9.
-      if (major > 0 || minor > 1 || (minor === 1 && patch >= 9)) return;
-    }
+    if (supportsCustomHome((await probe("--version"))?.trim())) return;
     if (home) {
       const expected = resolveHome(home, cwd, platform);
       const reported = (await probe("--print-home"))?.replace(
@@ -192,17 +296,7 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
     }
     return $.process.run([...taube, "sessions", ...args], init);
   }
-  function parse(result: Awaited<ReturnType<typeof execute>>): unknown {
-    if (
-      result.exitCode !== 0 ||
-      result.isStdoutTruncated ||
-      result.stdout.length > 1024 * 1024
-    )
-      throw new Error("Read unavailable");
-    return JSON.parse(result.stdout);
-  }
-
-  function list(result: Awaited<ReturnType<typeof execute>>) {
+  function list(result: ProcessResult) {
     const data = parse(result);
     if (!record(data) || !Array.isArray(data.sessions))
       throw new Error("Invalid sessions");
@@ -247,26 +341,8 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
     async sessions() {
       scopedSessions = loadSessions();
       const { sessions, legacy } = await scopedSessions;
-      let total = 0;
-      let running = 0;
-      const rows: Session[] = [];
-      for (const s of sessions) {
-        if (!(legacy ? legacyMatch(s) : callerMatch(s))) continue;
-        if (!validId(s.id) || typeof s.status !== "string") continue;
-        total++;
-        if (s.status === "running") running++;
-        if (rows.length >= 32) continue;
-        const confirmed = record(s.selection) ? s.selection.confirmed : null;
-        rows.push({
-          id: s.id,
-          alias: text(s.requestId, 60),
-          status: text(s.status),
-          target: text(s.target, 40),
-          cwd: text(s.cwd),
-          model: record(confirmed) ? text(confirmed.model) : "",
-        });
-      }
-      return { rows, total, running, legacy };
+      const matches = legacy ? legacyMatch : callerMatch;
+      return { ...summarizeSessions(sessions, matches), legacy };
     },
     async turns(id: string, legacy = false) {
       if (!validId(id)) throw new Error("Invalid session");
@@ -287,41 +363,7 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
         id,
         ...(legacy ? legacyFilter : callerFilter),
       ]);
-      let result: unknown;
-      try {
-        result = parse(raw);
-      } catch (error) {
-        if (error instanceof SyntaxError) return;
-        throw error;
-      }
-      if (
-        !record(result) ||
-        result.sessionId !== id ||
-        result.available !== true ||
-        !Array.isArray(result.turns)
-      )
-        return;
-      const first = Math.max(0, result.turns.length - 5);
-      const turns = [];
-      for (let i = first; i < result.turns.length; i++) {
-        const t = result.turns[i];
-        if (
-          !record(t) ||
-          typeof t.number !== "number" ||
-          t.number !== i + 1 ||
-          !status(t.status) ||
-          typeof t.prompt !== "string" ||
-          typeof t.response !== "string"
-        )
-          return;
-        turns.push({
-          number: t.number,
-          status: t.status,
-          prompt: text(t.prompt, 300),
-          response: text(t.response, 600),
-        });
-      }
-      return turns;
+      return readTurns(raw, id);
     },
   };
 }
