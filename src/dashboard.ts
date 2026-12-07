@@ -331,8 +331,41 @@ function groupSummary(
   };
 }
 
-function groupEntry(key: string, members: MonitorSession[]): GroupEntry {
-  members.sort(memberOrder);
+function runIds(run: MonitorSession) {
+  return run.conversationRunIds ?? [run.id];
+}
+
+// Merge one resume into the run it continues, if that run is a member.
+function mergeResume(runs: MonitorSession[]) {
+  const owners = new Map<string, MonitorSession>();
+  for (const run of runs) for (const id of runIds(run)) owners.set(id, run);
+  for (const child of runs) {
+    const parent = owners.get(child.resumedFromSessionId ?? "");
+    if (!parent || parent === child) continue;
+    const ids = runIds(parent);
+    const merged = {
+      ...child,
+      requestId: child.requestId ?? parent.requestId,
+      conversationRunIds: [
+        ...ids,
+        ...runIds(child).filter((id) => !ids.includes(id)),
+      ],
+    };
+    return [...runs.filter((run) => run !== parent && run !== child), merged];
+  }
+}
+
+// Conversation grouping links runs by ACP ID. A queued resume has none yet,
+// so members also merge through resumedFromSessionId.
+function collapseResumes(members: MonitorSession[]) {
+  let runs = members;
+  for (let next = mergeResume(runs); next; next = mergeResume(runs))
+    runs = next;
+  return runs;
+}
+
+function groupEntry(key: string, found: MonitorSession[]): GroupEntry {
+  const members = collapseResumes(found).sort(memberOrder);
   const size = Math.max(members[0].group?.size ?? 0, members.length);
   return {
     key,

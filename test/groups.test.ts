@@ -489,3 +489,34 @@ test("groups fit narrow and wide terminals", async () => {
     expect(frame).toContain("∥ cmp");
   }
 });
+
+test("a queued resume replaces its member before ACP admission", async () => {
+  const pair = docs.slice(0, 2).map((record) => ({
+    ...record,
+    group: { ...record.group, size: 2 },
+  }));
+  const resume = {
+    ...pair[0],
+    id: "resume-queued",
+    acpSessionId: null,
+    resumedFromSessionId: pair[0].id,
+    status: "queued",
+    queuedAt: at(5),
+    queue: { position: 1 },
+    finishedAt: undefined,
+  };
+  const sessions = await watched([...pair, resume]);
+  const [entry] = listEntries(groupConversations(sessions));
+  if (entry?.kind !== "group") throw new Error("Missing group");
+  expect(entry.group.members.map(({ id }) => id)).toEqual([
+    "resume-queued",
+    pair[1].id,
+  ]);
+  expect(entry.group.members[0].conversationRunIds).toEqual([
+    pair[0].id,
+    "resume-queued",
+  ]);
+  const frame = screen().draw(sessions);
+  expect(frame).toMatch(/∥ cmp-docs +2 agents +◌ WAIT +1\/2 done/);
+  expect(frame.match(/│ {7}codex /g)).toHaveLength(1);
+});
