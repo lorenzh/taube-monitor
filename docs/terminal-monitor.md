@@ -113,8 +113,9 @@ members received. Its time line ends with `· group brief`. A session without a
 group looks as before.
 
 In a member session, Shift+Left and Shift+Right open the previous or next
-member in dispatch order. They stop at the first and last member. Outside a
-group they step through the filtered session list.
+member in dispatch order, also a member that a list filter hides. They stop
+at the first and last member. The list keeps its filters when you return.
+Outside a group they step through the filtered session list.
 
 Opened from group details, the key line reads `← back to cmp-parser`, and `←`
 returns to the group details in the same view with the stepped-to member

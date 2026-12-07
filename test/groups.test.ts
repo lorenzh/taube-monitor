@@ -1238,3 +1238,51 @@ test.each([
       );
   },
 );
+
+test("⇧←/⇧→ step through members a list filter hides and the filter stays on return", async () => {
+  const sessions = await watched(
+    ["one", "two", "three"].map((label, i) =>
+      member({
+        label,
+        index: i + 1,
+        size: 3,
+        target: label === "two" ? "claude" : "codex",
+        status: "running",
+        model: "example-live",
+        effort: "medium",
+      }),
+    ),
+  );
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  // The harness filter cycles claude, then codex: members one and three.
+  ui.key("h");
+  ui.key("h");
+  let frame = draw(sessions);
+  expect(frame).toContain("Harness codex");
+  expect(frame).not.toMatch(/ {6}two /);
+  ui.key("down");
+  ui.key("right");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-one");
+  const visited: (string | undefined)[] = [];
+  for (const key of ["nextsession", "nextsession", "nextsession"]) {
+    ui.key(key);
+    frame = draw(sessions);
+    visited.push(ui.inspectedSessionId());
+  }
+  expect(visited).toEqual([
+    "cmp-parser-local-two",
+    "cmp-parser-local-three",
+    "cmp-parser-local-three",
+  ]);
+  ui.key("previoussession");
+  frame = draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-two");
+  expect(frame).toContain("Group cmp-parser › two › Session details");
+  ui.key("left");
+  frame = draw(sessions);
+  expect(frame).toContain("Harness codex");
+  expect(frame).not.toMatch(/ {6}two /);
+  expect(selected(frame)).toMatch(/one|three/);
+});

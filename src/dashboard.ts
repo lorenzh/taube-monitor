@@ -1753,10 +1753,32 @@ export function createDashboard(
     | undefined;
 
   let groupPage: ReturnType<typeof createGroupPage> | undefined;
+  // The member that list details show after ⇧←/⇧→. It may be hidden by a
+  // list filter, so it can differ from the selected row.
+  let steppedMember: string | undefined;
   function currentSession() {
     if (groupPage) return details ? groupPage.session() : undefined;
+    const stepped = details ? memberById(steppedMember) : undefined;
+    if (stepped) return stepped;
     const row = rows[index];
     return row && row.kind !== "group" ? row.session : undefined;
+  }
+
+  function groupOf(session: MonitorSession | undefined) {
+    if (!session?.group) return;
+    for (const entry of entries)
+      if (entry.kind === "group" && holds(entry.group, session.id))
+        return entry.group;
+  }
+
+  function memberById(id: string | undefined) {
+    if (id === undefined) return;
+    for (const entry of entries)
+      if (entry.kind === "group" && holds(entry.group, id))
+        return entry.group.members.find(
+          (member) =>
+            member.id === id || member.conversationRunIds?.includes(id),
+        );
   }
 
   function inspectedSessionId() {
@@ -2063,18 +2085,28 @@ export function createDashboard(
 
   // Step through the filtered list, also while details stay open. Details
   // skip group rows because only sessions have details here. A member
-  // session steps through the members of its group and stops at the ends.
+  // session steps through all members of its group by group.index, also
+  // those a list filter hides, and stops at the ends.
   function stepSession(step: number) {
     if (!details) return select(index + step);
-    const row = rows[index];
-    if (row?.kind === "member") {
-      const next = rows[index + step];
-      if (next?.kind === "member" && next.group?.key === row.group?.key)
-        select(index + step);
-      return;
-    }
+    const current = currentSession();
+    const group = groupOf(current);
+    if (current && group) return stepMember(group, current, step);
     for (let next = index + step; next >= 0 && next < rows.length; next += step)
       if (rows[next].kind !== "group") return select(next);
+  }
+
+  function stepMember(
+    group: GroupEntry,
+    current: MonitorSession,
+    step: number,
+  ) {
+    const next = group.members[group.members.indexOf(current) + step];
+    if (!next) return;
+    steppedMember = next.id;
+    // The list keeps its filter. A visible member also becomes the selection.
+    const found = rowIndex(next.id);
+    if (found >= 0) select(found);
   }
 
   function detailKey(key: string) {
@@ -2145,6 +2177,7 @@ export function createDashboard(
       currentSession()
     ) {
       details = true;
+      steppedMember = undefined;
     } else if (details || !filterKey(key)) return;
     scroll = 0;
     if (!details && detailSessionId !== undefined) resetDetailSession();
@@ -2190,11 +2223,12 @@ export function createDashboard(
   // Show the group details of the member session in view, with that member
   // selected. From group details this returns like ←.
   function openGroup() {
-    const row = rows[index];
+    const current = currentSession();
     if (!groupPage) {
-      if (row?.kind !== "member" || !row.group) return true;
-      groupPage = createGroupPage(row.group);
-      groupPage.select(row.session.group?.index);
+      const group = groupOf(current);
+      if (!group) return true;
+      groupPage = createGroupPage(group);
+      groupPage.select(current?.group?.index);
     }
     details = false;
     scroll = 0;
@@ -2623,12 +2657,8 @@ export function createDashboard(
 
   // Details of a member step through its group, other details through the list.
   function stepScope() {
-    const row = rows[index];
-    const members = groupPage
-      ? groupPage.group.members.length
-      : row?.kind === "member"
-        ? rows.filter(({ group }) => group?.key === row.group?.key).length - 1
-        : undefined;
+    const members = (groupPage?.group ?? groupOf(currentSession()))?.members
+      .length;
     if (members !== undefined) return members > 1 ? "member" : undefined;
     return rows.filter(({ kind }) => kind !== "group").length > 1
       ? "session"
