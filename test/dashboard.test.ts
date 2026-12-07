@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
-import { createDashboard, type MonitorSession } from "../src/dashboard";
+import {
+  createDashboard,
+  type MonitorSession,
+  queuedCell,
+  queuedMark,
+} from "../src/dashboard";
 import { applyEvent, readEvents } from "../src/events";
+import { projectSession } from "../src/monitor";
 
 const now = new Date(2026, 0, 2, 3, 4, 5).getTime();
 const localTime = new Intl.DateTimeFormat("en-US", {
@@ -29,6 +35,15 @@ const done = {
   startedAt: new Date(2026, 0, 2, 2, 0, 55).toISOString(),
   finishedAt: new Date(2026, 0, 2, 2, 1, 12).toISOString(),
   exitCode: 0,
+} satisfies MonitorSession;
+const queued = {
+  id: "rec-q",
+  target: "example-queue",
+  status: "queued",
+  requestId: "oldest",
+  queuedAt: new Date(now - 125_000).toISOString(),
+  startedAt: new Date(now - 125_000).toISOString(),
+  timing: { slotWaitMs: 0 },
 } satisfies MonitorSession;
 
 function screen() {
@@ -97,12 +112,12 @@ test("draws stacked session sections with local times, working directories, sour
   expect(input).toEqual([done, running]);
 });
 
-test("keeps reading after an unknown session status and shows it outside Finished", async () => {
-  const queued = { id: "rec-q", target: "example-queue", status: "queued" };
+test("projects queued and future watch statuses and renders both outside Finished", async () => {
+  const future = { id: "rec-future", target: "example-watch", status: "next" };
   async function* input() {
     yield Buffer.from(
       [
-        { type: "snapshot", sessions: [queued] },
+        { type: "snapshot", sessions: [queued, future] },
         { type: "status", session: done },
       ]
         .map((event) => JSON.stringify(event))
@@ -111,17 +126,113 @@ test("keeps reading after an unknown session status and shows it outside Finishe
   }
 
   const sessions = new Map<string, MonitorSession>();
-  for await (const event of readEvents(input(), (session) => session)) {
+  for await (const event of readEvents(input(), projectSession)) {
     applyEvent(sessions, event);
   }
 
+  expect(sessions.get(queued.id)).toEqual(queued);
   for (const width of [55, 230]) {
     const [activeRows, finishedRows] = screen()
       .draw([...sessions.values()], width)
       .split("Finished sessions");
-    expect(activeRows).toContain("Active sessions  1");
-    expect(activeRows).toContain(width === 55 ? "que…" : "queued");
+    expect(activeRows).toContain("Active sessions  2");
+    expect(activeRows).toContain(width === 55 ? "WAIT" : queuedCell(queued));
+    expect(activeRows).toMatch(/\bnext\b/);
+    expect(finishedRows).toContain(" 1 ");
     expect(finishedRows).toContain("1 completed");
+    expect(finishedRows).not.toContain("WAIT");
+  }
+});
+
+test("lists oldest queued rows first with blank start and live waiting duration", () => {
+  const record = {
+    ...queued,
+    id: "rec-b",
+    requestId: "youngest",
+    queuedAt: new Date(now - 15_000).toISOString(),
+    queue: { position: 2 },
+  };
+  const { id, target, status } = record;
+  const younger = projectSession({ id, target, status }, record);
+  const ui = createDashboard({
+    columns: ["alias", "status", "started", "duration"],
+  });
+  const draw = (time: number) =>
+    Bun.stripANSI(ui.render([younger, queued, done], "Offline", 92, 22, time));
+  const frame = draw(now);
+  expect(frame.indexOf("oldest")).toBeLessThan(frame.indexOf("youngest"));
+  expect(frame).toMatch(/oldest +[◌o] WAIT +2m 5s/);
+  expect(frame).toMatch(/youngest +[◌o] WAIT #2 +15s/);
+  expect(draw(now + 1000)).toMatch(/oldest +[◌o] WAIT +2m 6s/);
+});
+
+test("starts elapsed time at admission and keeps legacy start and finish times", () => {
+  const admitted = {
+    ...queued,
+    status: "running",
+    runStartedAt: new Date(now - 25_000).toISOString(),
+  };
+  const ui = createDashboard({
+    dateTimeFormat: "en-US",
+    columns: ["alias", "started", "duration"],
+  });
+  const row = (session: MonitorSession) =>
+    selectedRow(Bun.stripANSI(ui.render([session], "Offline", 90, 22, now)));
+  expect(row(admitted)).toContain(local(admitted.runStartedAt));
+  expect(row(admitted)).toMatch(/25s/);
+  expect(
+    row({
+      ...admitted,
+      status: "completed",
+      finishedAt: new Date(now - 5000).toISOString(),
+    }),
+  ).toMatch(/20s/);
+  expect(row(active)).toContain(local(active.startedAt));
+  expect(row(active)).toMatch(/1m 5s/);
+  expect(row(done)).toContain(local(done.startedAt));
+  expect(row(done)).toMatch(/17s/);
+});
+
+test("details use live wait, recorded slot wait and admission time, in that order", () => {
+  const ui = screen();
+  const runStartedAt = new Date(now - 25_000).toISOString();
+  const record = {
+    ...queued,
+    status: "running",
+    runStartedAt,
+    timing: { slotWaitMs: 15_000, queueWaitMs: 333_000 },
+  };
+  const { id, target, status } = record;
+  const session = { id, target, status };
+  ui.draw([queued]);
+  ui.key("right");
+  const waiting = ui.draw([queued], 230);
+  expect(waiting).toMatch(/Queued 3:02:00 AM +Waiting 2m 5s/);
+  expect(waiting).not.toMatch(/Waited|Started/);
+  const admitted = ui.draw([projectSession(session, record)], 230);
+  expect(admitted).toMatch(/Queued 3:02:00 AM +Waited 15s +Started 3:03:40 AM/);
+  expect(admitted).toContain("Duration 25s");
+  const fallback = projectSession(session, {
+    ...record,
+    timing: { queueWaitMs: 333_000 },
+  });
+  expect(ui.draw([fallback], 230)).toContain("Waited 1m 40s");
+});
+
+test("exports the queued cell and falls back to ASCII in a POSIX locale", () => {
+  const previous = process.env.LC_ALL;
+  try {
+    process.env.LC_ALL = "C.UTF-8";
+    expect(queuedMark).toBe("◌");
+    const positioned = { ...queued, queue: { position: 3 } };
+    expect(queuedCell(positioned)).toBe("◌ WAIT #3");
+    expect(queuedCell(positioned, 6)).toBe("◌ WAIT");
+    process.env.LC_ALL = "POSIX";
+    expect(queuedCell(queued)).toBe("o WAIT");
+    expect(screen().draw([queued], 150)).toContain("o WAIT");
+  } finally {
+    if (previous === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = previous;
   }
 });
 
@@ -315,6 +426,13 @@ test("cycles every status while preserving overall totals and explains empty fil
   ui.key("enter");
   ui.key("f");
   expect(ui.draw()).toContain("Status interrupted");
+  ui.key("f");
+  const waiting = ui.draw([queued, active, done]);
+  expect(waiting).toContain("Status queued");
+  expect(waiting).toContain("WAIT");
+  expect(waiting).toContain("1/3 visible");
+  expect(waiting).not.toContain(active.acpSessionId);
+  expect(waiting).not.toContain(done.acpSessionId);
   ui.key("f");
   expect(ui.draw()).not.toContain("visible");
   const empty = ui.draw([]);

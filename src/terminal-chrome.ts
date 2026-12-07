@@ -13,6 +13,7 @@ const tones = {
   value: "1;94",
   focus: "1;4;96",
   running: "96",
+  queued: "34",
   completed: "92",
   failed: "91",
   interrupted: "93",

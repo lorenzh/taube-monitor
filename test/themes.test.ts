@@ -17,7 +17,7 @@ test("loads JSON and YAML from Taube home and isolates malformed or ambiguous th
     await Promise.all(
       Object.entries({
         "mint.yaml":
-          'extends: light\ncolors:\n  accent: "#018274"\n  answer: "#03695d"',
+          'extends: light\ncolors:\n  accent: "#018274"\n  answer: "#03695d"\n  queued: "#123456"',
         "night.json": '{"extends":"dark","colors":{"muted":"#998877"}}',
         "bad.yml": "colors: {accent: invalid}",
         "double.json": '{"colors":{}}',
@@ -30,6 +30,7 @@ test("loads JSON and YAML from Taube home and isolates malformed or ambiguous th
       ...themes.get("light"),
       accent: "#018274",
       answer: "#03695d",
+      queued: "#123456",
     });
     expect(themes.get("night")).toEqual({
       ...themes.get("dark"),
@@ -85,6 +86,8 @@ test("both palettes distinguish session roles without changing the text or its w
       "answer",
       "shortcut",
       "value",
+      "running",
+      "queued",
     ] as const;
     for (const name of ["dark", "light"]) {
       const render = themeRenderer(themes.get(name));
@@ -98,6 +101,9 @@ test("both palettes distinguish session roles without changing the text or its w
       });
       expect(new Set(foregrounds).size).toBe(roles.length);
     }
+    expect(themeRenderer(themes.get("default"))(paint("WAIT", "queued"))).toBe(
+      "\x1b[34mWAIT\x1b[0m",
+    );
   } finally {
     if (original === undefined) delete process.env.NO_COLOR;
     else process.env.NO_COLOR = original;

@@ -47,7 +47,7 @@ An empty live list means no local Taube sessions yet, and the demo shows sample 
 
 ## What you can do
 
-- Find running and finished sessions. Search the list or filter by status, agent, dispatcher or caller. [Session list](docs/terminal-monitor.md#session-list)
+- Find running, queued and finished sessions. Queued rows show `WAIT` and how long they have been waiting. Search the list or filter by status, agent, dispatcher or caller. [Session list](docs/terminal-monitor.md#session-list)
 - Check the session’s caller, working directory and model. [Session details](docs/terminal-monitor.md#session-details)
 - Follow your messages, tool calls, permission decisions and answers in one timeline. Linked runs share one conversation. [Transcript](docs/terminal-monitor.md#read-a-transcript)
 - Ask Taube to stop the selected live run. [Stop a run](docs/terminal-monitor.md#stop-a-run)
