@@ -238,7 +238,7 @@ test("direct and legacy monitor flags require a terminal", () => {
 });
 
 test.skipIf(process.platform === "win32")(
-  "passes the resolved home to live watch and turns commands and runs the demo offline",
+  "passes the resolved home to watch and turns and skips unknown lines live and offline",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "taube-monitor-cli-"));
     try {
@@ -264,7 +264,9 @@ if (args[0] === "--print-home") {
 if (args[1] === "turns") {
   console.log(JSON.stringify({sessionId: args[2], available: true, turns: []}));
 } else {
-  console.log(JSON.stringify({type: "snapshot", sessions: [{id: "synthetic-watch", acpSessionId: "acp-watch", target: "codex", status: "running"}]}));
+  console.log(JSON.stringify({type: "snapshot", sessions: []}));
+  console.log(JSON.stringify({type: "heartbeat"}));
+  console.log(JSON.stringify({type: "status", session: {id: "synthetic-watch", acpSessionId: "acp-watch", target: "codex", status: "running"}}));
 }
 setInterval(() => {}, 1000);
 `,
@@ -383,6 +385,7 @@ setInterval(() => {}, 1000);
             );
           } else {
             for (const value of ready) expect(output).toContain(value);
+            expect(output).not.toContain("Taube watch stopped");
           }
           if (scope) {
             const calls = (await readFile(invocation, "utf8"))

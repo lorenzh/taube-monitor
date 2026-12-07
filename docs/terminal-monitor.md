@@ -169,6 +169,8 @@ JSON uses the same fields. `extends` accepts a built-in name and defaults to `de
 
 Report mode consumes Taube watch events as newline-delimited JSON and prints a summary when the input ends. A snapshot replaces the session list. A status event updates one entry. The report contains session IDs, harnesses and observed statuses.
 
+The live monitor ignores Taube watch lines of unknown types; report mode rejects them.
+
 Use `--dispatcher review` to capture a dispatcher named `review`. Use `--json`
 for JSON output. The report uses Markdown by default and reads from a file
 or standard input.
