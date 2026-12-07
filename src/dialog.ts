@@ -67,19 +67,12 @@ export function stopConfirmation(
 export const permissionReadOnly =
   "Read only. The monitor does not answer permission requests. The caller that dispatched the run decides.";
 
-// Show a permission request as Taube recorded it in the turn journal. The
-// monitor makes no permission-channel calls, so it has no options to offer.
-export function permissionDialog(
-  background: string,
-  columns: number,
-  rows: number,
+function permissionBody(
   event: Permission,
   time: (at?: string | null) => string,
+  inside: number,
 ) {
-  const { width, height } = dialogBounds(columns, rows, 72, rows);
-  const { framed, inside, row, bottom } = terminalFrame(width, height);
-  const controls = "Esc Close";
-  const body = [
+  return [
     ...wrapText(clean(event.description), inside).map((line) =>
       paint(line, "value"),
     ),
@@ -89,20 +82,44 @@ export function permissionDialog(
     "",
     ...wrapText(permissionReadOnly, inside),
   ];
+}
+
+// Show a permission request as Taube recorded it in the turn journal. The
+// monitor makes no permission-channel calls, so it has no options to offer.
+// A long description scrolls: the result carries the clamped offset and the
+// page size for the next key.
+export function permissionDialog(
+  background: string,
+  columns: number,
+  rows: number,
+  event: Permission,
+  time: (at?: string | null) => string,
+  offset = 0,
+) {
+  const { width, height } = dialogBounds(columns, rows, 72, rows);
+  const { framed, inside, row, bottom } = terminalFrame(width, height);
+  const body = permissionBody(event, time, inside);
   const room = Math.max(0, height - 2 - Number(framed));
-  const shown =
-    body.length > room ? [...body.slice(0, room - 1), clip("…", inside)] : body;
+  const scroll = Math.max(0, Math.min(offset, body.length - room));
+  const controls =
+    body.length > room
+      ? `Esc Close  ↑/↓ scroll  PgUp/PgDn page  ${scroll + room}/${body.length}`
+      : "Esc Close";
   const lines =
     inside > 0 && room > 0
       ? [
           rule("Permission request", "", width),
-          ...shown.map(row),
+          ...body.slice(scroll, scroll + room).map(row),
           row(paint(clip(controls, inside), "shortcut")),
           ...(framed ? [bottom()] : []),
         ]
       : [paint(clip("Resize to read or press Esc", width), "title")];
   const bounds = dialogBounds(columns, rows, width, lines.length);
-  return overlayDialog(background, lines.join("\n"), bounds);
+  return {
+    frame: overlayDialog(background, lines.join("\n"), bounds),
+    scroll,
+    page: Math.max(1, room),
+  };
 }
 
 // A wide glyph touching the edge of the dialog cannot be drawn half-visible.

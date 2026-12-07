@@ -1829,6 +1829,9 @@ export function createDashboard(
   let help: ReturnType<typeof createKeyboardHelp> | undefined;
   // The permission request shown read-only over the details.
   let permission: Permission | undefined;
+  // Its scroll offset and the page size of the last frame.
+  let permissionScroll = 0;
+  let permissionPage = 1;
   let scroll = 0;
   let detailPageSize = 1;
   let activeRows = 0;
@@ -1969,6 +1972,7 @@ export function createDashboard(
     reveal(item);
     if (item.permission) {
       permission = item.permission;
+      permissionScroll = 0;
       return;
     }
     if (!expanded.delete(item.key)) expanded.add(item.key);
@@ -2305,11 +2309,30 @@ export function createDashboard(
   }
 
   // Help and the permission dialog take every key while they are open.
+  function permissionKey(key: string) {
+    if (["escape", "enter", "p", "left"].includes(key)) permission = undefined;
+    const steps: Record<string, number> = {
+      up: -1,
+      down: 1,
+      pageup: -permissionPage,
+      pagedown: permissionPage,
+      home: -Number.MAX_SAFE_INTEGER,
+      end: Number.MAX_SAFE_INTEGER,
+    };
+    // The next frame clamps the offset to the description.
+    if (Object.hasOwn(steps, key))
+      permissionScroll = Math.max(0, permissionScroll + steps[key]);
+  }
+
+  // A click closes the permission dialog. The wheel scrolls it.
+  function permissionMouse({ kind }: MonitorMouseEvent) {
+    if (kind === "click") permission = undefined;
+    else permissionKey(kind === "wheelUp" ? "up" : "down");
+  }
+
   function overlayKey(key: string) {
-    if (permission) {
-      if (["escape", "enter", "p", "left"].includes(key))
-        permission = undefined;
-    } else if (help) {
+    if (permission) permissionKey(key);
+    else if (help) {
       if (help.key(key)) help = undefined;
     } else return false;
     return true;
@@ -2421,10 +2444,7 @@ export function createDashboard(
 
   function mouse(event: MonitorMouseEvent) {
     if (options.mouseEnabled === false) return;
-    if (permission) {
-      if (event.kind === "click") permission = undefined;
-      return;
-    }
+    if (permission) return permissionMouse(event);
     if (help) {
       if (help.mouse(event)) help = undefined;
     } else if (!beforeSearch) return pointer(event);
@@ -2965,10 +2985,19 @@ export function createDashboard(
       stopControls,
       reply,
     );
-    if (showHelp && permission)
-      return permissionDialog(background, width, height, permission, (at) =>
-        timestamps.display(at ?? undefined, undefined, true),
+    if (showHelp && permission) {
+      const dialog = permissionDialog(
+        background,
+        width,
+        height,
+        permission,
+        (at) => timestamps.display(at ?? undefined, undefined, true),
+        permissionScroll,
       );
+      permissionScroll = dialog.scroll;
+      permissionPage = dialog.page;
+      return dialog.frame;
+    }
     return showHelp && help
       ? help.render(background, width, height, options)
       : background;

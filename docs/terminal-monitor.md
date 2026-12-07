@@ -259,7 +259,9 @@ Replies need the live monitor. In the demo, the input opens but sends nothing.
 A ⚑ in the status column marks a run with a pending permission request. The
 timeline shows each request as a permission block with its outcome. Select the
 block with ↑/↓ and press Enter, Space or `p` to see the description that Taube
-recorded in the turn journal, the status and the request ID.
+recorded in the turn journal, the status and the request ID. If the
+description is longer than the dialog, ↑/↓, Page Up/Page Down, Home/End and
+the mouse wheel scroll it. Esc closes the dialog.
 
 Permissions are read-only in the monitor. It does not answer them and makes no
 permission-channel calls. The caller that dispatched the run decides.

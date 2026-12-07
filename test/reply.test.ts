@@ -989,6 +989,83 @@ if (argv[0] === "sessions" && argv[1] === "watch") {
   },
 );
 
+// The rows inside the permission dialog, between its title and its controls.
+function permissionWindow(frame: string) {
+  const lines = frame.split("\n");
+  const top = lines.findIndex((line) => line.includes("╭─ Permission request"));
+  const left = lines[top].indexOf("╭─ Permission request");
+  const right = lines[top].indexOf("╮", left);
+  const bottom = lines.findIndex((line, i) => i > top && line[left] === "╰");
+  const inside = lines
+    .slice(top + 1, bottom)
+    .map((line) => line.slice(left + 2, right - 1).trimEnd());
+  return { body: inside.slice(0, -1), controls: inside.at(-1) ?? "" };
+}
+
+test("a long permission description scrolls in full at 50x20", () => {
+  const words = Array.from({ length: 110 }, (_, i) => `step${i + 1}`);
+  const description = `Run ${words.join(" ")} END-OF-DESCRIPTION`;
+  const permissionView = view(running.id, {
+    turns: [
+      {
+        number: 1,
+        startedAt,
+        finishedAt: null,
+        status: "running",
+        stopReason: null,
+        prompt: "Check it.",
+        response: "",
+        events: [
+          {
+            type: "permission",
+            at: startedAt,
+            requestId: "perm-long",
+            description,
+            outcome: "pending",
+            expiresAt: null,
+          },
+        ],
+      },
+    ],
+  });
+  const ui = createDashboard({ dateTimeFormat: "de-DE" });
+  const draw = () =>
+    Bun.stripANSI(ui.render([running], "Offline", 50, 20, now, permissionView));
+  draw();
+  ui.key("enter");
+  draw();
+  ui.key("enter");
+  const first = permissionWindow(draw());
+  expect(first.body.join(" ")).not.toContain("END-OF-DESCRIPTION");
+  expect(first.controls).toContain("↑/↓ scroll");
+  // Step down one row at a time and rebuild everything the dialog shows.
+  const seen = [...first.body];
+  for (let step = 0; step < 60; step++) {
+    ui.key("down");
+    const next = permissionWindow(draw());
+    expect(ui.isHelping()).toBe(true);
+    seen.push(next.body.at(-1) ?? "");
+  }
+  const text = [...new Set(seen)].join(" ").replace(/\s+/g, " ");
+  expect(text).toContain(description);
+  expect(text).toContain("The monitor does not answer permission requests.");
+  // Home, End, pages and the wheel move the same view.
+  ui.key("home");
+  expect(permissionWindow(draw()).body).toEqual(first.body);
+  ui.key("end");
+  const end = permissionWindow(draw());
+  expect(end.body.join(" ")).toContain("decides.");
+  ui.key("pageup");
+  expect(permissionWindow(draw()).body).not.toEqual(end.body);
+  ui.key("pagedown");
+  expect(permissionWindow(draw()).body).toEqual(end.body);
+  ui.mouse({ kind: "wheelUp", x: 10, y: 10 });
+  ui.mouse({ kind: "wheelDown", x: 10, y: 10 });
+  expect(permissionWindow(draw()).body).toEqual(end.body);
+  ui.key("escape");
+  expect(ui.isHelping()).toBe(false);
+});
+
 test.skipIf(process.platform === "win32")(
   "the live monitor replies through a fake Taube and only reads permissions",
   async () => {
