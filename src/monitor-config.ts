@@ -65,6 +65,7 @@ export const commands = {
   callerFilter: "a",
   search: "/",
   clearFilters: "c",
+  copyPath: "copyPath",
   transcriptMode: "m",
   togglePrompt: "p",
   nextPrompt: "tab",
@@ -116,6 +117,7 @@ const defaults: Bindings = {
   callerFilter: ["a"],
   search: ["/"],
   clearFilters: ["c"],
+  copyPath: ["y"],
   transcriptMode: ["m"],
   togglePrompt: ["p"],
   nextPrompt: ["Tab"],
@@ -230,6 +232,7 @@ const shortcutFallbacks = [
   ["togglePrompt", "P"],
   ["nextPrompt", "n"],
   ["callerFilter", "A"],
+  ["copyPath"],
 ] as const;
 
 export function keysForDraft({
@@ -256,9 +259,10 @@ export function keysForDraft({
         .filter(([other]) => other !== action)
         .flatMap(([, keys]) => keys.map(normalizeKey)),
     );
-    const key = [...byAction[action], fallback].find(
-      (key) => !occupied.has(key),
-    );
+    const candidates = fallback
+      ? [...byAction[action], fallback]
+      : byAction[action];
+    const key = candidates.find((key) => !occupied.has(key));
     byAction[action] = key ? [key] : [];
   }
   return byAction;

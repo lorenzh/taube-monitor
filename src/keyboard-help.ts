@@ -49,15 +49,15 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
     ],
   ],
   [
-    "Filters",
+    "List filters",
     [
-      ["statusFilter", "Cycle status filter"],
+      ["statusFilter", "Cycle status filter, including worktree sessions"],
       ["harnessFilter", "Cycle harness"],
       ["dispatcherFilter", "Cycle dispatcher"],
       ["callerFilter", "Cycle caller conversation"],
       [
         "search",
-        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness",
+        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree name or branch",
       ],
       ["clearFilters", "Clear all filters"],
       [["Backspace"], "Erase a character in search"],
@@ -68,6 +68,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
   [
     "Details",
     [
+      ["copyPath", "Copy worktree path"],
       [
         "transcriptMode",
         "Switch between Formatted and Plain in session details",

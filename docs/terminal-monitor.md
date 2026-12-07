@@ -2,7 +2,7 @@
 title: Terminal monitor
 description: Run the terminal monitor, browse sessions, read turns, change settings and export reports.
 tags: [terminal, sessions, settings]
-keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, stop, themes, report]
+keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, stop, themes, report, worktree, clipboard]
 ---
 
 # Terminal monitor
@@ -48,7 +48,11 @@ in its harness (the agent it runs in). **Alias** shows the optional name from Ta
 directory if Taube recorded no root. **Harness** names the target agent.
 
 Use `/` to search or use `f`, `h`, `d` and `a` to filter with the default
-shortcuts. Press `f` to cycle through statuses, including `queued`.
+shortcuts. The status cycle includes `queued` and `worktree`.
+The `worktree` filter shows sessions with a worktree, regardless of status.
+Their **Target cwd** cells show `⑂` and the worktree name.
+If your terminal font lacks `⑂`, start the monitor with `LC_ALL=C` to show `wt:`.
+Search also matches the worktree name and branch.
 The [shortcut table](#keyboard-shortcuts) lists the available filters.
 
 ## Session details
@@ -61,10 +65,27 @@ these fields as follows.
 | Session / run | ACP session, Taube ID and alias |
 | Caller / dispatcher | Caller host, caller ID, caller source and dispatcher |
 | Directories | Project, invocation directory and target working directory |
+| Worktree | Branch, starting commit and ref, changes and worktree state |
 
 On a wide terminal, **Session / run** and **Caller / dispatcher** sit side by side.
 On a narrower terminal they stack. Missing caller and invocation data appear as
 unknown. Times use your local time zone.
+
+For worktree sessions, **Target cwd** shows the full worktree path.
+**Worktree** shows the branch and its starting point. After the run ends, it
+shows `not merged` if Taube reports that state. It shows `removed` if the
+worktree is gone. **Changes** updates from Taube's watch stream as the run
+progresses. It shows `—` before Taube reports a sample.
+**Started with uncommitted changes** means the original checkout had
+uncommitted changes that the worktree did not inherit.
+
+Press `y` in the details to copy the worktree path through OSC 52.
+Your terminal must support clipboard writes through OSC 52.
+Change **Copy path** under **F2 → Shortcuts** in any preset.
+If another action already uses `y`, **Copy path** starts unbound.
+
+If Taube reports session modes, **Session mode** shows the requested and applied
+values. An unknown value appears as `—`.
 
 For queued sessions, details show **Queued** and **Waiting**. After admission,
 they show the run's **Started** time and the time it **Waited** for a slot.
@@ -110,9 +131,10 @@ These keys apply to the default preset.
 | Home / End or ⇧↑ / ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
 | → or click a session | Open its details |
 | ← or Esc | Return to the overview |
-| f / h / d / a | Cycle the status, target harness, dispatcher, or caller conversation filter |
-| / | Search by Taube ID, linked Taube run IDs, ACP ID, alias, caller, dispatcher, or target harness |
-| c | Clear the filters |
+| f / h / d / a | Cycle status, harness, dispatcher or caller filters in the list |
+| / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch |
+| c | Clear the filters in the list |
+| y | Copy the worktree path from the session details |
 | m | Toggle formatted and plain prompts and answers |
 | Enter / Space | Open session details or toggle the focused item |
 | p or click an expandable item | Toggle a long message or tool group |

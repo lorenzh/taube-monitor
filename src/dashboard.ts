@@ -33,6 +33,28 @@ import {
 } from "./timestamp-display.ts";
 import { groupConversations, type Transcript } from "./turns.ts";
 
+export type WorktreeChanges = {
+  exists: boolean;
+  merged: boolean | null;
+  commits: number | null;
+  files: number | null;
+  added: number | null;
+  removed: number | null;
+  uncommitted: number | null;
+};
+
+type Worktree = {
+  path: string;
+  branch: string;
+  base: string;
+  baseRef: string | null;
+  dirtyAtStart: boolean;
+  rootSessionId: string;
+  changesSeq: number;
+  changes: WorktreeChanges | null;
+  changesError?: string;
+};
+
 export type MonitorSession = Session & {
   acpSessionId?: string;
   resumedFromSessionId?: string;
@@ -46,6 +68,8 @@ export type MonitorSession = Session & {
     | { host: string; conversationId: string; source?: string }
     | { host?: undefined; conversationId?: undefined; source: "unknown" };
   cwd?: string;
+  worktree?: Worktree;
+  sessionMode?: { requested: string | null; applied: string | null };
   contextWindow?: { used: number; size: number };
   startedAt?: string;
   queuedAt?: string;
@@ -60,7 +84,7 @@ export type MonitorSession = Session & {
   effort?: string;
 };
 
-const statusFilters = ["all", ...statuses, "queued"] as const;
+const statusFilters = ["all", ...statuses, "queued", "worktree"] as const;
 function tail(text: string, width: number) {
   const segments = graphemes.segment(text);
   let end = text.length;
@@ -207,6 +231,45 @@ function clipPath(value: string, width: number) {
   return widthOf(value) <= width ? value : `…${tail(value, width - 1)}`;
 }
 
+function asciiLocale() {
+  const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG;
+  return locale === "C" || locale === "POSIX";
+}
+
+function worktreeMark() {
+  return asciiLocale() ? "wt:" : "⑂";
+}
+
+function worktreeName(path: string) {
+  return clean((path.startsWith("/") ? posix : win32).basename(path));
+}
+
+export function worktreeLabel(session: MonitorSession) {
+  if (session.worktree)
+    return `${worktreeMark()} ${worktreeName(session.worktree.path)}`;
+}
+
+function matchesSearch(session: MonitorSession, needle: string) {
+  if (!needle) return true;
+  const tree = session.worktree;
+  return [
+    session.id,
+    ...(session.conversationRunIds ?? []),
+    session.acpSessionId,
+    session.requestId,
+    session.dispatcher,
+    session.target,
+    callerName(session),
+    tree?.branch,
+    tree && worktreeName(tree.path),
+  ].some((value) =>
+    clean(value ?? "")
+      .normalize("NFC")
+      .toLowerCase()
+      .includes(needle),
+  );
+}
+
 const minimumWidths = {
   started: 7,
   finished: 8,
@@ -224,24 +287,31 @@ const minimumWidths = {
 } as const;
 type ColumnSize = [ColumnName, number];
 
-function defaultPriority(width: number): ColumnSize[] {
-  const modelColumns: ColumnSize[] = [
-    ["model", width >= 76 ? 12 : 9],
-    ["effort", minimumWidths.effort],
-  ];
-  return [
+function defaultPriority(width: number, hasWorktrees: boolean): ColumnSize[] {
+  const effort: ColumnSize = ["effort", minimumWidths.effort];
+  const project: ColumnSize = ["project", 7];
+  const dispatcher: ColumnSize = ["dispatcher", 10];
+  const finished: ColumnSize = ["finished", width >= 88 ? 8 : 5];
+  const priority: ColumnSize[] = [
     ["session", width >= 60 && width < 64 ? minimumWidths.session : 10],
     ["status", width >= 100 ? 13 : width >= 76 ? 11 : 4],
     ["harness", 7],
-    ...(width >= 42 ? modelColumns : []),
-    ["project", 7],
+  ];
+  if (width >= 42) priority.push(["model", width >= 76 ? 12 : 9]);
+  if (!hasWorktrees) {
+    if (width >= 42) priority.push(effort);
+    priority.push(project);
+  }
+  priority.push(
     ["alias", 13],
     ["duration", 8],
     ["started", width >= 88 ? 7 : 5],
-    ["finished", width >= 88 ? 8 : 5],
-    ["dispatcher", 10],
-    ["directory", 9],
-  ];
+  );
+  // Give the worktree label space before optional metadata at mockup widths.
+  if (hasWorktrees)
+    priority.push(["directory", 14], dispatcher, finished, project, effort);
+  else priority.push(finished, dispatcher, ["directory", 9]);
+  return priority;
 }
 
 function reserveColumnSpace(
@@ -302,10 +372,11 @@ function columnSizes(
   gap: number,
   timestamps: TimestampDisplay,
   showDates: boolean,
+  hasWorktrees: boolean,
 ) {
   const priority = names
     ? names.map((name): ColumnSize => [name, minimumWidths[name]])
-    : defaultPriority(width);
+    : defaultPriority(width, hasWorktrees);
   let room = Math.max(1, width - 2);
   const sizes: ColumnSize[] = [];
   for (const [name, minimum] of priority) {
@@ -331,8 +402,7 @@ const waiting = "WAIT";
 
 export function queuedCell(session: MonitorSession, width = Infinity) {
   if (width < 6) return waiting;
-  const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG;
-  const mark = locale === "C" || locale === "POSIX" ? "o" : queuedMark;
+  const mark = asciiLocale() ? "o" : queuedMark;
   const label = `${mark} ${waiting}`;
   const position = session.queue?.position;
   if (position === undefined) return label;
@@ -361,9 +431,17 @@ function sessionColumns(
   timestamps: TimestampDisplay,
   today: number,
   showDates: boolean,
+  hasWorktrees: boolean,
 ) {
   const gap = width >= 100 ? 2 : 1;
-  const sizes = columnSizes(width, names, gap, timestamps, showDates);
+  const sizes = columnSizes(
+    width,
+    names,
+    gap,
+    timestamps,
+    showDates,
+    hasWorktrees,
+  );
   return {
     focusColumn: sizes.find(([name]) => name === "session")?.[0] ?? sizes[0][0],
     columns: sizes.map(([name, cells]) =>
@@ -469,8 +547,12 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 10 ? "Target cwd" : "Cwd",
-        value: (s) => clean(s.cwd ?? "") || "—",
-        fit: clipPath,
+        value: (s) => {
+          const label = worktreeLabel(s);
+          return label === undefined
+            ? clipPath(clean(s.cwd ?? "") || "—", cells)
+            : clip(label, cells);
+        },
       };
   }
 }
@@ -756,11 +838,40 @@ function contextSummary(
 
 type DetailField = readonly [string, string | number | undefined, Tone?];
 
+export function changesText(changes: WorktreeChanges | null) {
+  if (!changes) return "—";
+  const { files, added, removed, commits, uncommitted } = changes;
+  const count = (value: number | null, sign = "") =>
+    value === null ? "—" : sign + value;
+  const pending =
+    uncommitted === 0 ? "clean" : `${count(uncommitted)} uncommitted`;
+  return `${count(files)} files ${count(added, "+")} ${count(removed, "−")} · ${count(commits)} ${commits === 1 ? "commit" : "commits"} · ${pending}`;
+}
+
+export function worktreeRows(session: MonitorSession): DetailField[] {
+  const tree = session.worktree;
+  if (!tree) return [];
+  const baseRef = tree.baseRef === null ? "" : ` (${tree.baseRef})`;
+  const removed = tree.changes?.exists === false ? " · removed" : "";
+  const unmerged =
+    isFinished(session.status) && tree.changes?.merged === false
+      ? " · not merged"
+      : "";
+  const branch = `${worktreeMark()} ${tree.branch} from ${tree.base.slice(0, 7)}${baseRef}${unmerged}${removed}`;
+  const rows: DetailField[] = [
+    ["Branch", branch],
+    ["Changes", changesText(tree.changes)],
+  ];
+  if (tree.changesError) rows.push(["", tree.changesError, "edge"]);
+  if (tree.dirtyAtStart) rows.push(["", "Started with uncommitted changes"]);
+  return rows;
+}
+
 function directoryFields(session: MonitorSession): DetailField[] {
   const paths = [
     ["Project", session.dispatcherProject ?? session.dispatcherCwd],
     ["Invocation cwd", session.dispatcherCwd],
-    ["Target cwd", session.cwd],
+    ["Target cwd", session.worktree?.path ?? session.cwd],
   ] as const;
   const directories: { labels: string[]; path: string | undefined }[] = [];
   for (const [label, path] of paths) {
@@ -788,7 +899,7 @@ function detailFields(
 ) {
   return entries.flatMap(([label, value, role]) => {
     if (value === undefined) return [];
-    const prefix = `${label.padEnd(labelWidth)} `;
+    const prefix = label ? `${label.padEnd(labelWidth)} ` : "";
     const rows = wrapText(prefix + clean(String(value)), columns);
     // Wrap plain text first so controls never consume cells or split a grapheme.
     if (rows[0].startsWith(prefix)) {
@@ -901,8 +1012,23 @@ function detailRunFields(
   ] as const;
   return [
     ...inlineDetailFields(harness, width),
+    ...sessionModeRows(session, width),
     ...inlineDetailFields(status, width),
   ];
+}
+
+function sessionModeRows(session: MonitorSession, width: number) {
+  if (!session.sessionMode) return [];
+  const { requested, applied } = session.sessionMode;
+  return detailFields(
+    [
+      [
+        "Session mode",
+        `Requested ${requested ?? "—"} · Applied ${applied ?? "—"}`,
+      ],
+    ],
+    width,
+  );
 }
 
 function detailMetadata(
@@ -956,6 +1082,8 @@ function detailMetadata(
             width >= 28 ? 13 : 0,
           ),
         ];
+  const worktree = worktreeRows(session);
+  const directoryLabelWidth = width >= 32 ? 14 : 0;
   return [
     ...contextSummary(session.contextWindow, width),
     ...identification,
@@ -963,8 +1091,11 @@ function detailMetadata(
       "Directories",
       directoryFields(session),
       width,
-      width >= 32 ? 14 : 0,
+      directoryLabelWidth,
     ),
+    ...(worktree.length
+      ? ["", ...detailGroup("Worktree", worktree, width, directoryLabelWidth)]
+      : []),
     "",
     ...detailRunFields(session, width, now, timestamps, today),
     "",
@@ -1011,6 +1142,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     width: number,
     expandable: boolean,
     sessions: boolean,
+    worktree: boolean,
   ) {
     const back = `${primary("back")} back`;
     navigation.push(
@@ -1028,6 +1160,8 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       );
     offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
     offer(filters, modeHint);
+    if (worktree && primary("copyPath"))
+      offer(filters, `${primary("copyPath")} copy path`);
     const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
       .filter(Boolean)
       .join("/");
@@ -1043,6 +1177,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     expandable: boolean,
     canStop: boolean,
     sessions = false,
+    worktree = false,
   ) {
     const navigation: string[] = [];
     const filters: string[] = [];
@@ -1075,6 +1210,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         width,
         expandable,
         sessions,
+        worktree,
       );
     offer(tools, quitHint, true);
     if (view === "overview")
@@ -1123,7 +1259,10 @@ type StopControls = {
   message: (run: MonitorSession | undefined) => string | undefined;
 };
 
-export function createDashboard(options: DashboardOptions = {}) {
+export function createDashboard(
+  options: DashboardOptions = {},
+  writeClipboard?: (sequence: string) => void,
+) {
   let guide = keyboardGuide(options);
   let timestamps = createTimestampDisplay(options.dateTimeFormat);
   let settingsFooter: { row: number; column: number } | undefined;
@@ -1137,6 +1276,7 @@ export function createDashboard(options: DashboardOptions = {}) {
   }
   let previousSnapshot: MonitorSession[] | undefined;
   let ordered: MonitorSession[] = [];
+  let hasWorktrees = false;
   let visible: MonitorSession[] = [];
   let dateColumns:
     | { sessions: MonitorSession[]; day: number; show: boolean }
@@ -1285,26 +1425,17 @@ export function createDashboard(options: DashboardOptions = {}) {
 
   function refresh() {
     const needle = clean(query).normalize("NFC").toLowerCase();
+    const status = statusFilters[statusIndex];
     visible = ordered.filter(
       (s) =>
-        (!statusIndex || s.status === statusFilters[statusIndex]) &&
+        (status === "all" ||
+          (status === "worktree"
+            ? s.worktree !== undefined
+            : s.status === status)) &&
         (harness === undefined || s.target === harness) &&
         (dispatcher === undefined || s.dispatcher === dispatcher) &&
         (caller === undefined || callerName(s) === caller) &&
-        (!needle ||
-          [
-            s.id,
-            ...(s.conversationRunIds ?? []),
-            s.acpSessionId,
-            s.requestId,
-            s.dispatcher,
-            s.target,
-            callerName(s),
-          ].some(
-            (v) =>
-              v !== undefined &&
-              clean(v).normalize("NFC").toLowerCase().includes(needle),
-          )),
+        matchesSearch(s, needle),
     );
     const firstFinished = visible.findIndex((s) => isFinished(s.status));
     const split = firstFinished < 0 ? visible.length : firstFinished;
@@ -1436,16 +1567,26 @@ export function createDashboard(options: DashboardOptions = {}) {
 
   function detailKey(key: string) {
     if (!details) return false;
-    if (key === "enter" || key === "p") {
-      if (detailSessionId === selectedId)
-        toggle(items.find((item) => item.key === focus));
-      return true;
+    switch (key) {
+      case "enter":
+      case "p":
+        if (detailSessionId === selectedId)
+          toggle(items.find((item) => item.key === focus));
+        return true;
+      case "m":
+        mode = mode === "Formatted" ? "Plain" : "Formatted";
+        return true;
+      case "copyPath": {
+        const path = visible[index]?.worktree?.path;
+        if (path)
+          writeClipboard?.(
+            `\x1b]52;c;${Buffer.from(path).toString("base64")}\x07`,
+          );
+        return true;
+      }
+      default:
+        return false;
     }
-    if (key === "m") {
-      mode = mode === "Formatted" ? "Plain" : "Formatted";
-      return true;
-    }
-    return false;
   }
 
   function filterKey(key: string) {
@@ -1488,7 +1629,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       visible.length
     ) {
       details = true;
-    } else if (!filterKey(key)) return;
+    } else if (details || !filterKey(key)) return;
     scroll = 0;
     if (!details && detailSessionId !== undefined) resetDetailSession();
   }
@@ -1577,6 +1718,7 @@ export function createDashboard(options: DashboardOptions = {}) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
       ordered = groupConversations(sessions).sort(sessionOrder);
+      hasWorktrees = ordered.some((session) => session.worktree !== undefined);
       refresh();
     }
     sessionRows.clear();
@@ -1863,6 +2005,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         timestamps,
         today,
         showSessionDates(today),
+        hasWorktrees,
       ),
       headers: capacity >= 8 && inside >= 14,
       filtered: hasAppliedFilter,
@@ -1908,6 +2051,7 @@ export function createDashboard(options: DashboardOptions = {}) {
       items.some((item) => item.expandable),
       stopControls?.canStop(selected) ?? false,
       visible.length > 1,
+      selected?.worktree !== undefined,
     );
     if (bar.backWidth) backRow = lines.length + 1;
     backWidth = bar.backWidth;

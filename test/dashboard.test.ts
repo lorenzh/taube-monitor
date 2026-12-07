@@ -434,6 +434,8 @@ test("cycles every status while preserving overall totals and explains empty fil
   expect(waiting).not.toContain(active.acpSessionId);
   expect(waiting).not.toContain(done.acpSessionId);
   ui.key("f");
+  expect(ui.draw()).toContain("Status worktree");
+  ui.key("f");
   expect(ui.draw()).not.toContain("visible");
   const empty = ui.draw([]);
   expect(empty).toContain("No active sessions");
@@ -1224,8 +1226,8 @@ test("uses a second shortcut column when the dialog is wide enough", () => {
   ui.key("?");
   const draw = (width: number) =>
     Bun.stripANSI(ui.render([], "Offline", width, 34, now));
-  expect(draw(110)).toMatch(/Navigation +Filters/);
-  expect(draw(70)).not.toMatch(/Navigation +Filters/);
+  expect(draw(110)).toMatch(/Navigation +List filters/);
+  expect(draw(70)).not.toMatch(/Navigation +List filters/);
 });
 
 test("centers Help over a live dashboard and isolates the background controls", () => {
