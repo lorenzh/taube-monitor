@@ -102,6 +102,28 @@ Enter opens the selected session. Press `←` to return to the same member
 and view, then `←` again to return to the list. All presets bind `switchView`
 to `t`. If another action already uses `t`, assign a key in **F2 → Shortcuts**.
 
+### Member sessions
+
+The session details of a group member show where the session belongs. The
+section title is a breadcrumb such as `Group cmp-parser › claude › Session
+details`. **Session / run** adds the group and the member position, such as
+`cmp-parser · member 2 of 4`. A member with a worktree also shows the worktree
+and its branch below the session block. The first prompt is the brief that all
+members received. Its time line ends with `· group brief`. A session without a
+group looks as before.
+
+In a member session, Shift+Left and Shift+Right open the previous or next
+member in dispatch order. They stop at the first and last member. Outside a
+group they step through the filtered session list.
+
+Opened from group details, the key line reads `← back to cmp-parser`, and `←`
+returns to the group details in the same view with the stepped-to member
+selected. Opened from the list, `←` returns to the list. Press `g` to open the
+group details of the member session from either place. The vim preset uses
+`o`, because `g` jumps to the first line there. If another action already uses
+the preset's key, **Open group** (`openGroup`) starts unbound. Assign a key in
+**F2 → Shortcuts**.
+
 In a live group, press F3 and confirm with Enter to stop its active members.
 The monitor refreshes the group and requests a stop for each current running
 or queued run using its recorded dispatcher. The page shows failures by
@@ -190,11 +212,12 @@ These keys apply to the default preset.
 | / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch, group name or member label |
 | c | Clear the filters and the view in the list |
 | y | Copy the worktree path from the session details |
+| g | Open the group details of a member session (vim: o) |
 | m | Toggle formatted and plain prompts and answers |
 | Enter / Space | Open group or session details, or toggle the focused item |
 | p or click an expandable item | Toggle a long message or tool group |
 | Tab / Shift+Tab | Jump to your next or previous message, wrapping at either end |
-| ⇧← / ⇧→ | Select the previous or next Compare member, or step through the filtered session list |
+| ⇧← / ⇧→ | Select the previous or next Compare member, step through the members of a member session without wrapping, or step through the filtered session list |
 | F2 | Open the settings dialog |
 | F3 or click **F3 Stop** | Ask to stop the selected live run. In group details, F3 asks to stop the group |
 | ? | Open keyboard help for the active shortcuts |
