@@ -20,6 +20,9 @@ bun test
 bun run demo
 ```
 
+Biome limits cognitive complexity to 15 per function. If a function exceeds the
+limit, split it into smaller functions. Keep the rule free of suppressions.
+
 For terminal layout changes, check the monitor in a real TTY at narrow and wide
 sizes. Run `bun src/cli.ts --demo` for the interactive demo. For Claude Code plugin
 changes, see the [plugin checks](docs/development.md#claude-code-plugin-checks).
