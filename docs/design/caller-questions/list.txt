@@ -13,4 +13,4 @@
 │   acp-doc-03  readme-check   docs     grok     ✓ completed   —                      —              9:10 PM   1m 0s     ⑂ docs-pass       │
 │                                                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-↑/↓ move  → details  │  / search  f status  h harness  d dispatcher  a caller  N notes                  q quit  ? help  F3 Stop  F2 settings
+↑/↓ move  → details  │  / search  f status  h harness  d dispatcher  a caller                           q quit  ? help  F3 Stop  F2 settings

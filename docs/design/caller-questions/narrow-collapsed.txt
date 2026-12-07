@@ -25,6 +25,10 @@
 │ Duration 8m 05s   Started 9:21:08 PM                                                   │
 │ Progress validate · 4/7 · 9:29:06 PM   Note date fallback                              │
 │                                                                                        │
+│ 9:22:10 PM                                                                             │
+│ ▸ ? Should validation errors abort the import, or be collected and reported at the en… │
+│     → A Collect all errors and report them at… · auto-applied, no answer by 9:25:10 PM │
+│                                                                                        │
 │ 9:25:12 PM                                                                             │
 │ ▸ 3 tool calls · 3 ✓ · 1m 04s                                                          │
 │                                                                                        │
@@ -34,10 +38,6 @@
 │ › 9:26:41 PM                                                                           │
 │ ▸ ? Should the validator reject non-ISO dates, or accept them and normalise to ISO 86… │
 │     → B Accept and normalise to ISO 8601 · sample-caller 9:29:03 PM · 1 file           │
-│                                                                                        │
-│ 9:29:05 PM                                                                             │
-│ ✎ Note #6 · dates · Validator accepts non-ISO dates and normalises them; one warning   │
-│ per date.                                                                              │
 │                                                                                        │
 │ 9:29:06 PM                                                                             │
 │ ▸ 3 tool calls · running: Edit src/parser/validate.ts · 12s                            │

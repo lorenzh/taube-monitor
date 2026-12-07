@@ -19,6 +19,9 @@
 │ Status running   Duration 8m 05s   Started 9:21:08 PM                                                                                    │
 │ Progress validate · 4/7 · 9:29:06 PM   Note date fallback                                                                                │
 │                                                                                                                                          │
+│ 9:25:12 PM                                                                                                                               │
+│ ▸ 3 tool calls · 3 ✓ · 1m 04s                                                                                                            │
+│                                                                                                                                          │
 │ 9:26:30 PM                                                                                                                               │
 │ ◇ Progress validate · 3/7 · dates in two callers need a decision                                                                         │
 │                                                                                                                                          │
@@ -52,11 +55,8 @@
 │   At         9:29:03 PM · 2m 22s after the question                                                                                      │
 │   Delivery   ask_caller tool result (the agent was waiting)                                                                              │
 │                                                                                                                                          │
-│ 9:29:05 PM                                                                                                                               │
-│ ✎ Note #6 · dates · Validator accepts non-ISO dates and normalises them; one warning per date.                                           │
-│                                                                                                                                          │
 │ 9:29:06 PM                                                                                                                               │
 │ ▸ 3 tool calls · running: Edit src/parser/validate.ts · 12s                                                                              │
 │                                                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  ⇧Tab/Tab message  │  b brief  N notes  m mode      q quit  ? help  F3 Stop  F2 settings
+← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  ⇧Tab/Tab message  │  b brief  m mode  y copy path  q quit  ? help  F3 Stop  F2 settings

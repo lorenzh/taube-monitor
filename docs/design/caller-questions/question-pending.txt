@@ -41,4 +41,4 @@
 │     pending                                                                                                                              │
 │                                                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  ⇧Tab/Tab message  │  b brief  N notes  m mode      q quit  ? help  F3 Stop  F2 settings
+← back  Enter/Space toggle  ⇧←/⇧→ session  ↑/↓ item  ⇧Tab/Tab message  │  b brief  m mode  y copy path  q quit  ? help  F3 Stop  F2 settings
