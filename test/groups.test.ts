@@ -1466,3 +1466,55 @@ test("the member worktree row comes from the shared worktree presentation", asyn
     location.mockRestore();
   }
 });
+
+test.each(["wait-", "worker-slot-"])(
+  "the Compare bar never clips the selected queued %s label or its count from 70 to 130 columns",
+  async (prefix) => {
+    const sessions = await watched(
+      Array.from({ length: 8 }, (_, i) =>
+        member({
+          label: `${prefix}${i + 1}`,
+          index: i + 1,
+          size: 8,
+          target: "codex",
+          status: i < 3 ? "running" : "queued",
+          model: "example-live",
+          effort: "medium",
+        }),
+      ),
+    );
+    const { ui, draw } = memberScreen();
+    draw(sessions);
+    ui.key("enter");
+    ui.key("switchView");
+    ui.key("nextsession");
+    ui.key("nextsession");
+    ui.key("enter");
+    for (let i = 0; i < 5; i++) ui.key("nextsession");
+    draw(sessions);
+    expect(ui.inspectedSessionId()).toBe(`cmp-parser-local-${prefix}8`);
+    ui.key("left");
+    const name = (n: number) => `${prefix}${n}`;
+    for (let width = 70; width <= 130; width++) {
+      const frame = draw(sessions, width, 20);
+      const bar =
+        lineWith(frame, "side by side") || lineWith(frame, "[◌]") || frame;
+      const context = `${width} columns: ${bar}`;
+      expect(bar, context).toContain(`[${name(8)}] queued`);
+      expect(bar, context).not.toContain("…");
+      const listed = [4, 5, 6, 7].filter((n) =>
+        bar.includes(`${name(n)} queued`),
+      ).length;
+      if (listed < 4)
+        expect(bar, context).toContain(
+          `[${name(8)}] queued, +${4 - listed} more`,
+        );
+    }
+    // The 78-column case of the review keeps the count whole.
+    expect(lineWith(draw(sessions, 78, 20), "[◌]")).toMatch(
+      new RegExp(
+        `\\[${name(8)}\\] queued(, \\+\\d more)?  ● ● ● ◌ ◌ ◌ ◌ \\[◌\\]`,
+      ),
+    );
+  },
+);

@@ -384,8 +384,9 @@ function narrowBar(
       : `◀ ${tabs} ▶`;
   const waits = selected !== undefined && waiting.includes(selected);
   if (waits && shown.length) {
-    const own = `[${label(selected)}] queued`;
-    if (widthOf(`◀ ${tabs} ▶ · ${own}${tail}`) > width) names = "";
+    // The shortest queued text: the selected name and the overflow count.
+    const least = queuedNames(waiting, selected, 0);
+    if (widthOf(`◀ ${tabs} ▶ · ${least}${tail}`) > width) names = "";
     else names = `◀ ${tabs} ▶`;
   }
   const room = width - widthOf(tail) - (names ? widthOf(names) + 3 : 0);
