@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.1
+
+<!-- release-pr patch d2cf7edf0800d11b9f45b4b42c046decdcc4e9f2 cea71b0c7d53c8c29d8794e549e9d3780220153c -->
+
+## Bug fixes
+
+- **monitor** · skip unknown watch events during live and offline playback \(#63\) (9ca9d413)
+- **timeline** · trim trailing blank rows before counting prompt lines \(#64\) (1c2ece41)
+
+## Documentation
+
+- **design** · add the workflow screen mockups \(#62\) (591b587c)
+- clarify monitor modes, reports and plugin controls \(#65\) (d2cf7edf)
+
 ## 0.8.0
 
 <!-- release-pr minor 97e46c3fb638f2c980ad3226b2101855d76336df 6fa2188cb5f6f18b77c79e95dfa10a4eb21bea70 -->
