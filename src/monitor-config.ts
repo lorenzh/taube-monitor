@@ -30,6 +30,7 @@ export const columnNames = [
   "status",
   "model",
   "effort",
+  "progress",
   "dispatcher",
   "caller",
   "started",
@@ -65,6 +66,7 @@ export const commands = {
   callerFilter: "a",
   search: "/",
   clearFilters: "c",
+  viewFilter: "viewFilter",
   copyPath: "copyPath",
   transcriptMode: "m",
   togglePrompt: "p",
@@ -117,6 +119,7 @@ const defaults: Bindings = {
   callerFilter: ["a"],
   search: ["/"],
   clearFilters: ["c"],
+  viewFilter: ["w"],
   copyPath: ["y"],
   transcriptMode: ["m"],
   togglePrompt: ["p"],
@@ -233,6 +236,7 @@ const shortcutFallbacks = [
   ["nextPrompt", "n"],
   ["callerFilter", "A"],
   ["copyPath"],
+  ["viewFilter"],
 ] as const;
 
 export function keysForDraft({
