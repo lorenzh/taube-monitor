@@ -61,6 +61,26 @@ function timestamp(value: unknown) {
     : undefined;
 }
 
+function nonnegativeInteger(value: unknown) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+    return value;
+}
+
+function queueFields(record: Record<string, unknown>) {
+  const slotWaitMs = isObject(record.timing)
+    ? nonnegativeInteger(record.timing.slotWaitMs)
+    : undefined;
+  const position = isObject(record.queue)
+    ? nonnegativeInteger(record.queue.position)
+    : undefined;
+  return {
+    queuedAt: timestamp(record.queuedAt),
+    runStartedAt: timestamp(record.runStartedAt),
+    timing: slotWaitMs === undefined ? undefined : { slotWaitMs },
+    queue: position === undefined ? undefined : { position },
+  };
+}
+
 function selectionText(value: unknown) {
   return clean(terminalText(value) ?? "").trim() || undefined;
 }
@@ -102,6 +122,7 @@ export function projectSession(
   const confirmedModel = selectionText(confirmed.model);
   const model = selectionText(record.reportedModel) ?? confirmedModel;
   const details = {
+    ...queueFields(record),
     acpSessionId: terminalText(record.acpSessionId),
     resumedFromSessionId:
       typeof record.resumedFromSessionId === "string"

@@ -93,6 +93,17 @@ test("reads stdin, replaces scope, and keeps only the latest record per ID", () 
   });
 });
 
+test("reports a queued session in the total without counting it as finished", () => {
+  const session = { id: "demo-wait", target: "draft", status: "queued" };
+  const result = run(["--json"], JSON.stringify({ type: "status", session }));
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toStrictEqual({
+    total: 1,
+    counts: { running: 0, completed: 0, failed: 0, interrupted: 0 },
+    sessions: [session],
+  });
+});
+
 test("renders Markdown headings and protects its table cells", () => {
   const result = run(
     [],

@@ -48,6 +48,10 @@ export type MonitorSession = Session & {
   cwd?: string;
   contextWindow?: { used: number; size: number };
   startedAt?: string;
+  queuedAt?: string;
+  runStartedAt?: string;
+  timing?: { slotWaitMs?: number };
+  queue?: { position: number };
   finishedAt?: string;
   exitCode?: number;
   model?: string;
@@ -56,7 +60,7 @@ export type MonitorSession = Session & {
   effort?: string;
 };
 
-const statusFilters = ["all", ...statuses] as const;
+const statusFilters = ["all", ...statuses, "queued"] as const;
 function tail(text: string, width: number) {
   const segments = graphemes.segment(text);
   let end = text.length;
@@ -122,16 +126,25 @@ function searchPrompt(query: string, width: number, shortcut: string) {
   return clip(`${prefix}${value}▏${hint}`, width);
 }
 
-function elapsed(session: MonitorSession, now: number) {
-  const end =
-    session.status === "running" ? now : Date.parse(session.finishedAt ?? "");
-  const seconds = Math.floor(
-    (end - Date.parse(session.startedAt ?? "")) / 1000,
-  );
+function duration(ms: number) {
+  const seconds = Math.floor(ms / 1000);
   if (!Number.isFinite(seconds) || seconds < 0) return "—";
   const minutes = Math.floor(seconds / 60);
   if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+}
+
+function runStart(session: MonitorSession) {
+  if (session.status === "queued") return;
+  return session.runStartedAt ?? session.startedAt;
+}
+
+function elapsed(session: MonitorSession, now: number) {
+  if (session.status === "queued")
+    return duration(now - Date.parse(session.queuedAt ?? ""));
+  const end =
+    session.status === "running" ? now : Date.parse(session.finishedAt ?? "");
+  return duration(end - Date.parse(runStart(session) ?? ""));
 }
 
 function finishTime(session: MonitorSession) {
@@ -140,12 +153,25 @@ function finishTime(session: MonitorSession) {
 }
 
 function isFinished(status: string) {
-  return isKnownStatus(status) && status !== "running";
+  return (
+    status === "completed" || status === "failed" || status === "interrupted"
+  );
+}
+
+function queuedTime(session: MonitorSession) {
+  const stamp = Date.parse(session.queuedAt ?? "");
+  return Number.isFinite(stamp) ? stamp : Infinity;
 }
 
 function sessionOrder(a: MonitorSession, b: MonitorSession) {
   const group = Number(isFinished(a.status)) - Number(isFinished(b.status));
   if (group) return group;
+  const queue = Number(a.status === "queued") - Number(b.status === "queued");
+  if (queue) return queue;
+  if (a.status === "queued") {
+    const oldest = queuedTime(a) - queuedTime(b);
+    if (oldest) return oldest;
+  }
   if (isFinished(a.status)) {
     const newest = finishTime(b) - finishTime(a);
     if (newest) return newest;
@@ -300,6 +326,20 @@ function columnSizes(
   return sizes;
 }
 
+export const queuedMark = "◌";
+const waiting = "WAIT";
+
+export function queuedCell(session: MonitorSession, width = Infinity) {
+  if (width < 6) return waiting;
+  const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG;
+  const mark = locale === "C" || locale === "POSIX" ? "o" : queuedMark;
+  const label = `${mark} ${waiting}`;
+  const position = session.queue?.position;
+  if (position === undefined) return label;
+  const withPosition = `${label} #${position}`;
+  return widthOf(withPosition) <= width ? withPosition : label;
+}
+
 const statusMarks = {
   running: "●",
   completed: "✓",
@@ -355,7 +395,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 7 ? "Started" : "Start",
-        value: (s) => time(s.startedAt),
+        value: (s) => (s.status === "queued" ? "" : time(runStart(s))),
       };
     case "finished":
       return {
@@ -410,10 +450,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
-        value: (s) =>
-          cells < 11 && isKnownStatus(s.status)
-            ? shortStatus[s.status]
-            : clean(s.status),
+        value: (s) => statusLabel(s, cells),
       };
     case "model":
       return {
@@ -438,14 +475,29 @@ function sessionColumn(
   }
 }
 
+function statusLabel(session: MonitorSession, width: number) {
+  const { status } = session;
+  if (status === "queued") return queuedCell(session, width);
+  return width < 11 && isKnownStatus(status)
+    ? shortStatus[status]
+    : clean(status);
+}
+
+function statusTone(status: string) {
+  if (status === "queued" || isKnownStatus(status)) return status;
+}
+
 function statusText(
   status: MonitorSession["status"],
   text: string,
   marked = false,
   focused = false,
 ) {
-  const known = isKnownStatus(status) ? status : undefined;
-  const value = marked && known ? `${statusMarks[known]} ${text}` : text;
+  const known = statusTone(status);
+  const value =
+    marked && known && known !== "queued"
+      ? `${statusMarks[known]} ${text}`
+      : text;
   const tone = focused ? "focus" : known;
   return tone ? paint(value, tone) : value;
 }
@@ -792,6 +844,32 @@ function inlineDetailFields(entries: readonly DetailField[], width: number) {
   return rows;
 }
 
+function queueDetailFields(
+  session: MonitorSession,
+  now: number,
+  time: (stamp?: string) => string | undefined,
+) {
+  const queued = time(session.queuedAt);
+  if (session.status === "queued")
+    return [
+      ["Queued", queued],
+      ["Waiting", elapsed(session, now)],
+      ["Queue position", session.queue?.position],
+    ] as const;
+  const sinceQueued =
+    session.runStartedAt && session.queuedAt
+      ? Date.parse(session.runStartedAt) - Date.parse(session.queuedAt)
+      : undefined;
+  const waited =
+    queued || session.timing?.slotWaitMs
+      ? (session.timing?.slotWaitMs ?? sinceQueued)
+      : undefined;
+  return [
+    ["Queued", queued],
+    ["Waited", waited === undefined ? undefined : duration(waited)],
+  ] as const;
+}
+
 function detailRunFields(
   session: MonitorSession,
   width: number,
@@ -808,21 +886,17 @@ function detailRunFields(
     ["Effort", session.effort ? session.effort + since : "—"],
     ["Confirmed", session.confirmedModel],
   ] as const;
+  const time = (stamp?: string) =>
+    stamp && timestamps.display(stamp, today, true);
   const status = [
+    ["Status", session.status, statusTone(session.status)],
     [
-      "Status",
-      session.status,
-      isKnownStatus(session.status) ? session.status : undefined,
+      "Duration",
+      session.status === "queued" ? undefined : elapsed(session, now),
     ],
-    ["Duration", elapsed(session, now)],
-    [
-      "Started",
-      session.startedAt && timestamps.display(session.startedAt, today, true),
-    ],
-    [
-      "Finished",
-      session.finishedAt && timestamps.display(session.finishedAt, today, true),
-    ],
+    ...queueDetailFields(session, now, time),
+    ["Started", time(runStart(session))],
+    ["Finished", time(session.finishedAt)],
     ["Exit code", session.exitCode],
   ] as const;
   return [
@@ -1763,7 +1837,7 @@ export function createDashboard(options: DashboardOptions = {}) {
         day: today,
         show: visible.some(
           (session) =>
-            dated(session.startedAt) ||
+            dated(runStart(session)) ||
             (session.status !== "running" && dated(session.finishedAt)),
         ),
       };

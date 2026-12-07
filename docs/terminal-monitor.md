@@ -38,14 +38,18 @@ npx --yes github:lorenzh/taube-monitor --demo
 
 ## Session list
 
-The overview groups running and finished sessions. Sessions with an unfamiliar
-status appear under **Active sessions**. **ACP ID** identifies the session
+The overview separates active and finished sessions. Queued sessions show
+`◌ WAIT` under **Active sessions**, oldest queued first. Their **Started** cell
+is empty and **Duration** shows the time spent waiting. Once a queued session
+starts, **Duration** measures run time. Sessions with an unfamiliar status
+also appear under **Active sessions**. **ACP ID** identifies the session
 in its harness (the agent it runs in). **Alias** shows the optional name from Taube’s
 `--request-id`. **Project** shows the recorded project root or the invocation
 directory if Taube recorded no root. **Harness** names the target agent.
 
 Use `/` to search or use `f`, `h`, `d` and `a` to filter with the default
-shortcuts. The [shortcut table](#keyboard-shortcuts) lists the available filters.
+shortcuts. Press `f` to cycle through statuses, including `queued`.
+The [shortcut table](#keyboard-shortcuts) lists the available filters.
 
 ## Session details
 
@@ -61,6 +65,9 @@ these fields as follows.
 On a wide terminal, **Session / run** and **Caller / dispatcher** sit side by side.
 On a narrower terminal they stack. Missing caller and invocation data appear as
 unknown. Times use your local time zone.
+
+For queued sessions, details show **Queued** and **Waiting**. After admission,
+they show the run's **Started** time and the time it **Waited** for a slot.
 
 The **Model** field uses `reportedModel` if Taube recorded one. Otherwise, it uses
 the model that the adapter confirmed. If those values differ, the details also
@@ -82,7 +89,7 @@ While you read the end of a running answer, details follow new text. After you s
 
 ## Stop a run
 
-To request a graceful stop, select a running session and press F3. If you are
+To stop a running or queued session, select it and press F3. If you are
 reading an earlier turn, the dialog still shows the latest Taube run ID.
 Press Enter to confirm or Esc to cancel. If the run changes while you confirm,
 the monitor cancels the request. When Taube reports the final status, the
@@ -167,7 +174,7 @@ colors:
   running: "#79dcc8"
 ```
 
-JSON uses the same fields. `extends` accepts a built-in name and defaults to `default`. The available colors are `background`, `foreground`, `muted`, `accent`, `project`, `harness`, `prompt`, `answer`, `shortcut`, `value` (settings values), `running`, `completed`, `failed` and `interrupted`. Use a quoted `#RRGGBB` value for each override.
+JSON uses the same fields. `extends` accepts a built-in name and defaults to `default`. The available colors are `background`, `foreground`, `muted`, `accent`, `project`, `harness`, `prompt`, `answer`, `shortcut`, `value` (settings values), `running`, `queued`, `completed`, `failed` and `interrupted`. Use a quoted `#RRGGBB` value for each override.
 
 ## Export a report
 

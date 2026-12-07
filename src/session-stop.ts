@@ -17,7 +17,7 @@ const messages = {
 
 function stoppable(session: MonitorSession | undefined) {
   return (
-    session?.status === "running" &&
+    (session?.status === "running" || session?.status === "queued") &&
     session.id.length > 0 &&
     !session.id.startsWith("-") &&
     session.id.trim() === session.id &&
@@ -172,7 +172,7 @@ export function createSessionStop(
     },
     message(run: MonitorSession | undefined) {
       if (notice) return notice;
-      const state = run?.status === "running" && requests.get(run.id);
+      const state = run && stoppable(run) && requests.get(run.id);
       if (state) return messages[state];
     },
   };

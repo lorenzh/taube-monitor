@@ -158,3 +158,76 @@ test.skipIf(process.platform === "win32")(
     }
   },
 );
+
+test.skipIf(process.platform === "win32")(
+  "keeps a queued watch live and stops the selected queued session with F3",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "monitor-queued-watch-"));
+    const queued = { id: "sample-queued", target: "test", status: "queued" };
+    const stopped = { ...queued, status: "interrupted" };
+    try {
+      await writeFile(
+        join(root, "taube"),
+        `#!/bin/sh
+case "$2" in
+  watch)
+    printf '%s\\n' '${JSON.stringify({ type: "snapshot", sessions: [queued] })}'
+    while [ ! -f "$TEST_STOP_RECEIPT" ]; do sleep 0.05; done
+    printf '%s\\n' '${JSON.stringify({ type: "status", session: stopped })}'
+    exec sleep 5
+    ;;
+  stop)
+    [ "$#" = 4 ] && [ "$3" = "${queued.id}" ] && [ "$4" = "--all" ] || exit 1
+    printf '%s\\n' '{"sessionId":"${queued.id}","status":"stopping"}'
+    touch "$TEST_STOP_RECEIPT"
+    ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      let output = "";
+      const decoder = new TextDecoder();
+      const steps: [string, string][] = [
+        ["F3 Stop", "\x1bOR"],
+        ["Enter Stop  Esc Cancel", "\r"],
+        ["1 interrupted", "q"],
+      ];
+      const child = Bun.spawn(
+        [process.execPath, join(import.meta.dir, "../src/cli.ts")],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            LOSOFT_TAUBE_HOME: join(root, ".taube"),
+            XDG_CONFIG_HOME: root,
+            PATH: [root, process.env.PATH].join(delimiter),
+            TEST_STOP_RECEIPT: join(root, "stop-receipt"),
+          },
+          terminal: {
+            cols: 120,
+            rows: 24,
+            data(terminal, bytes) {
+              output += Bun.stripANSI(decoder.decode(bytes, { stream: true }));
+              const next = steps[0];
+              if (!next || !output.includes(next[0])) return;
+              steps.shift();
+              terminal.write(next[1]);
+            },
+          },
+        },
+      );
+      const timeout = setTimeout(() => child.kill("SIGKILL"), 3000);
+      try {
+        expect(await child.exited, output).toBe(0);
+        expect(steps).toEqual([]);
+        expect(output).toContain("WAIT");
+        expect(output).not.toContain("Taube watch stopped");
+      } finally {
+        clearTimeout(timeout);
+        child.terminal?.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
