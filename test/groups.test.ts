@@ -684,3 +684,38 @@ test("only member rows keep the end of a clipped worktree name", async () => {
   expect(mixed).toMatch(/⑂ web-parser-\S*/);
   expect(mixed).toMatch(/ {7}codex .*⑂ …\S*\.codex +│/);
 });
+
+test("a resume that times out in the queue stays the failed member", async () => {
+  const pair = docs.slice(0, 2).map((record) => ({
+    ...record,
+    group: { ...record.group, size: 2 },
+  }));
+  const waiting = {
+    ...pair[0],
+    id: "expired",
+    acpSessionId: null,
+    resumedFromSessionId: pair[0].id,
+    status: "queued",
+    queuedAt: at(60),
+    queue: { position: 1 },
+    startedAt: at(60),
+    finishedAt: undefined,
+  };
+  const { ui, draw } = screen();
+  const queued = draw(await watched([...pair, waiting]));
+  expect(queued).toMatch(/▾ ∥ cmp-docs +2 agents +◌ WAIT +1\/2 done/);
+  const timedOut = await watched([
+    ...pair,
+    { ...waiting, status: "failed", queue: undefined, finishedAt: at(1) },
+  ]);
+  const frame = draw(timedOut);
+  expect(frame).toMatch(
+    /∥ cmp-docs +2 agents +✓ completed +1\/2 done · 1 failed/,
+  );
+  ui.key("right");
+  ui.key("down");
+  expect(selected(draw(timedOut))).toMatch(/› {5}codex +codex +! failed/);
+  ui.key("right");
+  draw(timedOut);
+  expect(ui.inspectedSessionId()).toBe("expired");
+});

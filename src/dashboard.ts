@@ -350,8 +350,8 @@ function runIds(run: MonitorSession) {
   return run.conversationRunIds ?? [run.id];
 }
 
-// An active run outranks an admitted one, which outranks an attempt that
-// never got an ACP ID, such as a resume that expired in the queue.
+// Among sibling resumes, an active run outranks an admitted one, which
+// outranks an attempt that never got an ACP ID.
 function runRank(run: MonitorSession) {
   if (!isFinished(run.status)) return 2;
   return run.acpSessionId ? 1 : 0;
@@ -361,8 +361,11 @@ function runTime(run: MonitorSession) {
   return stampOf(runStart(run) ?? run.queuedAt, -Infinity);
 }
 
-// Several runs can resume one parent. The member shows the current run.
+// A resume continues its source whatever its status, as in Taube's group
+// wait. Only runs that resume the same source compete: an active run wins,
+// then an admitted one, then the newer one.
 function currentRun(parent: MonitorSession, child: MonitorSession) {
+  if (parent.resumedFromSessionId !== child.resumedFromSessionId) return child;
   const rank = runRank(child) - runRank(parent);
   if (rank) return rank > 0 ? child : parent;
   return runTime(parent) > runTime(child) ? parent : child;
