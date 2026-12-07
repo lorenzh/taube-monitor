@@ -666,3 +666,21 @@ test("a running retry stays the member when an earlier resume expired", async ()
   draw(sessions);
   expect(ui.inspectedSessionId()).toBe("retry");
 });
+
+test("only member rows keep the end of a clipped worktree name", async () => {
+  const standalone = ["api", "web"].map((name, i) => ({
+    ...single,
+    id: `single-${name}`,
+    acpSessionId: `acp-${name}`,
+    worktree: worktree(`${name}-parser-refactor`, `single-${name}`),
+    startedAt: at(10 + i),
+  }));
+  const plain = screen().draw(await watched(standalone), 100);
+  expect(plain).toContain("⑂ api-parser-re");
+  expect(plain).toContain("⑂ web-parser-re");
+  expect(plain).not.toContain("⑂ …");
+  const mixed = screen().draw(await watched([...standalone, ...parser]), 100);
+  expect(mixed).toMatch(/⑂ api-parser-\S*/);
+  expect(mixed).toMatch(/⑂ web-parser-\S*/);
+  expect(mixed).toMatch(/ {7}codex .*⑂ …\S*\.codex +│/);
+});

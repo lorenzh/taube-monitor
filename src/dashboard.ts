@@ -521,6 +521,17 @@ function worktreeCell(label: string, cells: number) {
   return mark + clipPath(label.slice(mark.length), cells - widthOf(mark));
 }
 
+// Member worktrees of one group share a prefix, so their cells keep the end.
+// Single sessions clip as before.
+function directoryText(session: MonitorSession, cells: number, row?: ListRow) {
+  const label = worktreeLabel(session);
+  if (label === undefined)
+    return clipPath(clean(session.cwd ?? "") || "—", cells);
+  return row?.kind === "member"
+    ? worktreeCell(label, cells)
+    : clip(label, cells);
+}
+
 function matchesSearch(session: MonitorSession, needle: string) {
   if (!needle) return true;
   const tree = session.worktree;
@@ -877,12 +888,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 10 ? "Target cwd" : "Cwd",
-        value: (s) => {
-          const label = worktreeLabel(s);
-          return label === undefined
-            ? clipPath(clean(s.cwd ?? "") || "—", cells)
-            : worktreeCell(label, cells);
-        },
+        value: (s, row) => directoryText(s, cells, row),
       };
   }
 }
