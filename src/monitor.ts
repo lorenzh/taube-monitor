@@ -122,6 +122,26 @@ function recordedWorktree(value: unknown): MonitorSession["worktree"] {
   };
 }
 
+// Taube 0.6.0 marks each member of a group dispatch. Older records have no group.
+function recordedGroup(value: unknown): MonitorSession["group"] {
+  if (!isObject(value)) return;
+  const id = terminalText(value.id);
+  const label = terminalText(value.label);
+  const { index, size } = value;
+  if (
+    id === undefined ||
+    label === undefined ||
+    typeof index !== "number" ||
+    !Number.isSafeInteger(index) ||
+    index < 1 ||
+    typeof size !== "number" ||
+    !Number.isSafeInteger(size) ||
+    size < 1
+  )
+    return;
+  return { id, label, index, size };
+}
+
 function recordedSessionMode(value: unknown): MonitorSession["sessionMode"] {
   if (!isObject(value)) return;
   return {
@@ -168,6 +188,10 @@ export function projectSession(
 ): MonitorSession {
   const selection = isObject(record.selection) ? record.selection : {};
   const confirmed = isObject(selection.confirmed) ? selection.confirmed : {};
+  const group = recordedGroup(record.group);
+  // A queued member has no confirmed model yet. Its row shows the request.
+  const requested =
+    group && isObject(selection.requested) ? selection.requested : {};
   const confirmedModel = selectionText(confirmed.model);
   const model = selectionText(record.reportedModel) ?? confirmedModel;
   const details = {
@@ -181,6 +205,8 @@ export function projectSession(
     dispatcherCwd: terminalText(record.dispatcherCwd),
     requestId: terminalText(record.requestId),
     dispatcher: terminalText(record.dispatcher),
+    host: terminalText(record.host),
+    group,
     caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
     worktree: recordedWorktree(record.worktree),
@@ -196,6 +222,8 @@ export function projectSession(
     confirmedModel: model !== confirmedModel ? confirmedModel : undefined,
     confirmedAt: timestamp(selection.confirmedAt),
     effort: selectionText(confirmed.effort),
+    requestedModel: selectionText(requested.model),
+    requestedEffort: selectionText(requested.effort),
   };
   return {
     ...session,
@@ -215,6 +243,105 @@ function sampleWorktree(name: string, rootSessionId: string) {
     rootSessionId,
     changesSeq: 1,
   };
+}
+
+type SampleMember = {
+  label: string;
+  target: string;
+  status: string;
+  model: string;
+  effort: string;
+  started?: number;
+  finished?: number;
+};
+
+// Synthetic members of one group dispatch, as Taube records them.
+function sampleGroup(name: string, members: SampleMember[], now: number) {
+  return members.map((member, index) => {
+    const id = `sample-${name}-${index + 1}`;
+    const selection = { model: member.model, effort: member.effort };
+    const queued = member.status === "queued";
+    return {
+      id,
+      acpSessionId: queued ? undefined : `acp-${name}-${index + 1}`,
+      requestId: `${name}.${member.label}`,
+      group: { id: name, label: member.label, index: index + 1, size: 4 },
+      dispatcherProject: "/demo/projects/catalog",
+      dispatcherCwd: "/demo/projects/catalog",
+      dispatcher: "local",
+      cwd: "/work/catalog",
+      worktree: sampleWorktree(`${name}.${member.label}`, id),
+      target: member.target,
+      status: member.status,
+      queuedAt: new Date(now - 185_000).toISOString(),
+      queue: queued ? { position: 1 } : undefined,
+      startedAt: new Date(now - (member.started ?? 185_000)).toISOString(),
+      finishedAt:
+        member.finished === undefined
+          ? undefined
+          : new Date(now - member.finished).toISOString(),
+      exitCode: member.status === "failed" ? 1 : undefined,
+      selection: queued
+        ? { requested: selection }
+        : { requested: selection, confirmed: selection },
+    };
+  });
+}
+
+function sampleGroups(now: number) {
+  const parser = sampleGroup(
+    "cmp-parser",
+    [
+      {
+        label: "codex",
+        target: "codex",
+        status: "completed",
+        model: "example-pro",
+        effort: "high",
+        finished: 54_000,
+      },
+      {
+        label: "claude",
+        target: "claude",
+        status: "running",
+        model: "example-live",
+        effort: "medium",
+      },
+      {
+        label: "grok",
+        target: "grok",
+        status: "failed",
+        model: "example-mini",
+        effort: "low",
+        finished: 137_000,
+      },
+      {
+        label: "claude-2",
+        target: "claude",
+        status: "queued",
+        model: "example-live",
+        effort: "high",
+      },
+    ],
+    now,
+  );
+  const docs = sampleGroup(
+    "cmp-docs",
+    ["codex", "claude", "grok"].map((target) => ({
+      label: target,
+      target,
+      status: "completed",
+      model: "example-pro",
+      effort: "medium",
+      started: 4_800_000,
+      finished: 4_520_000,
+    })),
+    now,
+  ).map((member) => ({
+    ...member,
+    group: { ...member.group, size: 3 },
+  }));
+  return [...parser, ...docs];
 }
 
 export async function* sampleEvents(signal: AbortSignal) {
@@ -324,7 +451,7 @@ export async function* sampleEvents(signal: AbortSignal) {
   };
   yield Buffer.from('{"type":"heartbeat"}\n');
   yield Buffer.from(
-    `${JSON.stringify({ type: "snapshot", sessions: [first, second, previous, removed] })}\n`,
+    `${JSON.stringify({ type: "snapshot", sessions: [first, second, previous, removed, ...sampleGroups(now)] })}\n`,
   );
   await delay(2_500, undefined, { signal });
   yield Buffer.from(

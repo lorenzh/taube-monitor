@@ -48,6 +48,9 @@ function actionLabel(action: ShortcutAction) {
   if (action === "nextPrompt") return "Next message";
   if (action === "previousPrompt") return "Previous message";
   if (action === "toggleDetails") return "Open details / toggle item";
+  if (action === "openDetails") return "Open details / unfold group";
+  if (action === "back") return "Back / fold group";
+  if (action === "viewFilter") return "View: all, groups, single";
   const words = action.replace(
     /[A-Z]/g,
     (letter) => ` ${letter.toLowerCase()}`,

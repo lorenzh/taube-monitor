@@ -194,7 +194,7 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).not.toContain("requires taube on PATH");
     expect(help.stdout).not.toContain("LOSOFT_TABE_HOME");
     expect(help.stdout).toContain(
-      "session, alias, project, harness, status, model, effort, dispatcher, caller, started, finished, duration, directory",
+      "session, alias, project, harness, status, model, effort, progress, dispatcher, caller, started, finished, duration, directory",
     );
     expect(run(["report", flag]).code).toBe(0);
     expect(run(["--monitor", flag]).code).toBe(0);
@@ -384,7 +384,7 @@ setInterval(() => {}, 1000);
         await rm(invocation, { force: true });
         const ready = scope
           ? ["acp-watch"]
-          : ["acp-cat-01", "review-parser", "acp-doc-03"];
+          : ["acp-cat-01", "cmp-parser", "acp-doc-03"];
         const decoder = new TextDecoder();
         let output = "";
         let inspecting = false;

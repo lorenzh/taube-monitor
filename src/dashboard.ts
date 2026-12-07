@@ -55,6 +55,13 @@ type Worktree = {
   changesError?: string;
 };
 
+export type GroupMembership = {
+  id: string;
+  label: string;
+  index: number;
+  size: number;
+};
+
 export type MonitorSession = Session & {
   acpSessionId?: string;
   resumedFromSessionId?: string;
@@ -64,6 +71,8 @@ export type MonitorSession = Session & {
   dispatcherProject?: string;
   dispatcherCwd?: string;
   dispatcher?: string;
+  host?: string;
+  group?: GroupMembership;
   caller?:
     | { host: string; conversationId: string; source?: string }
     | { host?: undefined; conversationId?: undefined; source: "unknown" };
@@ -82,8 +91,36 @@ export type MonitorSession = Session & {
   confirmedModel?: string;
   confirmedAt?: string;
   effort?: string;
+  requestedModel?: string;
+  requestedEffort?: string;
 };
 
+type GroupEntry = {
+  key: string;
+  name: string;
+  size: number;
+  members: MonitorSession[];
+  summary: MonitorSession;
+};
+
+type ListEntry =
+  | { kind: "session"; session: MonitorSession }
+  | { kind: "group"; group: GroupEntry };
+
+type ListRow = {
+  kind: "session" | "member" | "group";
+  key: string;
+  session: MonitorSession;
+  group?: GroupEntry;
+  open?: boolean;
+};
+
+const viewFilters = ["all", "groups", "single"] as const;
+const viewLabels = {
+  all: "all",
+  groups: "groups only",
+  single: "single sessions",
+};
 const statusFilters = ["all", ...statuses, "queued", "worktree"] as const;
 function tail(text: string, width: number) {
   const segments = graphemes.segment(text);
@@ -219,10 +256,160 @@ function callerName(session: MonitorSession) {
   return caller?.host ? `${caller.host}:${caller.conversationId}` : "unknown";
 }
 
+// Taube names a group within its dispatcher, so the host and dispatcher join the key.
+function groupKey({ group, host, dispatcher }: MonitorSession) {
+  if (group)
+    return `group:${JSON.stringify([host ?? "local", dispatcher ?? "", group.id])}`;
+}
+
+function stampOf(value: string | undefined, fallback: number) {
+  const stamp = Date.parse(value ?? "");
+  return Number.isFinite(stamp) ? stamp : fallback;
+}
+
+function memberOrder(a: MonitorSession, b: MonitorSession) {
+  const index = (a.group?.index ?? 0) - (b.group?.index ?? 0);
+  if (index) return index;
+  const start = stampOf(runStart(a), 0) - stampOf(runStart(b), 0);
+  if (start) return start;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function groupStatus(members: readonly MonitorSession[]) {
+  const states = members.map(({ status }) => status);
+  if (states.includes("running")) return "running";
+  if (states.includes("queued")) return "queued";
+  const pending = states.find((status) => !isFinished(status));
+  if (pending) return pending;
+  if (states.includes("completed")) return "completed";
+  return states.includes("failed") ? "failed" : "interrupted";
+}
+
+function boundary(
+  values: readonly (string | undefined)[],
+  pick: (a: number, b: number) => boolean,
+) {
+  let found: string | undefined;
+  for (const value of values) {
+    if (!Number.isFinite(Date.parse(value ?? ""))) continue;
+    if (found === undefined || pick(Date.parse(value ?? ""), Date.parse(found)))
+      found = value;
+  }
+  return found;
+}
+
+// A group row reuses the session columns through a summary of its members.
+function groupSummary(
+  key: string,
+  members: readonly MonitorSession[],
+  size: number,
+): MonitorSession {
+  const [first] = members;
+  const status = groupStatus(members);
+  return {
+    id: key,
+    target: `${size} ${size === 1 ? "agent" : "agents"}`,
+    status,
+    host: first.host,
+    dispatcher: first.dispatcher,
+    caller: first.caller,
+    dispatcherProject: first.dispatcherProject,
+    dispatcherCwd: first.dispatcherCwd,
+    cwd: first.cwd,
+    requestId: first.group?.id,
+    startedAt: boundary(members.map(runStart), (a, b) => a < b),
+    queuedAt: boundary(
+      members.map(({ queuedAt }) => queuedAt),
+      (a, b) => a < b,
+    ),
+    finishedAt: isFinished(status)
+      ? boundary(
+          members.map(({ finishedAt }) => finishedAt),
+          (a, b) => a > b,
+        )
+      : undefined,
+  };
+}
+
+function groupEntry(key: string, members: MonitorSession[]): GroupEntry {
+  members.sort(memberOrder);
+  const size = Math.max(members[0].group?.size ?? 0, members.length);
+  return {
+    key,
+    name: members[0].group?.id ?? "",
+    size,
+    members,
+    summary: groupSummary(key, members, size),
+  };
+}
+
+function entrySession(entry: ListEntry) {
+  return entry.kind === "group" ? entry.group.summary : entry.session;
+}
+
+// Members of one group dispatch become one entry. Older records stay single.
+export function listEntries(sessions: readonly MonitorSession[]) {
+  const entries: ListEntry[] = [];
+  const groups = new Map<string, MonitorSession[]>();
+  for (const session of sessions) {
+    const key = groupKey(session);
+    const members = key === undefined ? undefined : groups.get(key);
+    if (key === undefined) entries.push({ kind: "session", session });
+    else if (members) members.push(session);
+    else groups.set(key, [session]);
+  }
+  for (const [key, members] of groups)
+    entries.push({ kind: "group", group: groupEntry(key, members) });
+  return entries.sort((a, b) => sessionOrder(entrySession(a), entrySession(b)));
+}
+
+function groupProgress({ members, size }: GroupEntry) {
+  const count = (status: string) =>
+    members.filter((member) => member.status === status).length;
+  const parts = [`${count("completed")}/${size} done`];
+  for (const status of ["failed", "interrupted"]) {
+    const total = count(status);
+    if (total) parts.push(`${total} ${status}`);
+  }
+  return parts.join(" · ");
+}
+
+function progressText(session: MonitorSession, row?: ListRow) {
+  if (row?.kind === "group" && row.group) return groupProgress(row.group);
+  if (row?.kind !== "member") return "—";
+  const model = session.model ?? session.requestedModel;
+  const effort = session.effort ?? session.requestedEffort;
+  return clean([model, effort].filter(Boolean).join(" · ")) || "—";
+}
+
+function groupMarks() {
+  return asciiLocale()
+    ? { group: "||", open: "v", folded: ">" }
+    : { group: "∥", open: "▾", folded: "▸" };
+}
+
+function nameText(session: MonitorSession, row?: ListRow, withAlias = false) {
+  if (row?.kind === "group") {
+    const marks = groupMarks();
+    const fold = row.open ? marks.open : marks.folded;
+    return `${fold} ${marks.group} ${clean(row.group?.name ?? "")}`;
+  }
+  if (row?.kind === "member")
+    return `    ${clean(session.group?.label ?? session.id)}`;
+  const name = clean(session.acpSessionId ?? "—");
+  return withAlias && session.requestId
+    ? `  ${name}  ${clean(session.requestId)}`
+    : `  ${name}`;
+}
+
+function plural(count: number, word: string) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 type Column = {
   title: string;
   width: number;
-  value: (session: MonitorSession) => string;
+  value: (session: MonitorSession, row?: ListRow) => string;
   fit?: (text: string, width: number) => string;
   name: ColumnName;
 };
@@ -260,6 +447,8 @@ function matchesSearch(session: MonitorSession, needle: string) {
     session.dispatcher,
     session.target,
     callerName(session),
+    session.group?.id,
+    session.group?.label,
     tree?.branch,
     tree && worktreeName(tree.path),
   ].some((value) =>
@@ -283,6 +472,7 @@ const minimumWidths = {
   status: 4,
   model: 5,
   effort: 6,
+  progress: 8,
   directory: 4,
 } as const;
 type ColumnSize = [ColumnName, number];
@@ -312,6 +502,34 @@ function defaultPriority(width: number, hasWorktrees: boolean): ColumnSize[] {
     priority.push(["directory", 14], dispatcher, finished, project, effort);
   else priority.push(finished, dispatcher, ["directory", 9]);
   return priority;
+}
+
+function nameWidth(width: number) {
+  if (width >= 116) return 24;
+  if (width >= 96) return 22;
+  return width >= 50 ? 16 : 12;
+}
+
+// Groups follow the group mockup: member labels, progress, dispatcher and worktree.
+function groupedPriority(width: number): ColumnSize[] {
+  return [
+    ["session", nameWidth(width)],
+    ["status", width >= 100 ? 13 : width >= 76 ? 11 : 4],
+    ["harness", 8],
+    ["progress", width >= 100 ? 19 : 12],
+    ["duration", 8],
+    ["started", width >= 88 ? 7 : 5],
+    ["directory", 12],
+    ["dispatcher", 10],
+  ];
+}
+
+type ListFeatures = { worktrees: boolean; groups: boolean };
+
+function automaticPriority(width: number, features: ListFeatures) {
+  return features.groups
+    ? groupedPriority(width)
+    : defaultPriority(width, features.worktrees);
 }
 
 function reserveColumnSpace(
@@ -344,6 +562,7 @@ const columnWeights: Partial<Record<ColumnName, number>> = {
   directory: 3,
   session: 2,
   project: 2,
+  progress: 2,
   alias: 2,
   model: 2,
   dispatcher: 1,
@@ -372,11 +591,11 @@ function columnSizes(
   gap: number,
   timestamps: TimestampDisplay,
   showDates: boolean,
-  hasWorktrees: boolean,
+  features: ListFeatures,
 ) {
   const priority = names
     ? names.map((name): ColumnSize => [name, minimumWidths[name]])
-    : defaultPriority(width, hasWorktrees);
+    : automaticPriority(width, features);
   let room = Math.max(1, width - 2);
   const sizes: ColumnSize[] = [];
   for (const [name, minimum] of priority) {
@@ -431,22 +650,20 @@ function sessionColumns(
   timestamps: TimestampDisplay,
   today: number,
   showDates: boolean,
-  hasWorktrees: boolean,
+  features: ListFeatures,
 ) {
   const gap = width >= 100 ? 2 : 1;
-  const sizes = columnSizes(
-    width,
-    names,
-    gap,
+  const sizes = columnSizes(width, names, gap, timestamps, showDates, features);
+  const context: ColumnContext = {
+    now,
     timestamps,
-    showDates,
-    hasWorktrees,
-  );
+    today,
+    grouped: features.groups,
+    withAlias: !sizes.some(([name]) => name === "alias"),
+  };
   return {
     focusColumn: sizes.find(([name]) => name === "session")?.[0] ?? sizes[0][0],
-    columns: sizes.map(([name, cells]) =>
-      sessionColumn(name, cells, now, timestamps, today),
-    ),
+    columns: sizes.map(([name, cells]) => sessionColumn(name, cells, context)),
     gap: " ".repeat(gap),
   };
 }
@@ -456,13 +673,36 @@ function sessionTitle(cells: number) {
   return cells >= 6 ? "ACP ID" : "ACP";
 }
 
+type ColumnContext = {
+  now: number;
+  timestamps: TimestampDisplay;
+  today: number;
+  grouped: boolean;
+  withAlias: boolean;
+};
+
+function nameColumn(cells: number, { grouped, withAlias }: ColumnContext) {
+  const column = { width: cells, name: "session" as const };
+  if (!grouped)
+    return {
+      ...column,
+      title: sessionTitle(cells),
+      value: (s: MonitorSession) => clean(s.acpSessionId ?? "—"),
+      fit: clipMiddle,
+    };
+  return {
+    ...column,
+    title: cells >= 13 ? "Name / member" : "Name",
+    value: (s: MonitorSession, row?: ListRow) => nameText(s, row, withAlias),
+  };
+}
+
 function sessionColumn(
   name: ColumnName,
   cells: number,
-  now: number,
-  timestamps: TimestampDisplay,
-  today: number,
+  context: ColumnContext,
 ): Column {
+  const { now, timestamps, today } = context;
   const column = { width: cells, name };
   const time = (stamp?: string) => {
     const full = timestamps.display(stamp, today);
@@ -488,12 +728,9 @@ function sessionColumn(
         value: (s) => elapsed(s, now),
       };
     case "session":
-      return {
-        ...column,
-        title: sessionTitle(cells),
-        value: (s) => clean(s.acpSessionId ?? "—"),
-        fit: clipMiddle,
-      };
+      return nameColumn(cells, context);
+    case "progress":
+      return { ...column, title: "Progress", value: progressText };
     case "alias":
       return {
         ...column,
@@ -505,7 +742,9 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 10 ? "Dispatcher" : "Disp.",
-        value: (s) => clean(s.dispatcher ?? "—"),
+        // Members share the dispatcher shown on their group row.
+        value: (s, row) =>
+          row?.kind === "member" ? "" : clean(s.dispatcher ?? "—"),
         fit: clipMiddle,
       };
     case "caller":
@@ -584,16 +823,18 @@ function statusText(
   return tone ? paint(value, tone) : value;
 }
 
-function sessionRow(
-  layout: SessionLayout,
-  session?: MonitorSession,
-  selected = false,
-) {
+function groupName(text: string) {
+  const mark = groupMarks().group;
+  return text.replace(` ${mark} `, ` ${paint(mark, "accent")} `);
+}
+
+function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
   const cells = layout.columns.map(
     ({ name, title, width, value, fit = clip }) => {
-      if (!session)
+      if (!row)
         return pad(paint(clip(title.toUpperCase(), width), "label"), width);
-      const text = fit(value(session), width);
+      const { session } = row;
+      const text = fit(value(session, row), width);
       // When the user hides the session column, the first value still carries focus.
       const focused = selected && name === layout.focusColumn;
       if (name === "status")
@@ -604,6 +845,8 @@ function sessionRow(
       if (focused) return pad(paint(text, "focus"), width);
       if (name === "project" || name === "harness")
         return pad(paint(text, name), width);
+      if (name === "session" && row.kind === "group")
+        return pad(groupName(text), width);
       return pad(text, width);
     },
   );
@@ -617,7 +860,7 @@ type SessionLayout = {
   focusColumn: ColumnName;
   headers: boolean;
   filtered: boolean;
-  markSession: (row: number, session: MonitorSession) => void;
+  markSession: (row: number, entry: ListRow) => void;
 };
 
 // Both sections get half the space under load. A short section lends its spare rows.
@@ -636,30 +879,37 @@ function activeHeight(
 
 function sectionSessionRow(
   layout: SessionLayout,
-  session: MonitorSession,
+  row: ListRow,
   selected: boolean,
 ) {
   const { columns, width } = layout;
-  if (width > 2) return sessionRow(layout, session, selected);
-  const value = columns[0].value(session);
+  if (width > 2) return sessionRow(layout, row, selected);
+  const value = columns[0].value(row.session, row);
   return selected ? `›${clip(value, width - 1)}` : clip(value, width);
 }
 
-function sectionCount(first: number, slots: number, count: number) {
+// A folded group counts as one entry. Scrolling shows the range of rows.
+function sectionCount(
+  first: number,
+  slots: number,
+  count: number,
+  entries: number,
+) {
   return count > slots
     ? `${first + 1}–${first + slots} of ${count}`
-    : String(count);
+    : String(entries);
 }
 
 // Each section owns its scroll offset. Keep the viewport still until focus crosses an edge.
 function createSection(title: string, empty: string) {
   let first = 0;
   return function draw(
-    sessions: MonitorSession[],
+    sessions: ListRow[],
     focus: number,
     height: number,
     layout: SessionLayout,
     breakdown = "",
+    entries = sessions.length,
   ) {
     const { width, headers, filtered, markSession } = layout;
     const heading = height >= 2;
@@ -671,7 +921,7 @@ function createSection(title: string, empty: string) {
 
     const lines: string[] = [];
     if (heading) {
-      const badge = sectionCount(first, slots, sessions.length);
+      const badge = sectionCount(first, slots, sessions.length, entries);
       lines.push(sectionRule(title, badge, width, breakdown));
     }
     if (columnHead) lines.push(sessionRow(layout));
@@ -1126,9 +1376,15 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     tools: string[],
     offer: OfferHint,
     filtered: boolean,
+    view?: string,
   ) {
     offer(tools, helpHint, true);
     offer(navigation, detailsHint);
+    if (view !== undefined) {
+      offer(navigation, `${primary("back")}/${primary("openDetails")} fold`);
+      if (primary("viewFilter"))
+        offer(navigation, `${primary("viewFilter")} view: ${view}`);
+    }
     offer(filters, searchHint);
     if (filtered) offer(filters, clearHint);
     offer(navigation, `${movement} move`, true);
@@ -1178,6 +1434,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     canStop: boolean,
     sessions = false,
     worktree = false,
+    listView?: string,
   ) {
     const navigation: string[] = [];
     const filters: string[] = [];
@@ -1200,7 +1457,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     }
     if (canStop) offer(tools, stopLabel, true);
     if (view === "overview")
-      overviewHints(navigation, filters, tools, offer, filtered);
+      overviewHints(navigation, filters, tools, offer, filtered, listView);
     else
       detailsHints(
         navigation,
@@ -1259,6 +1516,55 @@ type StopControls = {
   message: (run: MonitorSession | undefined) => string | undefined;
 };
 
+function rowFinished(row: ListRow) {
+  return isFinished((row.group?.summary ?? row.session).status);
+}
+
+function statusBreakdown(rows: readonly ListRow[]) {
+  const totals = { completed: 0, failed: 0, interrupted: 0 };
+  for (const { kind, session } of rows) {
+    const { status } = session;
+    if (kind !== "member" && isFinished(status))
+      totals[status as keyof typeof totals]++;
+  }
+  return Object.entries(totals)
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) => `${count} ${status}`)
+    .join(" · ");
+}
+
+function kindBreakdown(rows: readonly ListRow[]) {
+  const groups = rows.filter(({ kind }) => kind === "group").length;
+  const singles = rows.filter(({ kind }) => kind === "session").length;
+  return [
+    groups ? plural(groups, "group") : "",
+    singles ? plural(singles, "session") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function entryCount(rows: readonly ListRow[]) {
+  return rows.filter(({ kind }) => kind !== "member").length;
+}
+
+function holds(group: GroupEntry, id: string | undefined) {
+  return (
+    id !== undefined &&
+    group.members.some(
+      (member) => member.id === id || member.conversationRunIds?.includes(id),
+    )
+  );
+}
+
+type ViewFilter = (typeof viewFilters)[number];
+
+function viewAllows(view: ViewFilter, session: MonitorSession) {
+  return (
+    view === "all" || (view === "groups") === (session.group !== undefined)
+  );
+}
+
 export function createDashboard(
   options: DashboardOptions = {},
   writeClipboard?: (sequence: string) => void,
@@ -1276,12 +1582,17 @@ export function createDashboard(
   }
   let previousSnapshot: MonitorSession[] | undefined;
   let ordered: MonitorSession[] = [];
-  let hasWorktrees = false;
-  let visible: MonitorSession[] = [];
+  let entries: ListEntry[] = [];
+  let features: ListFeatures = { worktrees: false, groups: false };
+  let rows: ListRow[] = [];
+  let matched = 0;
   let dateColumns:
-    | { sessions: MonitorSession[]; day: number; show: boolean }
+    | { sessions: ListRow[]; day: number; show: boolean }
     | undefined;
   let statusIndex = 0;
+  let viewIndex = 0;
+  // Fold choices by group key. Without a choice, active groups stay open.
+  const folds = new Map<string, boolean>();
   let harness: string | undefined;
   let dispatcher: string | undefined;
   let caller: string | undefined;
@@ -1296,9 +1607,8 @@ export function createDashboard(
     | undefined;
   let index = 0;
   let selectedId: string | undefined;
-  let activeSessions: MonitorSession[] = [];
-  let finishedSessions: MonitorSession[] = [];
-  let finishedBreakdown = "";
+  let activeSessions: ListRow[] = [];
+  let finishedSessions: ListRow[] = [];
   const drawActive = createSection("Active sessions", "No active sessions");
   const drawFinished = createSection(
     "Finished sessions",
@@ -1343,8 +1653,13 @@ export function createDashboard(
       }
     | undefined;
 
+  function currentSession() {
+    const row = rows[index];
+    return row && row.kind !== "group" ? row.session : undefined;
+  }
+
   function inspectedSessionId() {
-    return details && !beforeSearch ? selectedId : undefined;
+    return details && !beforeSearch ? currentSession()?.id : undefined;
   }
 
   function resetDetailSession(sessionId?: string) {
@@ -1419,47 +1734,123 @@ export function createDashboard(
   }
 
   function select(next: number) {
-    index = Math.max(0, Math.min(next, visible.length - 1));
-    selectedId = visible[index]?.id;
+    index = Math.max(0, Math.min(next, rows.length - 1));
+    selectedId = rows[index]?.key;
+  }
+
+  function filtering() {
+    return Boolean(
+      statusIndex ||
+        viewIndex ||
+        query ||
+        harness !== undefined ||
+        dispatcher !== undefined ||
+        caller !== undefined,
+    );
+  }
+
+  function sessionFilter() {
+    const needle = clean(query).normalize("NFC").toLowerCase();
+    const status = statusFilters[statusIndex];
+    return (s: MonitorSession) =>
+      (status === "all" ||
+        (status === "worktree"
+          ? s.worktree !== undefined
+          : s.status === status)) &&
+      (harness === undefined || s.target === harness) &&
+      (dispatcher === undefined || s.dispatcher === dispatcher) &&
+      (caller === undefined || callerName(s) === caller) &&
+      matchesSearch(s, needle);
+  }
+
+  // Running and queued groups start open, finished groups folded. While a
+  // filter applies or a member is selected, the group stays open.
+  function isOpen(group: GroupEntry) {
+    return (
+      folds.get(group.key) ??
+      (filtering() ||
+        !isFinished(group.summary.status) ||
+        holds(group, selectedId))
+    );
+  }
+
+  function entryRows(
+    entry: ListEntry,
+    matches: (session: MonitorSession) => boolean,
+    view: ViewFilter,
+  ): ListRow[] {
+    if (entry.kind === "session")
+      return view !== "groups" && matches(entry.session)
+        ? [{ kind: "session", key: entry.session.id, session: entry.session }]
+        : [];
+    const { group } = entry;
+    const members = view === "single" ? [] : group.members.filter(matches);
+    if (!members.length) return [];
+    const open = isOpen(group);
+    const shown = open ? members : [];
+    return [
+      { kind: "group", key: group.key, session: group.summary, group, open },
+      ...shown.map(
+        (session): ListRow => ({
+          kind: "member",
+          key: session.id,
+          session,
+          group,
+        }),
+      ),
+    ];
+  }
+
+  function rowIndex(key: string | undefined) {
+    if (key === undefined) return -1;
+    return rows.findIndex(
+      (row) => row.key === key || row.session.conversationRunIds?.includes(key),
+    );
+  }
+
+  function ownerKey(id: string | undefined) {
+    for (const entry of entries)
+      if (entry.kind === "group" && holds(entry.group, id))
+        return entry.group.key;
   }
 
   function refresh() {
-    const needle = clean(query).normalize("NFC").toLowerCase();
-    const status = statusFilters[statusIndex];
-    visible = ordered.filter(
-      (s) =>
-        (status === "all" ||
-          (status === "worktree"
-            ? s.worktree !== undefined
-            : s.status === status)) &&
-        (harness === undefined || s.target === harness) &&
-        (dispatcher === undefined || s.dispatcher === dispatcher) &&
-        (caller === undefined || callerName(s) === caller) &&
-        matchesSearch(s, needle),
-    );
-    const firstFinished = visible.findIndex((s) => isFinished(s.status));
-    const split = firstFinished < 0 ? visible.length : firstFinished;
-    activeSessions = visible.slice(0, split);
-    finishedSessions = visible.slice(split);
-    const totals = { completed: 0, failed: 0, interrupted: 0 };
-    for (const { status } of finishedSessions) {
-      if (isFinished(status)) totals[status]++;
-    }
-    finishedBreakdown = Object.entries(totals)
-      .filter(([, count]) => count > 0)
-      .map(([status, count]) => `${count} ${status}`)
-      .join(" · ");
-    const found = visible.findIndex(
-      (s) =>
-        s.id === selectedId ||
-        (selectedId !== undefined &&
-          s.conversationRunIds?.includes(selectedId)),
-    );
+    const matches = sessionFilter();
+    const view = viewFilters[viewIndex];
+    rows = entries.flatMap((entry) => entryRows(entry, matches, view));
+    matched = ordered.filter((s) => viewAllows(view, s) && matches(s)).length;
+    const firstFinished = rows.findIndex(rowFinished);
+    const split = firstFinished < 0 ? rows.length : firstFinished;
+    activeSessions = rows.slice(0, split);
+    finishedSessions = rows.slice(split);
+    // A member hidden in a folded group passes the selection to its group.
+    let found = rowIndex(selectedId);
+    if (found < 0) found = rowIndex(ownerKey(selectedId));
     select(found < 0 ? index : found);
-    if (!visible.length) {
+    if (!rows.length || (details && !currentSession())) {
       details = false;
       resetDetailSession();
     }
+  }
+
+  function setOpen(group: GroupEntry, open: boolean) {
+    folds.set(group.key, open);
+    refresh();
+  }
+
+  // → unfolds and ← folds a group row. ← on a member selects its group.
+  function foldKey(key: string) {
+    const row = rows[index];
+    if (details || !row?.group) return false;
+    if (row.kind === "member") {
+      if (key !== "left") return false;
+      select(rowIndex(row.group.key));
+      return true;
+    }
+    if (key === "right" && !row.open) setOpen(row.group, true);
+    if (key === "left" && row.open) setOpen(row.group, false);
+    // Group details come later. Enter must not open a member instead.
+    return key === "right" || key === "left" || key === "enter";
   }
 
   function cycle(
@@ -1549,7 +1940,7 @@ export function createDashboard(
 
   function jumpToBoundary(first: boolean) {
     if (details) scroll = first ? 0 : Number.MAX_SAFE_INTEGER;
-    else select(first ? 0 : visible.length - 1);
+    else select(first ? 0 : rows.length - 1);
   }
 
   function jumpKey(key: string) {
@@ -1558,11 +1949,18 @@ export function createDashboard(
       return true;
     }
     if (key === "previoussession" || key === "nextsession") {
-      // Step through the filtered list, also while details stay open.
-      select(index + (key === "nextsession" ? 1 : -1));
+      stepSession(key === "nextsession" ? 1 : -1);
       return true;
     }
     return false;
+  }
+
+  // Step through the filtered list, also while details stay open. Details
+  // skip group rows because only sessions have details here.
+  function stepSession(step: number) {
+    if (!details) return select(index + step);
+    for (let next = index + step; next >= 0 && next < rows.length; next += step)
+      if (rows[next].kind !== "group") return select(next);
   }
 
   function detailKey(key: string) {
@@ -1577,7 +1975,7 @@ export function createDashboard(
         mode = mode === "Formatted" ? "Plain" : "Formatted";
         return true;
       case "copyPath": {
-        const path = visible[index]?.worktree?.path;
+        const path = currentSession()?.worktree?.path;
         if (path)
           writeClipboard?.(
             `\x1b]52;c;${Buffer.from(path).toString("base64")}\x07`,
@@ -1597,6 +1995,10 @@ export function createDashboard(
         dispatcher = undefined;
         caller = undefined;
         query = "";
+        viewIndex = 0;
+        break;
+      case "viewFilter":
+        viewIndex = (viewIndex + 1) % viewFilters.length;
         break;
       case "f":
         statusIndex = (statusIndex + 1) % statusFilters.length;
@@ -1626,7 +2028,7 @@ export function createDashboard(
     } else if (
       (key === "right" || key === "enter") &&
       !details &&
-      visible.length
+      currentSession()
     ) {
       details = true;
     } else if (details || !filterKey(key)) return;
@@ -1644,7 +2046,8 @@ export function createDashboard(
       help = createKeyboardHelp();
       return;
     }
-    if (verticalKey(key) || jumpKey(key) || detailKey(key)) return;
+    if (verticalKey(key) || jumpKey(key) || detailKey(key) || foldKey(key))
+      return;
     viewKey(key);
   }
 
@@ -1672,13 +2075,12 @@ export function createDashboard(
 
   function clickSession({ x, y }: MonitorMouseEvent) {
     if (x < firstContentColumn || x > lastContentColumn) return;
-    const id = sessionRows.get(y);
-    if (!id) return;
-    const next = visible.findIndex((session) => session.id === id);
-    if (next >= 0) {
-      select(next);
-      key("right");
-    }
+    const next = rowIndex(sessionRows.get(y));
+    if (next < 0) return;
+    select(next);
+    const { group, kind, open } = rows[next];
+    if (group && kind === "group") setOpen(group, !open);
+    else key("right");
   }
 
   function footerClicked(
@@ -1718,7 +2120,11 @@ export function createDashboard(
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
       ordered = groupConversations(sessions).sort(sessionOrder);
-      hasWorktrees = ordered.some((session) => session.worktree !== undefined);
+      entries = listEntries(ordered);
+      features = {
+        worktrees: ordered.some((session) => session.worktree !== undefined),
+        groups: entries.some((entry) => entry.kind === "group"),
+      };
       refresh();
     }
     sessionRows.clear();
@@ -1767,6 +2173,7 @@ export function createDashboard(
     if (harness !== undefined) entries.push(["Harness", harness]);
     if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
     if (caller !== undefined) entries.push(["Caller", clean(caller)]);
+    if (viewIndex) entries.push(["View", viewLabels[viewFilters[viewIndex]]]);
     if (query && !beforeSearch) entries.push(["Search", query]);
     return entries;
   }
@@ -1779,9 +2186,7 @@ export function createDashboard(
   ) {
     const filtered = Boolean(entries.length || query || beforeSearch);
     const feedback =
-      filtered && !inspecting
-        ? `${visible.length}/${ordered.length} visible`
-        : "";
+      filtered && !inspecting ? `${matched}/${ordered.length} visible` : "";
     const room = contentEnd - lines.length - (inspecting ? 1 : 4);
     if (room > 0)
       lines.push(
@@ -1967,7 +2372,7 @@ export function createDashboard(
   }
 
   function showSessionDates(today: number) {
-    if (dateColumns?.sessions !== visible || dateColumns.day !== today) {
+    if (dateColumns?.sessions !== rows || dateColumns.day !== today) {
       const dated = (stamp?: string) => {
         const date = new Date(stamp ?? "");
         return (
@@ -1975,10 +2380,10 @@ export function createDashboard(
         );
       };
       dateColumns = {
-        sessions: visible,
+        sessions: rows,
         day: today,
-        show: visible.some(
-          (session) =>
+        show: rows.some(
+          ({ session }) =>
             dated(runStart(session)) ||
             (session.status !== "running" && dated(session.finishedAt)),
         ),
@@ -1987,16 +2392,32 @@ export function createDashboard(
     return dateColumns.show;
   }
 
+  // Rows of the Active section. A short screen shows only the selected section.
+  function topHeight(
+    capacity: number,
+    selected: ListRow | undefined,
+    headers: boolean,
+  ) {
+    if (capacity >= 4)
+      return activeHeight(
+        capacity,
+        activeSessions.length,
+        finishedSessions.length,
+        headers,
+      );
+    return !selected || !rowFinished(selected) ? capacity : 0;
+  }
+
   function drawOverview(
     { inside, lines, row }: Frame,
-    selected: MonitorSession | undefined,
+    selected: ListRow | undefined,
     { capacity, spaced, hasAppliedFilter }: ReturnType<typeof bodyLayout>,
     now: number,
     today: number,
   ) {
     const layout: SessionLayout = {
-      markSession: (rowOffset, session) =>
-        sessionRows.set(lines.length + rowOffset + 1, session.id),
+      markSession: (rowOffset, entry) =>
+        sessionRows.set(lines.length + rowOffset + 1, entry.key),
       width: inside,
       ...sessionColumns(
         inside,
@@ -2005,24 +2426,23 @@ export function createDashboard(
         timestamps,
         today,
         showSessionDates(today),
-        hasWorktrees,
+        features,
       ),
       headers: capacity >= 8 && inside >= 14,
       filtered: hasAppliedFilter,
     };
-    const both = capacity >= 4;
-    const top = both
-      ? activeHeight(
-          capacity,
-          activeSessions.length,
-          finishedSessions.length,
-          layout.headers,
-        )
-      : !selected || !isFinished(selected.status)
-        ? capacity
-        : 0;
+    const top = topHeight(capacity, selected, layout.headers);
     if (top)
-      lines.push(...drawActive(activeSessions, index, top, layout).map(row));
+      lines.push(
+        ...drawActive(
+          activeSessions,
+          index,
+          top,
+          layout,
+          features.groups ? kindBreakdown(activeSessions) : "",
+          entryCount(activeSessions),
+        ).map(row),
+      );
     activeRows = sessionRows.size;
     if (spaced) lines.push(row(""));
     if (top < capacity)
@@ -2032,7 +2452,8 @@ export function createDashboard(
           index - activeSessions.length,
           capacity - top,
           layout,
-          finishedBreakdown,
+          statusBreakdown(finishedSessions),
+          entryCount(finishedSessions),
         ).map(row),
       );
   }
@@ -2050,8 +2471,9 @@ export function createDashboard(
       filtered,
       items.some((item) => item.expandable),
       stopControls?.canStop(selected) ?? false,
-      visible.length > 1,
+      rows.filter(({ kind }) => kind !== "group").length > 1,
       selected?.worktree !== undefined,
+      features.groups || viewIndex ? viewFilters[viewIndex] : undefined,
     );
     if (bar.backWidth) backRow = lines.length + 1;
     backWidth = bar.backWidth;
@@ -2072,7 +2494,7 @@ export function createDashboard(
     stopControls?: StopControls,
   ) {
     const { lines, inset, inside, row, framed, bottom, width } = frame;
-    const selected = visible[index];
+    const selected = currentSession();
     const inspecting = details && selected !== undefined;
     const sourceBelow = drawHeading(frame, source, inspecting);
     firstContentColumn = inset + 1;
@@ -2087,7 +2509,7 @@ export function createDashboard(
     const today = localCalendarDay(new Date(now));
     if (inspecting)
       drawDetails(frame, selected, body.capacity, now, today, transcript);
-    else drawOverview(frame, selected, body, now, today);
+    else drawOverview(frame, rows[index], body, now, today);
     while (lines.length < body.contentEnd) lines.push(row(""));
     lines.push(...body.messageRows.map((line) => row(paint(line, "title"))));
     if (framed) lines.push(bottom());
@@ -2150,7 +2572,7 @@ export function createDashboard(
     mouse,
     isSearching: () => beforeSearch !== undefined,
     isHelping: () => help !== undefined,
-    selectedSessionId: () => selectedId,
+    selectedSessionId: () => currentSession()?.id,
     inspectedSessionId,
   };
 }

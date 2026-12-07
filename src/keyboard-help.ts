@@ -43,9 +43,12 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
       ["firstLine", "Jump to first filtered session or first line"],
       ["lastLine", "Jump to last filtered session or last line"],
-      ["openDetails", "Open session details"],
+      ["openDetails", "Open session details or unfold a group"],
       ["toggleDetails", "Open details or toggle the focused item"],
-      ["back", "Return to the previous view"],
+      [
+        "back",
+        "Return to the previous view, fold a group or select a member's group",
+      ],
     ],
   ],
   [
@@ -57,7 +60,11 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["callerFilter", "Cycle caller conversation"],
       [
         "search",
-        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree name or branch",
+        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree name or branch, group or member label",
+      ],
+      [
+        "viewFilter",
+        "Switch view: all rows, only groups or only single sessions",
       ],
       ["clearFilters", "Clear all filters"],
       [["Backspace"], "Erase a character in search"],

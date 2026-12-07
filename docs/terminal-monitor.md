@@ -2,7 +2,7 @@
 title: Terminal monitor
 description: Run the terminal monitor, browse sessions, read turns, change settings and export reports.
 tags: [terminal, sessions, settings]
-keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, stop, themes, report, worktree, clipboard]
+keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, stop, themes, report, worktree, clipboard, groups]
 ---
 
 # Terminal monitor
@@ -54,6 +54,34 @@ Their **Target cwd** cells show `⑂` and the worktree name.
 If your terminal font lacks `⑂`, start the monitor with `LC_ALL=C` to show `wt:`.
 Search also matches the worktree name and branch.
 The [shortcut table](#keyboard-shortcuts) lists the available filters.
+
+### Groups
+
+A group dispatch sends one brief to several targets (`taube dispatch --group`).
+Taube 0.6.0 and later mark each member's session with its group. The list shows
+the group as one row marked `∥`, with its members indented below it. The monitor
+treats a group as one group if the host, dispatcher and group name match. So
+groups with the same name from two dispatchers stay apart.
+
+| Row | Name / member | Harness | Progress | Target cwd |
+| --- | --- | --- | --- | --- |
+| Group | `▾ ∥` or `▸ ∥` and the group name | Number of agents | Completed and failed members, such as `1/4 done · 1 failed` | Shared working directory |
+| Member | The member's label, such as `codex` or `claude-2` | Member harness | Model and effort | Member worktree, `⑂` and its name |
+
+The group row shows a combined status. It is running while a member runs and
+queued while a member waits. A member that waits for a slot shows `◌ WAIT`
+without a start time. The group finishes when all members finished. Members
+appear in the order of the dispatch. A resumed member stays one row.
+
+Press `→` to unfold a group and `←` to fold it. On a member row, `←` selects
+the group. Press `→` or Enter on a member to open its session details.
+Running and queued groups start unfolded and finished groups start folded.
+A folded group counts as one row. The vim preset uses `h` and `l` the same way.
+Press `w` to switch the view between all rows, only groups and only single
+sessions. Search, status, harness, dispatcher and caller filters apply to the
+members. A group shows when at least one member matches. Search also matches
+the group name and member labels. Without groups, the list looks as before.
+With `LC_ALL=C`, the monitor shows `||`, `v` and `>` instead of `∥`, `▾` and `▸`.
 
 ## Session details
 
@@ -129,11 +157,13 @@ These keys apply to the default preset.
 | ↑ / ↓ or k / j | Select the previous or next session or expandable item |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
 | Home / End or ⇧↑ / ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
-| → or click a session | Open its details |
-| ← or Esc | Return to the overview |
+| → or click a session | Open its details, or unfold a group |
+| ← or Esc | Return to the overview. In the list, ← folds a group or selects a member's group |
+| Click a group | Fold or unfold it |
+| w | Switch the list view: all rows, only groups or only single sessions |
 | f / h / d / a | Cycle status, harness, dispatcher or caller filters in the list |
-| / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch |
-| c | Clear the filters in the list |
+| / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch, group name or member label |
+| c | Clear the filters and the view in the list |
 | y | Copy the worktree path from the session details |
 | m | Toggle formatted and plain prompts and answers |
 | Enter / Space | Open session details or toggle the focused item |
@@ -149,6 +179,8 @@ A page in the overview is the number of session rows visible in the selected gro
 
 The mouse wheel scrolls the active view. If Shift with an arrow, page, Home or End
 key has no binding in the active shortcuts, it acts like the plain key.
+
+All three presets bind `w` to **View: all, groups, single** (`viewFilter`). If you already bound `w` to another action, the view switch stays unbound until you assign a key in **F2 → Shortcuts**.
 
 All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to change **Open details / toggle item**, **Toggle item**, **Next message** or **Previous message**. An existing Space binding takes precedence over the preset toggle. If p or Tab is already assigned, the monitor tries P or n respectively.
 
@@ -176,7 +208,7 @@ Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or bl
 }
 ```
 
-Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
+Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. With groups in the list, the automatic layout shows **Name / member**, **Progress** and **Target cwd** instead. Add `progress` to a saved column list to show it there. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
 
 If there is no config in Taube home, the monitor reads the old `taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME` (normally `~/.config`). Saving in F2 migrates your settings to Taube home.
 

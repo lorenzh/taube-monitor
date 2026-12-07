@@ -217,6 +217,8 @@ test("demo watch samples update open details while the list display stays stable
     const initial = [...sessions.values()];
     const initialList = frame(list, initial);
     frame(ui, initial);
+    // The demo lists the running group and its four members first.
+    for (let row = 0; row < 5; row++) ui.key("down");
     ui.key("right");
     const running = frame(ui, initial);
     expect(running).toMatch(/Status +running/);
