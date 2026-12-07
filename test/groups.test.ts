@@ -570,3 +570,41 @@ test("the demo keeps member worktree suffixes and full progress at 124 columns",
     await events.return(undefined);
   }
 });
+
+test("only members that wait now set a queued group's place in the queue", async () => {
+  const wait = (group: string, label: string, index: number, queued: number) =>
+    member({
+      label,
+      index,
+      target: "claude",
+      status: "queued",
+      model: "example-live",
+      effort: "high",
+      group,
+      size: 2,
+      started: queued,
+    });
+  const admitted = {
+    ...member({
+      label: "codex",
+      index: 1,
+      target: "codex",
+      status: "completed",
+      model: "example-pro",
+      effort: "high",
+      group: "cmp-late",
+      size: 2,
+      started: 1800,
+      finished: 1500,
+    }),
+    queuedAt: at(1800),
+  };
+  const late = wait("cmp-late", "claude", 2, 600);
+  const early = wait("cmp-early", "claude", 1, 1200);
+  const entries = listEntries(await watched([admitted, late, early]));
+  expect(
+    entries.map((entry) => entry.kind === "group" && entry.group.name),
+  ).toEqual(["cmp-early", "cmp-late"]);
+  const latest = entries[1].kind === "group" && entries[1].group.summary;
+  expect(latest && latest.queuedAt).toBe(at(600));
+});

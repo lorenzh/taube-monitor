@@ -332,8 +332,9 @@ function groupSummary(
     cwd: groupDirectory(members),
     requestId: first.group?.id,
     startedAt: boundary(members.map(runStart), (a, b) => a < b),
+    // Only members that wait now place the group in the queue.
     queuedAt: boundary(
-      members.map(({ queuedAt }) => queuedAt),
+      members.flatMap((run) => (run.status === "queued" ? [run.queuedAt] : [])),
       (a, b) => a < b,
     ),
     finishedAt: isFinished(status)
