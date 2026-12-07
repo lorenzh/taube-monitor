@@ -297,9 +297,10 @@ function compareSection(
   width: number,
   hint: string,
 ) {
+  // A queued member has no column. Its name in the bar shows the selection.
   const queued = group.members
     .filter((s) => s.status === "queued")
-    .map((s) => `${label(s)} queued`)
+    .map((s) => `${s === selected ? `[${label(s)}]` : label(s)} queued`)
     .join(", ");
   if (width >= 100)
     return sectionRule(
@@ -342,11 +343,19 @@ export function createGroupPage(initial: GroupEntry) {
     compare
       ? group.members.filter((s) => s.status !== "queued")
       : group.members;
+  // Compare shows columns only for started members, but a queued member
+  // stays selected in its member bar, for example after session details.
   const member = () =>
-    members().find((s) => s.group?.index === selected) ?? members()[0];
-  // Session details reach every member, queued ones included.
-  const session = () =>
-    group.members.find((s) => s.group?.index === selected) ?? member();
+    group.members.find((s) => s.group?.index === selected) ?? members()[0];
+  const session = member;
+  const order = (s: MonitorSession) => group.members.indexOf(s);
+  // The column window centres on the selected member or, while a queued
+  // member is selected, on the started member before it.
+  function anchor(all: MonitorSession[], current: MonitorSession) {
+    const at = all.indexOf(current);
+    if (at >= 0) return at;
+    return Math.max(0, all.filter((s) => order(s) < order(current)).length - 1);
+  }
   // Step to the previous or next member by group.index. The ends stop.
   function step(direction: number) {
     const current = session();
@@ -376,8 +385,11 @@ export function createGroupPage(initial: GroupEntry) {
     const keys = compare ? ["previoussession", "nextsession"] : ["up", "down"];
     if (!keys.includes(key)) return;
     const all = members();
-    const next = all.indexOf(current) + (key === keys[0] ? -1 : 1);
-    selected = all[Math.max(0, Math.min(next, all.length - 1))].group?.index;
+    const next =
+      key === keys[0]
+        ? all.findLast((s) => order(s) < order(current))
+        : all.find((s) => order(s) > order(current));
+    if (next) selected = next.group?.index;
   }
 
   function content(
@@ -393,7 +405,7 @@ export function createGroupPage(initial: GroupEntry) {
     }
     const all = members();
     const current = member();
-    const index = current ? all.indexOf(current) : 0;
+    const index = current ? anchor(all, current) : 0;
     const shortcut = primary("switchView") || "Unbound";
     if (compare) {
       const shown = windowOf(

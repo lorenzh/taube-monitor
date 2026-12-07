@@ -122,7 +122,8 @@ Outside a group they step through the filtered session list.
 
 Opened from group details, the key line reads `← back to cmp-parser`, and `←`
 returns to the group details in the same view with the stepped-to member
-selected. Opened from the list, `←` returns to the list. Press `g` to open the
+selected. A queued member has no Compare column, so Compare marks it in
+brackets in its member bar, such as `[claude-2] queued`. Opened from the list, `←` returns to the list. Press `g` to open the
 group details of the member session from either place. The vim preset uses
 `o`, because `g` jumps to the first line there. If another action already uses
 the preset's key, **Open group** (`openGroup`) starts unbound. Assign a key in

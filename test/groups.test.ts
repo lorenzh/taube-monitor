@@ -1304,3 +1304,36 @@ test("a member worktree outside the project keeps its full path", async () => {
     /│ Worktree {4}\/work\/catalog\/\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
   );
 });
+
+test("back from a queued member keeps it selected in the Compare member bar", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("enter");
+  ui.key("switchView");
+  ui.key("nextsession");
+  ui.key("nextsession");
+  expect(draw(sessions)).toContain("╔ grok");
+  ui.key("enter");
+  ui.key("nextsession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+  ui.key("left");
+  const wide = draw(sessions);
+  expect(wide).toContain("Overview  [Compare]");
+  expect(wide).toContain("3 of 4 side by side · [claude-2] queued");
+  // Columns stay for started members, none of them selected.
+  expect(wide).not.toContain("╔ ");
+  expect(wide).toMatch(/ codex .* claude .* grok /);
+  const narrow = draw(sessions, 78, 20);
+  expect(narrow).toContain("✓ ● ✗ [◌]");
+  expect(narrow).toContain("[claude-2] queued");
+  // Enter opens the queued member again; ⇧→ has no later member.
+  ui.key("nextsession");
+  ui.key("enter");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+  ui.key("left");
+  ui.key("previoussession");
+  expect(draw(sessions)).toContain("╔ grok");
+});
