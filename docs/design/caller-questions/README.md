@@ -7,20 +7,20 @@ The text files are the reference for layout, column widths and glyphs; the image
 
 | Screen | Files | Issue |
 | --- | --- | --- |
-| Session list with a pending question and a progress column | `list` | TBD-list |
-| Session details header while the agent continues during a pending question | `header` | TBD-questions |
-| Pending question, collapsed | `question-pending` | TBD-questions |
-| Pending question, expanded | `question-pending-expanded` | TBD-questions |
-| Answered question, collapsed | `question-answered` | TBD-questions |
-| Answered question, expanded | `question-answered-expanded` | TBD-questions |
-| Answer applied automatically after the deadline, collapsed | `question-auto-applied` | TBD-questions |
-| Two questions among tool groups in one session | `two-questions` | TBD-questions |
-| Collapsed questions at 90 columns | `narrow-collapsed` | TBD-questions |
-| Expanded question at 90×45, scrolled | `narrow-expanded` | TBD-questions |
-| The same expanded question in full at 90 columns | `narrow-expanded-full` | TBD-questions |
-| Group notes | `notes` | TBD-notes |
-| Writing a group note | `note-write` | TBD-notes |
-| Brief with questions, answers and notes | `brief` | TBD-brief |
+| Session list with a pending question and a progress column | `list` | #90 |
+| Session details header while the agent continues during a pending question | `header` | #89 |
+| Pending question, collapsed | `question-pending` | #89 |
+| Pending question, expanded | `question-pending-expanded` | #89 |
+| Answered question, collapsed | `question-answered` | #89 |
+| Answered question, expanded | `question-answered-expanded` | #89 |
+| Answer applied automatically after the deadline, collapsed | `question-auto-applied` | #89 |
+| Two questions among tool groups in one session | `two-questions` | #89 |
+| Collapsed questions at 90 columns | `narrow-collapsed` | #89 |
+| Expanded question at 90×45, scrolled | `narrow-expanded` | #89 |
+| The same expanded question in full at 90 columns | `narrow-expanded-full` | #89 |
+| Group notes | `notes` | #91 |
+| Writing a group note | `note-write` | #91 |
+| Brief with questions, answers and notes | `brief` | #92 |
 
 ## Colours in the text files
 
