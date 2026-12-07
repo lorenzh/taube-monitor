@@ -346,3 +346,25 @@ test("F2 captures Shift+Tab and preserves explicit Space bindings", () => {
       .toggleDetails,
   ).toEqual(["Enter"]);
 });
+
+test("shows validation errors and retains focus across compact shortcut pages", () => {
+  const editor = createSettingsEditor({ theme: "bad theme" });
+  expect(editor.key("Ctrl+s")).toBeUndefined();
+  expect(frameLines(editor, 72, 10).join("\n")).toContain(
+    "Config theme must be a theme name.",
+  );
+
+  press(editor, "Tab", "Tab");
+  const first = frameLines(editor, 30, 7);
+  press(editor, "Shift+PageDown");
+  const next = frameLines(editor, 30, 7);
+  expect(next.find((line) => line.includes("›"))).not.toEqual(
+    first.find((line) => line.includes("›")),
+  );
+  press(editor, "Shift+PageUp");
+  expect(frameLines(editor, 30, 7)).toEqual(first);
+  press(editor, "Enter", "Shift+Left");
+  expect(frameLines(editor, 30, 7)[0]).toContain("Keys for");
+  press(editor, "Left");
+  expect(frameLines(editor, 30, 7)).toEqual(first);
+});

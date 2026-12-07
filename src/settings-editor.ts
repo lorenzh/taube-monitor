@@ -90,28 +90,27 @@ export function createSettingsEditor(
       message = "";
       return "save";
     } catch (failure) {
-      const missing = actions.find((action) => {
-        const keys = settings.bindings?.[action];
-        return Array.isArray(keys) && keys.length === 0;
-      });
-      if (settings.columns?.length === 0)
-        error("Enable a column or restore automatic columns.");
-      else if (missing)
-        error(
-          `Add a key for ${actionLabel(missing)} or restore its preset keys.`,
-        );
-      else if (failure instanceof Error) {
-        const detail = failure.message.replace(
-          "Duplicate keyboard binding",
-          "Duplicate key",
-        );
-        error(
-          detail === failure.message
-            ? detail
-            : `${detail} Change one assignment.`,
-        );
-      } else error("Unable to validate settings.");
+      error(validationMessage(failure));
     }
+  }
+
+  function validationMessage(failure: unknown) {
+    if (settings.columns?.length === 0)
+      return "Enable a column or restore automatic columns.";
+    const missing = actions.find((action) => {
+      const keys = settings.bindings?.[action];
+      return Array.isArray(keys) && keys.length === 0;
+    });
+    if (missing)
+      return `Add a key for ${actionLabel(missing)} or restore its preset keys.`;
+    if (!(failure instanceof Error)) return "Unable to validate settings.";
+    const detail = failure.message.replace(
+      "Duplicate keyboard binding",
+      "Duplicate key",
+    );
+    return detail === failure.message
+      ? detail
+      : `${detail} Change one assignment.`;
   }
 
   function setKeys(action: ShortcutAction, keys: string[]): undefined {
@@ -316,34 +315,113 @@ export function createSettingsEditor(
     return generalRows();
   }
 
-  function render(width: number, height: number) {
-    width = Math.floor(width);
-    height = Math.floor(height);
-    hits.clear();
-    if (
-      !Number.isFinite(width) ||
-      !Number.isFinite(height) ||
-      width < 1 ||
-      height < 1
-    )
-      return "";
+  function menuTitle() {
+    if (!binding) return "Settings";
+    return capture
+      ? `Press a key for ${actionLabel(binding)}`
+      : `Keys for ${actionLabel(binding)}`;
+  }
 
+  function menuTabs(inside: number, height: number, framed: boolean) {
+    if (binding || height < (framed ? 5 : 3)) return;
+    return [tabs, ["Gen", "Col", "Keys"], ["G", "C", "S"]].find(
+      (labels) => widthOf(labels.join(" ")) + 2 <= inside,
+    );
+  }
+
+  function menuChrome(width: number, height: number) {
     const framed = width >= 20 && height >= 5;
     const inset = framed ? 2 : 0;
     const inside = width - 2 * inset;
-    const lines: string[] = [];
-    const menu = rows();
-    const focus = capture ? 0 : Math.min(selected, menu.length - 1);
-    const title =
-      capture && binding
-        ? `Press a key for ${actionLabel(binding)}`
-        : binding
-          ? `Keys for ${actionLabel(binding)}`
-          : "Settings";
+    const footer = [
+      [capture ? "[Save]" : "[Save Ctrl+S]", "[Cancel Esc]"],
+      ["[Save]", "[Cancel]"],
+      ["Save", "Cancel"],
+      ["Save", "Esc"],
+      ["S", "×"],
+    ].find(([save, cancel]) => widthOf(`${save} ${cancel}`) <= inside);
+    const showFooter = Boolean(footer && height > 1);
+    const tabLabels = menuTabs(inside, height, framed);
+    const showTitle = framed || Boolean(binding && height >= (capture ? 1 : 3));
+    const remaining =
+      height -
+      Number(framed) -
+      Number(showTitle) -
+      Number(Boolean(tabLabels)) -
+      Number(showFooter);
+    return {
+      width,
+      height,
+      framed,
+      inset,
+      inside,
+      footer,
+      showFooter,
+      tabLabels,
+      showTitle,
+      remaining,
+    };
+  }
+
+  function menuFeedback(inside: number, framed: boolean, remaining: number) {
     const feedback = message
       ? wrapText(inside >= 32 ? `Error · ${message}` : message, inside)
       : [];
+    const titleError = framed && remaining === 1 && feedback.length > 0;
+    const visibleFeedback = titleError
+      ? []
+      : feedback.slice(0, Math.max(0, remaining - 1));
+    return { titleError, visibleFeedback };
+  }
 
+  function menuLayout(width: number, height: number) {
+    const chrome = menuChrome(width, height);
+    const { inside, framed, remaining } = chrome;
+    const { titleError, visibleFeedback } = menuFeedback(
+      inside,
+      framed,
+      remaining,
+    );
+    const menu = rows();
+    const focus = capture ? 0 : Math.min(selected, menu.length - 1);
+    pageSize = Math.max(1, remaining - visibleFeedback.length);
+    const start = Math.max(
+      focus - pageSize + 1,
+      Math.min(top, focus, Math.max(0, menu.length - pageSize)),
+    );
+    if (!capture) {
+      selected = focus;
+      top = start;
+    }
+    const labelWidth = Math.min(
+      Math.floor((inside - 3) * 0.6),
+      Math.max(
+        tab === "General" && inside >= 36 ? Math.floor(inside / 3) : 0,
+        ...menu
+          .filter((entry) => entry.value !== undefined)
+          .map((entry) => widthOf(entry.label)),
+      ),
+    );
+    const end = Math.min(
+      start + Math.max(0, remaining - visibleFeedback.length),
+      menu.length,
+    );
+    return {
+      ...chrome,
+      menu,
+      focus,
+      titleError,
+      visibleFeedback,
+      start,
+      labelWidth,
+      end,
+    };
+  }
+
+  type MenuLayout = ReturnType<typeof menuLayout>;
+
+  function menuFrame({ framed, inset, inside }: MenuLayout) {
+    const lines: string[] = [];
     function row(line: string) {
       lines.push(
         framed
@@ -385,62 +463,23 @@ export function createSettingsEditor(
       row(buttons.join(gap) + suffix);
     }
 
-    const footer = [
-      [capture ? "[Save]" : "[Save Ctrl+S]", "[Cancel Esc]"],
-      ["[Save]", "[Cancel]"],
-      ["Save", "Cancel"],
-      ["Save", "Esc"],
-      ["S", "×"],
-    ].find(([save, cancel]) => widthOf(`${save} ${cancel}`) <= inside);
-    const showFooter = Boolean(footer && height > 1);
-    const tabLabels =
-      !binding && height >= (framed ? 5 : 3)
-        ? [tabs, ["Gen", "Col", "Keys"], ["G", "C", "S"]].find(
-            (labels) => widthOf(labels.join(" ")) + 2 <= inside,
-          )
-        : undefined;
-    const showTitle = framed || Boolean(binding && height >= (capture ? 1 : 3));
-    const remaining =
-      height -
-      Number(framed) -
-      Number(showTitle) -
-      Number(Boolean(tabLabels)) -
-      Number(showFooter);
-    const titleError = framed && remaining === 1 && feedback.length > 0;
-    const visibleFeedback = titleError
-      ? []
-      : feedback.slice(0, Math.max(0, remaining - 1));
-    pageSize = Math.max(1, remaining - visibleFeedback.length);
-    const start = Math.max(
-      focus - pageSize + 1,
-      Math.min(top, focus, Math.max(0, menu.length - pageSize)),
-    );
-    if (!capture) {
-      selected = focus;
-      top = start;
-    }
-    const labelWidth = Math.min(
-      Math.floor((inside - 3) * 0.6),
-      Math.max(
-        tab === "General" && inside >= 36 ? Math.floor(inside / 3) : 0,
-        ...menu
-          .filter((entry) => entry.value !== undefined)
-          .map((entry) => widthOf(entry.label)),
-      ),
-    );
-    const end = Math.min(
-      start + Math.max(0, remaining - visibleFeedback.length),
-      menu.length,
-    );
+    return { lines, row, hit, buttons };
+  }
+
+  type MenuFrame = ReturnType<typeof menuFrame>;
+
+  function menuBadge(start: number, end: number, count: number) {
+    if (capture === "add") return "ADD KEY";
+    if (capture) return "REPLACE KEYS";
+    return end - start < count ? `${start + 1}–${end}/${count}` : "";
+  }
+
+  function drawHeading(layout: MenuLayout, { lines, row }: MenuFrame) {
+    const { width, inside, framed, showTitle, titleError, menu, start, end } =
+      layout;
+    const title = menuTitle();
     if (framed) {
-      const badge =
-        capture === "add"
-          ? "ADD KEY"
-          : capture
-            ? "REPLACE KEYS"
-            : end - start < menu.length
-              ? `${start + 1}–${end}/${menu.length}`
-              : "";
+      const badge = menuBadge(start, end, menu.length);
       const heading = titleError ? message : title;
       lines.push(
         rule(
@@ -452,6 +491,9 @@ export function createSettingsEditor(
     } else if (showTitle) {
       row(paint(clip(title, inside), "title"));
     }
+  }
+
+  function drawTabs({ tabLabels, inside }: MenuLayout, { buttons }: MenuFrame) {
     if (tabLabels) {
       buttons(
         tabs.map((name, index) => ({
@@ -463,68 +505,102 @@ export function createSettingsEditor(
         inside >= 36 ? "   " : " ",
       );
     }
+  }
 
-    const spaceGeneralRows =
-      tab === "General" && !binding && pageSize > 2 * menu.length;
-    for (let index = start; index < end; index++) {
-      if (spaceGeneralRows) row("");
-      const entry = menu[index];
-      const isSelected = index === focus;
-      const marker = selectionMarker(isSelected);
-      const arrows = entry.column
-        ? `${entry.earlier ? "←" : " "} ${entry.later ? "→" : " "} `
-        : "";
-      const lead = clip(marker + arrows, inside, "");
-      const available = inside - widthOf(lead);
-      const aligned = entry.value !== undefined && labelWidth > 0;
-      const name = clip(entry.label, aligned ? labelWidth : available);
-      const label = paint(name, isSelected ? "focus" : "label");
-      const value = aligned
-        ? clip(` ${entry.value}`, available - labelWidth)
-        : "";
-      row(
-        (isSelected ? paint(lead, "title") : lead) +
-          (aligned
-            ? pad(label, labelWidth) +
-              paint(value, tab === "Shortcuts" ? "shortcut" : "value")
-            : label),
-      );
-      const activate = () => {
-        if (!capture) selected = index;
-        return entry.activate();
-      };
-      hit(0, Math.min(inside, widthOf(marker)), activate);
-      hit(
-        widthOf(lead),
-        widthOf(aligned ? pad(name, labelWidth) + value : name),
-        activate,
-      );
-      if (entry.column) {
-        const column = entry.column;
-        if (entry.earlier && inside > 2)
-          hit(2, 1, () => moveColumn(column, -1));
-        if (entry.later && inside > 4) hit(4, 1, () => moveColumn(column, 1));
-      }
+  function columnArrows(entry: Row) {
+    if (!entry.column) return "";
+    return `${entry.earlier ? "←" : " "} ${entry.later ? "→" : " "} `;
+  }
+
+  function entryLabel(
+    entry: Row,
+    available: number,
+    labelWidth: number,
+    isSelected: boolean,
+  ) {
+    const tone = isSelected ? "focus" : "label";
+    if (entry.value === undefined || labelWidth <= 0) {
+      const name = clip(entry.label, available);
+      return { text: paint(name, tone), cells: widthOf(name) };
     }
+    const name = clip(entry.label, labelWidth);
+    const value = clip(` ${entry.value}`, available - labelWidth);
+    return {
+      text:
+        pad(paint(name, tone), labelWidth) +
+        paint(value, tab === "Shortcuts" ? "shortcut" : "value"),
+      cells: widthOf(pad(name, labelWidth) + value),
+    };
+  }
 
-    const footerHints = capture
-      ? []
-      : [
-          !binding ? "Tab sections" : "← back",
-          "↑/↓ move",
-          "Enter choose",
-          tab === "Columns" && !binding ? "←/→ reorder" : "",
-        ].filter(Boolean);
+  function columnHits(entry: Row, inside: number, hit: MenuFrame["hit"]) {
+    const column = entry.column;
+    if (!column) return;
+    if (entry.earlier && inside > 2) hit(2, 1, () => moveColumn(column, -1));
+    if (entry.later && inside > 4) hit(4, 1, () => moveColumn(column, 1));
+  }
+
+  function drawEntry(
+    layout: MenuLayout,
+    { row, hit }: MenuFrame,
+    index: number,
+  ) {
+    const { menu, inside, labelWidth, focus } = layout;
+    const entry = menu[index];
+    const isSelected = index === focus;
+    const marker = selectionMarker(isSelected);
+    const lead = clip(marker + columnArrows(entry), inside, "");
+    const leadWidth = widthOf(lead);
+    const label = entryLabel(entry, inside - leadWidth, labelWidth, isSelected);
+    row((isSelected ? paint(lead, "title") : lead) + label.text);
+    const activate = () => {
+      if (!capture) selected = index;
+      return entry.activate();
+    };
+    hit(0, Math.min(inside, widthOf(marker)), activate);
+    hit(leadWidth, label.cells, activate);
+    columnHits(entry, inside, hit);
+  }
+
+  function hintText() {
+    if (capture) return "";
+    return [
+      binding ? "← back" : "Tab sections",
+      "↑/↓ move",
+      "Enter choose",
+      tab === "Columns" && !binding ? "←/→ reorder" : "",
+    ]
+      .filter(Boolean)
+      .join("  ");
+  }
+
+  function footerHints(layout: MenuLayout) {
+    const {
+      footer,
+      showFooter,
+      inside,
+      end,
+      start,
+      visibleFeedback,
+      remaining,
+    } = layout;
     let footerSuffix = "";
     let extraHints = "";
-    if (showFooter && footer && footerHints.length) {
-      const hint = `  ${footerHints.join("  ")}`;
+    if (!showFooter || !footer) return { footerSuffix, extraHints };
+    const text = hintText();
+    if (text) {
+      const hint = `  ${text}`;
       if (widthOf(footer.join(" ") + hint) <= inside)
         footerSuffix = paint(hint, "edge");
       else if (end - start + visibleFeedback.length < remaining)
         extraHints = clip(hint.trimStart(), inside);
     }
+    return { footerSuffix, extraHints };
+  }
 
+  function drawFooter(layout: MenuLayout, { lines, row, buttons }: MenuFrame) {
+    const { height, framed, showFooter, footer, visibleFeedback } = layout;
+    const { footerSuffix, extraHints } = footerHints(layout);
     while (
       lines.length <
       height -
@@ -545,8 +621,38 @@ export function createSettingsEditor(
         footerSuffix,
       );
     }
-    if (framed) lines.push(paint(`╰${"─".repeat(width - 2)}╯`, "edge"));
-    return lines.map((line) => pad(line, width)).join("\n");
+  }
+
+  function render(width: number, height: number) {
+    width = Math.floor(width);
+    height = Math.floor(height);
+    hits.clear();
+    if (
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width < 1 ||
+      height < 1
+    )
+      return "";
+
+    const layout = menuLayout(width, height);
+    const frame = menuFrame(layout);
+    drawHeading(layout, frame);
+    drawTabs(layout, frame);
+    const { menu, start, end, framed } = layout;
+    const spaced = tab === "General" && !binding && pageSize > 2 * menu.length;
+    for (let index = start; index < end; index++) {
+      if (spaced) frame.row("");
+      drawEntry(layout, frame, index);
+    }
+    drawFooter(layout, frame);
+    if (framed) frame.lines.push(paint(`╰${"─".repeat(width - 2)}╯`, "edge"));
+    return frame.lines.map((line) => pad(line, width)).join("\n");
+  }
+
+  function moveHorizontally(current: Row, id: string) {
+    if (current.column) moveColumn(current.column, id === "Left" ? -1 : 1);
+    else if (id === "Left" && binding) closeBinding();
   }
 
   function key(id: string): Result {
@@ -589,8 +695,7 @@ export function createSettingsEditor(
         break;
       case "Left":
       case "Right":
-        if (current.column) moveColumn(current.column, id === "Left" ? -1 : 1);
-        else if (id === "Left" && binding) closeBinding();
+        moveHorizontally(current, id);
         break;
       case "Enter":
       case "Space":

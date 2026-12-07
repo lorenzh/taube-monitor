@@ -12,6 +12,12 @@ const escapeChar = "\x1b";
 const escapeTimeout = 500;
 const mouseFields = /^(\d+);(\d+);(\d+)$/;
 
+const mouseButtons = new Map<number, MonitorMouseEvent["kind"]>([
+  [0, "click"],
+  [64, "wheelUp"],
+  [65, "wheelDown"],
+]);
+
 export function createMonitorInput(
   onKey: (text: string | undefined, key: Key) => void,
   onMouse: (event: MonitorMouseEvent) => void,
@@ -34,6 +40,26 @@ export function createMonitorInput(
     onKey(undefined, { sequence, name: "escape", meta: true });
   }
 
+  function writeBeforeReport(text: string) {
+    // Resolve an Escape immediately before a mouse report as a keyboard event.
+    let end = text.length;
+    while (text[end - 1] === escapeChar) end--;
+    if (end > 0) keyboard.write(text.slice(0, end));
+    if (end < text.length) emitEscape(text.slice(end));
+  }
+
+  function emitMouse(fields: string) {
+    const parts = mouseFields.exec(fields);
+    if (!parts) return;
+    const [, button, xField, yField] = parts;
+    const x = Number(xField);
+    const y = Number(yField);
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 1 || y < 1)
+      return;
+    const kind = mouseButtons.get(Number(button));
+    if (kind) onMouse({ kind, x, y });
+  }
+
   function write(chunk: Buffer | string) {
     clearTimeout(timer);
     const text = pending + decoder.write(chunk);
@@ -42,37 +68,10 @@ export function createMonitorInput(
     for (const match of text.matchAll(sgr)) {
       const [report, fields, final] = match;
       const preceding = text.slice(start, match.index);
-      // Resolve an Escape immediately before a mouse report as a keyboard event.
-      let end = preceding.length;
-      while (preceding[end - 1] === escapeChar) end--;
-      if (end > 0) keyboard.write(preceding.slice(0, end));
-      if (end < preceding.length) emitEscape(preceding.slice(end));
+      writeBeforeReport(preceding);
       start = match.index + report.length;
-      if (final === undefined) {
-        pending = report;
-      } else if (final === "M") {
-        const parts = mouseFields.exec(fields);
-        if (!parts) continue;
-        const button = Number(parts[1]);
-        const x = Number(parts[2]);
-        const y = Number(parts[3]);
-        if (
-          !Number.isSafeInteger(x) ||
-          !Number.isSafeInteger(y) ||
-          x < 1 ||
-          y < 1
-        )
-          continue;
-        const kind =
-          button === 0
-            ? "click"
-            : button === 64
-              ? "wheelUp"
-              : button === 65
-                ? "wheelDown"
-                : undefined;
-        if (kind) onMouse({ kind, x, y });
-      }
+      if (final === undefined) pending = report;
+      else if (final === "M") emitMouse(fields);
     }
     if (start < text.length) keyboard.write(text.slice(start));
     if (pending.endsWith(escapeChar)) {

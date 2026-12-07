@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isObject } from "./events.ts";
@@ -69,6 +70,26 @@ function customColors(value: unknown): Colors {
   return colors;
 }
 
+async function readTheme(directory: string, file: Dirent, extension: string) {
+  const path = join(directory, file.name);
+  try {
+    if (file.isSymbolicLink() && !(await stat(path)).isFile())
+      throw new Error();
+    const source = await readFile(path, "utf8");
+    const data =
+      extension.toLowerCase() === "json"
+        ? JSON.parse(source)
+        : Bun.YAML.parse(source);
+    return customColors(data);
+  } catch (error) {
+    const reason =
+      error instanceof ThemeError
+        ? error.message
+        : "Check the file and its syntax.";
+    return new ThemeError(`Invalid theme ${file.name}. ${reason}`);
+  }
+}
+
 export async function loadThemes() {
   const directory = join(taubeHome(), "themes");
   const themes = new Map<string, Colors | ThemeError>(Object.entries(builtins));
@@ -100,23 +121,7 @@ export async function loadThemes() {
       );
       continue;
     }
-    const path = join(directory, file.name);
-    try {
-      if (file.isSymbolicLink() && !(await stat(path)).isFile())
-        throw new Error();
-      const source = await readFile(path, "utf8");
-      const data =
-        extension.toLowerCase() === "json"
-          ? JSON.parse(source)
-          : Bun.YAML.parse(source);
-      themes.set(name, customColors(data));
-    } catch (error) {
-      const reason =
-        error instanceof ThemeError
-          ? error.message
-          : "Check the file and its syntax.";
-      themes.set(name, new ThemeError(`Invalid theme ${file.name}. ${reason}`));
-    }
+    themes.set(name, await readTheme(directory, file, extension));
   }
   return {
     names: [
