@@ -85,32 +85,29 @@ export async function* readEvents<T extends Session>(
     return project(session, value);
   }
 
+  function parseEvent(line: string): SessionEvent<T> | undefined {
+    if (!line.trim()) return;
+    const value: unknown = JSON.parse(line);
+    if (!isObject(value) || !isIdentifier(value.type)) throw new Error();
+    if (value.type === "snapshot") {
+      if (!Array.isArray(value.sessions)) throw new Error();
+      return { type: "snapshot", sessions: value.sessions.map(parseSession) };
+    }
+    if (value.type === "status")
+      return { type: "status", session: parseSession(value.session) };
+    if (unknownTypes !== "skip") throw new Error();
+  }
+
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let lineNumber = 0;
   for await (const bytes of lines(input)) {
     lineNumber++;
-    let event: SessionEvent<T>;
+    let event: SessionEvent<T> | undefined;
     try {
-      const line = decoder.decode(bytes);
-      if (!line.trim()) continue;
-      const value: unknown = JSON.parse(line);
-      if (!isObject(value) || !isIdentifier(value.type)) throw new Error();
-      if (value.type === "snapshot") {
-        if (!Array.isArray(value.sessions)) throw new Error();
-        event = {
-          type: "snapshot",
-          sessions: value.sessions.map(parseSession),
-        };
-      } else if (value.type === "status") {
-        event = { type: "status", session: parseSession(value.session) };
-      } else if (unknownTypes === "skip") {
-        continue;
-      } else {
-        throw new Error();
-      }
+      event = parseEvent(decoder.decode(bytes));
     } catch {
       throw new InvalidEventError(lineNumber);
     }
-    yield event;
+    if (event) yield event;
   }
 }

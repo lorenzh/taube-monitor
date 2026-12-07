@@ -1,0 +1,160 @@
+import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { InvalidEventError, readEvents } from "../events.ts";
+import { formatJsonFences } from "../json-presentation.ts";
+import { keyId, loadSettingsDocument } from "../monitor-config.ts";
+import { taubeCommand } from "../taube-cli.ts";
+
+test("reports a projection failure at its physical line after skipped records", async () => {
+  const input = Readable.from([
+    Buffer.from('\n{"type":"heartbeat"}\r\n{"type":"status","session":'),
+    Buffer.from('{"id":"sample","target":"test","status":"running"}}'),
+  ]);
+  const events = readEvents(
+    input,
+    () => {
+      throw new Error("projector diagnostic");
+    },
+    { unknownTypes: "skip" },
+  );
+  await expect(events.next()).rejects.toThrow(new InvalidEventError(3));
+});
+
+test("keeps fence indentation and CRLF while preserving nested JSON tokens", () => {
+  const text =
+    '  ~~~~JSON\r\n{"count":9007199254740993,"paths":["a","b"]}\r\n  ~~~~\r\n';
+  expect(formatJsonFences(text)).toBe(
+    '  ~~~~JSON\r\n  {\r\n    "count": 9007199254740993,\r\n    "paths": [\r\n      "a",\r\n      "b"\r\n    ]\r\n  }\r\n  ~~~~\r\n',
+  );
+  expect(formatJsonFences(text.replace("  ~~~~\r\n", "  ~~~\r\n"))).toBe(
+    text.replace("  ~~~~\r\n", "  ~~~\r\n"),
+  );
+});
+
+test("resolves printable keys before shifted navigation and rejects combined modifiers", () => {
+  expect(keyId("A", { name: "a", shift: true })).toBe("A");
+  expect(keyId(undefined, { name: "down", shift: true })).toBe("Shift+Down");
+  expect(keyId(undefined, { name: "a", meta: true })).toBe("Alt+a");
+  expect(keyId("a", { name: "a", ctrl: true, meta: true })).toBeUndefined();
+  expect(keyId(undefined, { name: "f2", ctrl: true })).toBeUndefined();
+});
+
+test.skipIf(process.platform === "win32")(
+  "skips the bundled shim and prefers the first external Taube on PATH",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "monitor-path-"));
+    const require = createRequire(import.meta.url);
+    const manifest = require.resolve("@losoft/taube/package.json");
+    const { bin } = require(manifest) as { bin: { taube: string } };
+    const entry = resolve(dirname(manifest), bin.taube);
+    const shimDir = join(directory, "shim");
+    const external = join(directory, "taube");
+    const argv = ["sessions", "watch", "--all"];
+    try {
+      await mkdir(shimDir);
+      await symlink(entry, join(shimDir, "taube"));
+      await writeFile(external, "#!/bin/sh\n", { mode: 0o755 });
+      expect(
+        taubeCommand(argv, { PATH: [shimDir, directory].join(delimiter) }),
+      ).toEqual([external, ...argv]);
+      expect(taubeCommand(argv, { PATH: shimDir })).toEqual([
+        "node",
+        entry,
+        ...argv,
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "rejects a settings path that resolves to the legacy config",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "monitor-config-"));
+    const home = join(root, "taube");
+    const xdg = join(root, "xdg");
+    const legacy = join(xdg, "taube-monitor", "config.json");
+    const previousHome = process.env.LOSOFT_TAUBE_HOME;
+    const previousXdg = process.env.XDG_CONFIG_HOME;
+    process.env.LOSOFT_TAUBE_HOME = home;
+    process.env.XDG_CONFIG_HOME = xdg;
+    try {
+      await mkdir(join(home, "monitor"), { recursive: true });
+      await mkdir(dirname(legacy), { recursive: true });
+      const source = '{"mouseEnabled":true}\n';
+      await writeFile(legacy, source);
+      await symlink(legacy, join(home, "monitor", "config.json"));
+      const document = await loadSettingsDocument();
+      await expect(document.save({ mouseEnabled: false })).rejects.toThrow(
+        "Monitor config.json and the legacy config share a path.",
+      );
+      expect(await Bun.file(legacy).text()).toBe(source);
+    } finally {
+      if (previousHome === undefined) delete process.env.LOSOFT_TAUBE_HOME;
+      else process.env.LOSOFT_TAUBE_HOME = previousHome;
+      if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = previousXdg;
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "invalid live events show their line number, quit with failure, and restore the terminal",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "monitor-watch-"));
+    try {
+      await writeFile(
+        join(root, "taube"),
+        "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"heartbeat\"}' '{'\nexec sleep 5\n",
+        { mode: 0o755 },
+      );
+      let output = "";
+      let quit = false;
+      const decoder = new TextDecoder();
+      const child = Bun.spawn(
+        [process.execPath, join(import.meta.dir, "../cli.ts")],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            LOSOFT_TAUBE_HOME: join(root, ".taube"),
+            XDG_CONFIG_HOME: root,
+            PATH: [root, process.env.PATH].join(delimiter),
+          },
+          terminal: {
+            cols: 120,
+            rows: 24,
+            data(terminal, bytes) {
+              output += decoder.decode(bytes, { stream: true });
+              if (!quit && output.includes("invalid event on line 2")) {
+                quit = true;
+                terminal.write("q");
+              }
+            },
+          },
+        },
+      );
+      const timeout = setTimeout(() => child.kill("SIGKILL"), 3000);
+      try {
+        expect(await child.exited, output).toBe(1);
+        expect(output).toContain(
+          "Taube watch stopped (invalid event on line 2)",
+        );
+        expect(output).toContain(
+          "\x1b[?1006l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l",
+        );
+      } finally {
+        clearTimeout(timeout);
+        child.terminal?.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

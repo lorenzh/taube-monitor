@@ -196,17 +196,13 @@ function normalizeKey(value: unknown) {
   return namedKeys.get(lower);
 }
 
+function modifiedKeyId({ ctrl, meta, shift, name }: Key) {
+  if (!shift && name && /^[a-z]$/.test(name) && !(ctrl && meta))
+    return `${ctrl ? "Ctrl" : "Alt"}+${name}`;
+}
+
 export function keyId(text: string | undefined, key: Key) {
-  if (key.ctrl || key.meta) {
-    if (
-      !key.shift &&
-      key.name &&
-      /^[a-z]$/.test(key.name) &&
-      !(key.ctrl && key.meta)
-    )
-      return `${key.ctrl ? "Ctrl" : "Alt"}+${key.name}`;
-    return;
-  }
+  if (key.ctrl || key.meta) return modifiedKeyId(key);
   if (text && /^[!-~]$/.test(text)) return text;
   if (key.shift) {
     // Shift with a navigation key can be bound on its own. Unbound, it acts
@@ -441,6 +437,29 @@ function changedConfig() {
   );
 }
 
+async function ensureSeparateConfig(
+  target: string,
+  directory: string,
+  legacyPaths: readonly string[],
+) {
+  const targetDirectory = await realpath(directory);
+  const destination = join(targetDirectory, basename(target));
+  for (const legacyPath of legacyPaths) {
+    const [legacyTarget, legacyDirectory] = await Promise.all([
+      realpath(legacyPath).catch(() => undefined),
+      realpath(dirname(legacyPath)).catch(() => undefined),
+    ]);
+    if (
+      destination === legacyTarget ||
+      (legacyDirectory &&
+        destination === join(legacyDirectory, basename(legacyPath)))
+    )
+      throw new MonitorConfigError(
+        "Monitor config.json and the legacy config share a path. Choose a separate location before saving.",
+      );
+  }
+}
+
 async function writeSettings(
   paths: ReturnType<typeof configPaths>,
   source: Buffer,
@@ -455,22 +474,7 @@ async function writeSettings(
   let cleanup = false;
   try {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    const targetDirectory = await realpath(directory);
-    const destination = join(targetDirectory, basename(target));
-    for (const legacyPath of legacyPaths) {
-      const [legacyTarget, legacyDirectory] = await Promise.all([
-        realpath(legacyPath).catch(() => undefined),
-        realpath(dirname(legacyPath)).catch(() => undefined),
-      ]);
-      if (
-        destination === legacyTarget ||
-        (legacyDirectory &&
-          destination === join(legacyDirectory, basename(legacyPath)))
-      )
-        throw new MonitorConfigError(
-          "Monitor config.json and the legacy config share a path. Choose a separate location before saving.",
-        );
-    }
+    await ensureSeparateConfig(target, directory, legacyPaths);
     const file = await open(temporary, "wx", 0o600);
     cleanup = true;
     let saved: SettingsSnapshot;

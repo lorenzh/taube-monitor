@@ -108,32 +108,47 @@ function isHelp(args: string[]) {
 
 const terminal = process.stdin.isTTY && process.stdout.isTTY;
 
-async function monitor(args: string[], usage: string) {
-  if (isHelp(args)) {
-    console.log(monitorHelp);
-    return;
+function monitorArgs(args: string[], usage: string) {
+  function optionValue(value: string | undefined) {
+    if (!value?.trim() || value.startsWith("-")) throw new CliError(usage);
+    return value;
   }
+
   let scope: MonitorScope = { kind: "all" };
   let preset: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === "--preset" && preset === undefined) {
-      preset = args[++i];
-      if (!preset?.trim() || preset.startsWith("-")) throw new CliError(usage);
-    } else if (
-      scope.kind === "all" &&
-      (flag === "--mine" || flag === "--demo")
-    ) {
-      scope = { kind: flag === "--mine" ? "mine" : "demo" };
-    } else if (scope.kind === "all" && flag === "--dispatcher") {
-      const id = args[++i];
-      if (!id?.trim() || id.startsWith("-") || id.includes("\0"))
+      preset = optionValue(args[++i]);
+      continue;
+    }
+    if (scope.kind !== "all") throw new CliError(usage);
+    switch (flag) {
+      case "--mine":
+        scope = { kind: "mine" };
+        break;
+      case "--demo":
+        scope = { kind: "demo" };
+        break;
+      case "--dispatcher": {
+        const id = optionValue(args[++i]);
+        if (id.includes("\0")) throw new CliError(usage);
+        scope = { kind: "dispatcher", id };
+        break;
+      }
+      default:
         throw new CliError(usage);
-      scope = { kind: "dispatcher", id };
-    } else {
-      throw new CliError(usage);
     }
   }
+  return { scope, preset };
+}
+
+async function monitor(args: string[], usage: string) {
+  if (isHelp(args)) {
+    console.log(monitorHelp);
+    return;
+  }
+  const { scope, preset } = monitorArgs(args, usage);
   const document = await loadSettingsDocument(preset);
   if (!terminal) {
     throw new CliError("Monitor requires a terminal on stdin and stdout.");
