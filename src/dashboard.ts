@@ -350,8 +350,8 @@ function runIds(run: MonitorSession) {
   return run.conversationRunIds ?? [run.id];
 }
 
-// Among sibling resumes, an active run outranks an admitted one, which
-// outranks an attempt that never got an ACP ID.
+// Among competing continuations, an active run outranks an admitted one,
+// which outranks an attempt that never got an ACP ID. The newer run wins a tie.
 function runRank(run: MonitorSession) {
   if (!isFinished(run.status)) return 2;
   return run.acpSessionId ? 1 : 0;
@@ -361,54 +361,72 @@ function runTime(run: MonitorSession) {
   return stampOf(runStart(run) ?? run.queuedAt, -Infinity);
 }
 
-// A resume continues its source whatever its status, as in Taube's group
-// wait. Only runs that resume the same source compete: an active run wins,
-// then an admitted one, then the newer one.
-function currentRun(parent: MonitorSession, child: MonitorSession) {
-  if (parent.resumedFromSessionId !== child.resumedFromSessionId) return child;
-  const rank = runRank(child) - runRank(parent);
-  if (rank) return rank > 0 ? child : parent;
-  return runTime(parent) > runTime(child) ? parent : child;
+function preferred(a: MonitorSession, b: MonitorSession) {
+  const rank = runRank(b) - runRank(a);
+  if (rank) return rank > 0 ? b : a;
+  return runTime(a) > runTime(b) ? a : b;
 }
 
-// Keep the run IDs in run order. An older attempt goes before the
-// parent's latest run when that run stays current.
-function mergedRunIds(
-  parent: MonitorSession,
-  child: MonitorSession,
-  current: MonitorSession,
-) {
-  const ids = runIds(parent);
-  const added = runIds(child).filter((id) => !ids.includes(id));
-  return current === parent && ids.length > 1
-    ? [...ids.slice(0, -1), ...added, ...ids.slice(-1)]
-    : [...ids, ...added];
-}
+type ResumeTree = Map<MonitorSession, MonitorSession[]>;
 
-// Merge one resume into the run it continues, if that run is a member.
-function mergeResume(runs: MonitorSession[]) {
+// Link each run to the member run it resumes. Runs without a parent in the
+// group are the sources of members.
+function resumeTree(runs: readonly MonitorSession[]) {
   const owners = new Map<string, MonitorSession>();
   for (const run of runs) for (const id of runIds(run)) owners.set(id, run);
-  for (const child of runs) {
-    const parent = owners.get(child.resumedFromSessionId ?? "");
-    if (!parent || parent === child) continue;
-    const current = currentRun(parent, child);
-    const merged = {
-      ...current,
-      requestId: current.requestId ?? parent.requestId ?? child.requestId,
-      conversationRunIds: mergedRunIds(parent, child, current),
-    };
-    return [...runs.filter((run) => run !== parent && run !== child), merged];
+  const continuations: ResumeTree = new Map();
+  const sources: MonitorSession[] = [];
+  for (const run of runs) {
+    const parent = owners.get(run.resumedFromSessionId ?? "");
+    if (!parent || parent === run) sources.push(run);
+    else continuations.set(parent, [...(continuations.get(parent) ?? []), run]);
+  }
+  return { sources, continuations };
+}
+
+// All runs of a member, in run order along each branch.
+function treeRunIds(source: MonitorSession, continuations: ResumeTree) {
+  const ids: string[] = [];
+  const seen = new Set<MonitorSession>();
+  const pending = [source];
+  for (let run = pending.pop(); run; run = pending.pop()) {
+    if (seen.has(run)) continue;
+    seen.add(run);
+    ids.push(...runIds(run).filter((id) => !ids.includes(id)));
+    const next = [...(continuations.get(run) ?? [])];
+    pending.push(...next.sort((a, b) => runTime(b) - runTime(a)));
+  }
+  return ids;
+}
+
+// Follow a single continuation whatever its status. Among several, take the
+// preferred one and keep following it. The member shows the run reached last.
+function currentRun(source: MonitorSession, continuations: ResumeTree) {
+  const seen = new Set<MonitorSession>();
+  let current = source;
+  for (;;) {
+    seen.add(current);
+    const next = (continuations.get(current) ?? []).filter(
+      (run) => !seen.has(run),
+    );
+    if (!next.length) return current;
+    current = next.reduce(preferred);
   }
 }
 
-// Conversation grouping links runs by ACP ID. A queued resume has none yet,
-// so members also merge through resumedFromSessionId.
-function collapseResumes(members: MonitorSession[]) {
-  let runs = members;
-  for (let next = mergeResume(runs); next; next = mergeResume(runs))
-    runs = next;
-  return runs;
+// Conversation grouping links runs by ACP ID, but a resume waiting in the
+// queue has none yet. Members therefore follow resumedFromSessionId.
+function collapseResumes(runs: readonly MonitorSession[]) {
+  const { sources, continuations } = resumeTree(runs);
+  return sources.map((source) => {
+    if (!continuations.has(source)) return source;
+    const current = currentRun(source, continuations);
+    return {
+      ...current,
+      requestId: current.requestId ?? source.requestId,
+      conversationRunIds: treeRunIds(source, continuations),
+    };
+  });
 }
 
 function groupEntry(key: string, found: MonitorSession[]): GroupEntry {
@@ -428,16 +446,22 @@ function entrySession(entry: ListEntry) {
 }
 
 // Members of one group dispatch become one entry. Older records stay single.
+// Group members build their resume tree from the raw runs. Single sessions
+// collapse conversations as before.
 export function listEntries(sessions: readonly MonitorSession[]) {
-  const entries: ListEntry[] = [];
+  const singles: MonitorSession[] = [];
   const groups = new Map<string, MonitorSession[]>();
   for (const session of sessions) {
     const key = groupKey(session);
     const members = key === undefined ? undefined : groups.get(key);
-    if (key === undefined) entries.push({ kind: "session", session });
+    if (key === undefined) singles.push(session);
     else if (members) members.push(session);
     else groups.set(key, [session]);
   }
+  const entries: ListEntry[] = groupConversations(singles).map((session) => ({
+    kind: "session",
+    session,
+  }));
   for (const [key, members] of groups)
     entries.push({ kind: "group", group: groupEntry(key, members) });
   return entries.sort((a, b) => sessionOrder(entrySession(a), entrySession(b)));
@@ -2219,8 +2243,12 @@ export function createDashboard(
   function prepareFrame(sessions: MonitorSession[]) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
-      ordered = groupConversations(sessions).sort(sessionOrder);
-      entries = listEntries(ordered);
+      entries = listEntries(sessions);
+      ordered = entries
+        .flatMap((entry) =>
+          entry.kind === "group" ? entry.group.members : [entry.session],
+        )
+        .sort(sessionOrder);
       features = {
         worktrees: ordered.some((session) => session.worktree !== undefined),
         groups: entries.some((entry) => entry.kind === "group"),

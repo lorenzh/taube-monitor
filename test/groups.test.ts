@@ -719,3 +719,83 @@ test("a resume that times out in the queue stays the failed member", async () =>
   draw(timedOut);
   expect(ui.inspectedSessionId()).toBe("expired");
 });
+
+function retryTree(followupStatus: "running" | "completed") {
+  const source = member({
+    label: "codex",
+    index: 1,
+    target: "codex",
+    status: "completed",
+    model: "example-pro",
+    effort: "high",
+    group: "review",
+    size: 2,
+    started: 600,
+    finished: 400,
+  });
+  const sibling = member({
+    label: "claude",
+    index: 2,
+    target: "claude",
+    status: "completed",
+    model: "example-live",
+    effort: "high",
+    group: "review",
+    size: 2,
+    started: 600,
+    finished: 300,
+  });
+  const resume = (
+    id: string,
+    from: string,
+    status: string,
+    started: number,
+  ) => ({
+    ...source,
+    id,
+    resumedFromSessionId: from,
+    status,
+    queuedAt: at(started),
+    startedAt: at(started),
+    finishedAt: status === "running" ? undefined : at(started - 50),
+  });
+  return [
+    source,
+    sibling,
+    { ...resume("expired", source.id, "failed", 350), acpSessionId: null },
+    resume("retry", source.id, "completed", 300),
+    resume("followup", "retry", followupStatus, 200),
+  ];
+}
+
+test("the continuation of a successful retry is the member while it runs", async () => {
+  const sessions = await watched(retryTree("running"));
+  const { ui, draw } = screen();
+  const [activePart] = draw(sessions).split("Finished sessions");
+  expect(activePart).toMatch(/▾ ∥ review +2 agents +● running +1\/2 done +/);
+  ui.key("down");
+  expect(selected(draw(sessions))).toMatch(/› {5}codex +codex +● running/);
+  ui.key("right");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("followup");
+});
+
+test("the completed continuation of a retry counts as done, not failed", async () => {
+  const sessions = await watched(retryTree("completed"));
+  const [entry] = listEntries(sessions);
+  if (entry?.kind !== "group") throw new Error("Missing group");
+  const [first] = entry.group.members;
+  expect(first.id).toBe("followup");
+  expect([...(first.conversationRunIds ?? [])].sort()).toEqual(
+    [retryTree("completed")[0].id, "expired", "followup", "retry"].sort(),
+  );
+  const { ui, draw } = screen();
+  const frame = draw(sessions);
+  expect(frame).toMatch(/∥ review +2 agents +✓ completed +2\/2 done +local/);
+  expect(frame).not.toContain("failed");
+  ui.key("right");
+  ui.key("down");
+  ui.key("right");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("followup");
+});
