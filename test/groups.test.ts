@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   createDashboard,
   listEntries,
@@ -14,6 +14,7 @@ import {
   presetNames,
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
+import * as presentation from "../src/session-presentation.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
 import { groupConversations } from "../src/turns.ts";
 
@@ -995,3 +996,525 @@ test("group details use confirmed model, modes, watch context and live turn cont
   ui.key("nextsession");
   expect(draw(78, 20)).toContain("[grok]");
 });
+
+// A synthetic transcript with the group brief and one follow-up prompt.
+function transcriptOf(session: MonitorSession) {
+  const turn = (number: number, prompt: string, secondsAgo: number) => ({
+    number,
+    startedAt: at(secondsAgo),
+    finishedAt: at(secondsAgo - 1),
+    status: "completed",
+    stopReason: "end_turn",
+    prompt,
+    response: `answer ${number}`,
+  });
+  return {
+    sessionId: session.id,
+    kind: "ready" as const,
+    turns: [
+      turn(1, "Find why the parser drops numeric IDs.", 180),
+      turn(2, "Also add a test.", 60),
+    ],
+  };
+}
+
+function memberScreen(options: DashboardOptions = {}) {
+  const ui = createDashboard({ dateTimeFormat: "en-US", ...options });
+  return {
+    ui,
+    draw(sessions: MonitorSession[], width = 124, height = 40) {
+      const id = ui.inspectedSessionId();
+      const session = sessions.find((s) => s.id === id);
+      return Bun.stripANSI(
+        ui.render(
+          sessions,
+          "Live",
+          width,
+          height,
+          now,
+          session && transcriptOf(session),
+        ),
+      );
+    },
+  };
+}
+
+const lineWith = (frame: string, text: string) =>
+  frame.split("\n").find((line) => line.includes(text)) ?? "";
+
+test("member details show the breadcrumb, group and worktree rows and the marked brief", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("enter");
+  ui.key("down");
+  ui.key("enter");
+  const frame = draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude");
+  expect(frame).toMatch(
+    /├─ Group cmp-parser › claude › Session details ─+ Formatted ─┤/,
+  );
+  expect(frame).toMatch(/│ Group {7}cmp-parser · member 2 of 4 /);
+  expect(frame).toMatch(
+    /│ Worktree {4}\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
+  );
+  // The worktree group of #71 keeps the branch start and the changes.
+  expect(frame).toMatch(
+    /│ Branch {9}⑂ taube\/cmp-parser\.claude from a1b2c3d \(main\) +│/,
+  );
+  expect(frame).toMatch(/│ Changes {8}— +│/);
+  // Only the first prompt is the brief; its time line carries the mark.
+  const lines = frame.split("\n");
+  const brief = lines.findIndex((line) => line.includes("Find why the parser"));
+  const followUp = lines.findIndex((line) => line.includes("Also add a test"));
+  expect(lines[brief - 1]).toMatch(/\d:\d\d:\d\d [AP]M · group brief +│$/);
+  expect(lines[followUp - 1]).toMatch(/\d:\d\d:\d\d [AP]M +│$/);
+  expect(lines.filter((line) => line.includes("group brief"))).toHaveLength(1);
+  const footer = frame.split("\n").at(-1) ?? "";
+  expect(footer).toMatch(/^← back to cmp-parser {2}/);
+  expect(footer).toContain("⇧←/⇧→ member");
+  expect(footer).not.toContain(" g group");
+});
+
+test("back restores view and selection and ⇧←/⇧→ step members in order without wrapping", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("enter");
+  ui.key("switchView");
+  ui.key("nextsession");
+  expect(draw(sessions)).toContain("╔ claude");
+  ui.key("enter");
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude");
+  const order: (string | undefined)[] = [];
+  for (let i = 0; i < 4; i++) {
+    ui.key("nextsession");
+    draw(sessions);
+    order.push(ui.inspectedSessionId());
+  }
+  // grok (3), then the queued claude-2 (4), then the last member stays.
+  expect(order).toEqual([
+    "cmp-parser-local-grok",
+    "cmp-parser-local-claude-2",
+    "cmp-parser-local-claude-2",
+    "cmp-parser-local-claude-2",
+  ]);
+  expect(draw(sessions)).toContain("Group cmp-parser › claude-2 › Session");
+  for (let i = 0; i < 5; i++) ui.key("previoussession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-codex");
+  ui.key("nextsession");
+  ui.key("nextsession");
+  expect(draw(sessions)).toContain("Group cmp-parser › grok › Session");
+  ui.key("left");
+  const compare = draw(sessions);
+  expect(compare).toContain("Overview  [Compare]");
+  expect(compare).toContain("╔ grok");
+  ui.key("switchView");
+  ui.key("enter");
+  ui.key("previoussession");
+  ui.key("left");
+  const overview = draw(sessions);
+  expect(overview).toContain("[Overview]  Compare");
+  expect(selected(overview)).toContain("claude ");
+  ui.key("left");
+  expect(draw(sessions)).toContain("Active sessions");
+});
+
+test("a member opened from the list steps within its group and g opens the group details", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("down");
+  ui.key("right");
+  let frame = draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-codex");
+  expect(frame).toContain("Group cmp-parser › codex › Session details");
+  const footer = frame.split("\n").at(-1) ?? "";
+  expect(footer).toMatch(/^← back {2}/);
+  expect(footer).not.toContain("back to");
+  expect(footer).toContain("⇧←/⇧→ member");
+  expect(footer).toContain("g group");
+  ui.key("previoussession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-codex");
+  for (let i = 0; i < 5; i++) ui.key("nextsession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+  ui.key("openGroup");
+  frame = draw(sessions);
+  expect(frame).toContain("Group details");
+  expect(selected(frame)).toContain("claude-2");
+  expect(ui.inspectedSessionId()).toBeUndefined();
+  ui.key("enter");
+  frame = draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+  expect(frame.split("\n").at(-1)).toMatch(/^← back to cmp-parser/);
+  // From group details, g returns like ←.
+  ui.key("openGroup");
+  expect(draw(sessions)).toContain("Group details");
+  ui.key("left");
+  frame = draw(sessions);
+  expect(frame).toContain("Active sessions");
+  expect(selected(frame)).toContain("claude-2");
+});
+
+test("a session without a group keeps its details, list stepping and ignores g", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("end");
+  draw(sessions);
+  ui.key("right");
+  const frame = draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("single-qa");
+  expect(frame).toMatch(/├─ Session details ─+ Formatted ─┤/);
+  expect(frame).not.toMatch(/Group |group brief|member \d of/);
+  expect(lineWith(frame, "Worktree")).toBe("");
+  const footer = frame.split("\n").at(-1) ?? "";
+  expect(footer).toMatch(/^← back {2}/);
+  expect(footer).toContain("⇧←/⇧→ session");
+  expect(footer).not.toContain("g group");
+  ui.key("openGroup");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("single-qa");
+  // Outside a group, ⇧← follows list order into the member above.
+  ui.key("previoussession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+});
+
+test("the breadcrumb wins over the mode badge and shortens before Session details", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("down");
+  ui.key("right");
+  const title = (width: number) =>
+    draw(sessions, width, 80)
+      .split("\n")
+      .find((line) => /^[├╭]─ (?!TAUBE)/.test(line));
+  expect(title(78)).toMatch(
+    /^├─ Group cmp-parser › codex › Session details ─+ Formatted ─┤$/,
+  );
+  // At 47 columns the full breadcrumb fits without the badge.
+  expect(title(47)).toBe("├─ Group cmp-parser › codex › Session details ┤");
+  // Shorter forms keep the group, with the badge while it fits.
+  expect(title(44)).toBe("├─ Group cmp-parser › codex ─── Formatted ─┤");
+  expect(title(30)).toBe("├─ Group cmp-parser › codex ─┤");
+  expect(title(24)).toBe("├─ cmp-parser › codex ─┤");
+  // Session details comes last.
+  expect(title(20)).toBe("╭─ Session details ╮");
+  expect(draw(sessions, 44, 80)).toContain("cmp-parser · member 1 of 4");
+});
+
+test.each([
+  ["default", "g"],
+  ["emacs", "g"],
+  ["vim", "o"],
+] as const)(
+  "%s binds openGroup to %s and yields an occupied key in help and settings",
+  async (preset, key) => {
+    const sessions = await watched([...parser, single]);
+    for (const occupied of [false, true]) {
+      const draft = { preset, bindings: occupied ? { quit: key } : {} };
+      const options = resolveMonitorConfig(draft);
+      expect(options.bindings.byAction.openGroup).toEqual(
+        occupied ? [] : [key],
+      );
+      if (!occupied)
+        expect(options.bindings.byKey.get(key)).toBe(commands.openGroup);
+      const { ui, draw } = memberScreen(options);
+      draw(sessions);
+      ui.key("down");
+      ui.key("right");
+      const footer = draw(sessions).split("\n").at(-1) ?? "";
+      if (occupied) expect(footer).not.toContain(" group");
+      else expect(footer).toContain(`${key} group`);
+      ui.key("?");
+      const help = draw(sessions, 124, 70);
+      expect(help).toMatch(
+        occupied
+          ? /Unbound +Open the group details/
+          : new RegExp(` ${key} +Open the group details`),
+      );
+      const editor = createSettingsEditor(draft);
+      editor.key("Tab");
+      editor.key("Tab");
+      expect(Bun.stripANSI(editor.render(72, 60))).toMatch(
+        occupied
+          ? /Open group +\(no keys\)/
+          : new RegExp(`Open group +${key} `),
+      );
+    }
+    if (preset === "vim")
+      expect(resolveMonitorConfig({ preset }).bindings.byKey.get("g")).toBe(
+        commands.firstLine,
+      );
+  },
+);
+
+test("⇧←/⇧→ step through members a list filter hides and the filter stays on return", async () => {
+  const sessions = await watched(
+    ["one", "two", "three"].map((label, i) =>
+      member({
+        label,
+        index: i + 1,
+        size: 3,
+        target: label === "two" ? "claude" : "codex",
+        status: "running",
+        model: "example-live",
+        effort: "medium",
+      }),
+    ),
+  );
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  // The harness filter cycles claude, then codex: members one and three.
+  ui.key("h");
+  ui.key("h");
+  let frame = draw(sessions);
+  expect(frame).toContain("Harness codex");
+  expect(frame).not.toMatch(/ {6}two /);
+  ui.key("down");
+  ui.key("right");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-one");
+  const visited: (string | undefined)[] = [];
+  for (const key of ["nextsession", "nextsession", "nextsession"]) {
+    ui.key(key);
+    frame = draw(sessions);
+    visited.push(ui.inspectedSessionId());
+  }
+  expect(visited).toEqual([
+    "cmp-parser-local-two",
+    "cmp-parser-local-three",
+    "cmp-parser-local-three",
+  ]);
+  ui.key("previoussession");
+  frame = draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-two");
+  expect(frame).toContain("Group cmp-parser › two › Session details");
+  ui.key("left");
+  frame = draw(sessions);
+  expect(frame).toContain("Harness codex");
+  expect(frame).not.toMatch(/ {6}two /);
+  expect(selected(frame)).toMatch(/one|three/);
+});
+
+test("a member worktree outside the project keeps its full path", async () => {
+  const [claude] = await watched([
+    { ...parser[3], dispatcherProject: "/work/other", cwd: "/work/other" },
+  ]);
+  const { ui, draw } = memberScreen();
+  draw([claude]);
+  ui.key("down");
+  ui.key("right");
+  expect(draw([claude])).toMatch(
+    /│ Worktree {4}\/work\/catalog\/\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
+  );
+});
+
+test("back from a queued member keeps it selected in the Compare member bar", async () => {
+  const sessions = await watched([...parser, single]);
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("enter");
+  ui.key("switchView");
+  ui.key("nextsession");
+  ui.key("nextsession");
+  expect(draw(sessions)).toContain("╔ grok");
+  ui.key("enter");
+  ui.key("nextsession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+  ui.key("left");
+  const wide = draw(sessions);
+  expect(wide).toContain("Overview  [Compare]");
+  expect(wide).toContain("3 of 4 side by side · [claude-2] queued");
+  // Columns stay for started members, none of them selected.
+  expect(wide).not.toContain("╔ ");
+  expect(wide).toMatch(/ codex .* claude .* grok /);
+  const narrow = draw(sessions, 78, 20);
+  expect(narrow).toContain("✓ ● ✗ [◌]");
+  expect(narrow).toContain("[claude-2] queued");
+  // Enter opens the queued member again; ⇧→ has no later member.
+  ui.key("nextsession");
+  ui.key("enter");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-claude-2");
+  ui.key("left");
+  ui.key("previoussession");
+  expect(draw(sessions)).toContain("╔ grok");
+});
+
+test("a watch refresh keeps the details of a member that the filter hides", async () => {
+  const pair = (oneStatus: string) =>
+    watched(
+      ["one", "two"].map((label, i) =>
+        member({
+          label,
+          index: i + 1,
+          size: 2,
+          target: "codex",
+          status: i ? "completed" : oneStatus,
+          model: "example-live",
+          effort: "medium",
+          finished: i || oneStatus !== "running" ? 30 : undefined,
+        }),
+      ),
+    );
+  const running = await pair("running");
+  const { ui, draw } = memberScreen();
+  draw(running);
+  ui.key("f");
+  expect(draw(running)).toContain("Status running");
+  ui.key("down");
+  ui.key("right");
+  ui.key("nextsession");
+  draw(running);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-two");
+  // Member one finishes, so no row matches the filter any more.
+  const finished = await pair("completed");
+  const frame = draw(finished);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-two");
+  expect(frame).toContain("Group cmp-parser › two › Session details");
+  // Details close once the inspected member leaves the snapshot.
+  const one = finished.filter((s) => s.id === "cmp-parser-local-one");
+  const closed = draw(one);
+  expect(ui.inspectedSessionId()).toBeUndefined();
+  expect(closed).not.toContain("Session details");
+  expect(closed).toContain("0/1 visible");
+});
+
+test("a late queued member stays whole in the Compare member bar", async () => {
+  const sessions = await watched(
+    Array.from({ length: 8 }, (_, i) =>
+      member({
+        label: `worker-slot-${i + 1}`,
+        index: i + 1,
+        size: 8,
+        target: "codex",
+        status: i < 3 ? "running" : "queued",
+        model: "example-live",
+        effort: "medium",
+      }),
+    ),
+  );
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("enter");
+  ui.key("switchView");
+  ui.key("nextsession");
+  ui.key("nextsession");
+  ui.key("enter");
+  for (let i = 0; i < 5; i++) ui.key("nextsession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-worker-slot-8");
+  ui.key("left");
+  const bar = lineWith(draw(sessions), "side by side");
+  expect(bar).toMatch(
+    /Members {2}3 of 8 side by side · worker-slot-4 queued, .*\[worker-slot-8\] queued, \+\d more/,
+  );
+  expect(bar).not.toContain("…");
+  expect(bar).toContain("Overview  [Compare]");
+  const narrow = lineWith(draw(sessions, 78, 20), "[◌]");
+  expect(narrow).toContain("[worker-slot-8] queued");
+  ui.key("enter");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-worker-slot-8");
+  // Without a queued selection, the names keep dispatch order as before.
+  ui.key("left");
+  ui.key("previoussession");
+  expect(lineWith(draw(sessions), "side by side")).toContain(
+    "worker-slot-4 queued, worker-slot-5 queued",
+  );
+});
+
+test("the member worktree row comes from the shared worktree presentation", async () => {
+  const sessions = await watched([...parser, single]);
+  const claude = sessions.find((s) => s.id === "cmp-parser-local-claude");
+  if (!claude) throw new Error("Missing running member");
+  expect(presentation.worktreeLocation(claude)).toBe(
+    ".worktrees/cmp-parser.claude on taube/cmp-parser.claude",
+  );
+  expect(
+    presentation.worktreeLocation({
+      ...claude,
+      dispatcherProject: "/work/other",
+    }),
+  ).toBe(
+    "/work/catalog/.worktrees/cmp-parser.claude on taube/cmp-parser.claude",
+  );
+  expect(
+    presentation.worktreeLocation({ ...claude, worktree: undefined }),
+  ).toBe(undefined);
+  const location = spyOn(presentation, "worktreeLocation");
+  try {
+    const { ui, draw } = memberScreen();
+    draw(sessions);
+    ui.key("enter");
+    ui.key("down");
+    ui.key("enter");
+    const frame = draw(sessions);
+    expect(location).toHaveBeenCalledWith(claude);
+    // The rendered row is the export's text, unchanged.
+    expect(frame).toMatch(
+      /│ Worktree {4}\.worktrees\/cmp-parser\.claude on taube\/cmp-parser\.claude +│/,
+    );
+  } finally {
+    location.mockRestore();
+  }
+});
+
+test.each(["wait-", "worker-slot-"])(
+  "the Compare bar never clips the selected queued %s label or its count from 70 to 130 columns",
+  async (prefix) => {
+    const sessions = await watched(
+      Array.from({ length: 8 }, (_, i) =>
+        member({
+          label: `${prefix}${i + 1}`,
+          index: i + 1,
+          size: 8,
+          target: "codex",
+          status: i < 3 ? "running" : "queued",
+          model: "example-live",
+          effort: "medium",
+        }),
+      ),
+    );
+    const { ui, draw } = memberScreen();
+    draw(sessions);
+    ui.key("enter");
+    ui.key("switchView");
+    ui.key("nextsession");
+    ui.key("nextsession");
+    ui.key("enter");
+    for (let i = 0; i < 5; i++) ui.key("nextsession");
+    draw(sessions);
+    expect(ui.inspectedSessionId()).toBe(`cmp-parser-local-${prefix}8`);
+    ui.key("left");
+    const name = (n: number) => `${prefix}${n}`;
+    for (let width = 70; width <= 130; width++) {
+      const frame = draw(sessions, width, 20);
+      const bar =
+        lineWith(frame, "side by side") || lineWith(frame, "[◌]") || frame;
+      const context = `${width} columns: ${bar}`;
+      expect(bar, context).toContain(`[${name(8)}] queued`);
+      expect(bar, context).not.toContain("…");
+      const listed = [4, 5, 6, 7].filter((n) =>
+        bar.includes(`${name(n)} queued`),
+      ).length;
+      if (listed < 4)
+        expect(bar, context).toContain(
+          `[${name(8)}] queued, +${4 - listed} more`,
+        );
+    }
+    // The 78-column case of the review keeps the count whole.
+    expect(lineWith(draw(sessions, 78, 20), "[◌]")).toMatch(
+      new RegExp(
+        `\\[${name(8)}\\] queued(, \\+\\d more)?  ● ● ● ◌ ◌ ◌ ◌ \\[◌\\]`,
+      ),
+    );
+  },
+);

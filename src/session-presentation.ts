@@ -47,6 +47,25 @@ export function worktreeLabel(session: MonitorSession) {
     return `${worktreeMark()} ${worktreeName(session.worktree.path)}`;
 }
 
+// The worktree path relative to the project, such as .worktrees/name.
+// A worktree outside the project keeps its full path.
+function projectRelative(path: string, session: MonitorSession) {
+  const project = session.dispatcherProject ?? session.dispatcherCwd;
+  if (!project) return path;
+  const paths = path.startsWith("/") ? posix : win32;
+  const relative = paths.relative(project, path);
+  return relative && !relative.startsWith("..") && !paths.isAbsolute(relative)
+    ? relative
+    : path;
+}
+
+// Where a worktree lives and which branch it has, such as
+// ".worktrees/name on taube/name".
+export function worktreeLocation(session: MonitorSession) {
+  const tree = session.worktree;
+  if (tree) return `${projectRelative(tree.path, session)} on ${tree.branch}`;
+}
+
 export const queuedMark = "◌";
 const waiting = "WAIT";
 

@@ -22,6 +22,7 @@ import {
   runStart,
   transcriptText,
   worktreeLabel,
+  worktreeLocation,
   worktreeMark,
   worktreeName,
   worktreeRows,
@@ -54,6 +55,7 @@ export {
   queuedMark,
   transcriptText,
   worktreeLabel,
+  worktreeLocation,
   worktreeRows,
 } from "./session-presentation.ts";
 
@@ -1337,6 +1339,65 @@ function sessionModeRows(session: MonitorSession, width: number) {
   );
 }
 
+function membershipText({ group }: MonitorSession) {
+  return group && `${group.id} · member ${group.index} of ${group.size}`;
+}
+
+// A member's session block names its worktree path and branch next to the
+// group. Worktree keeps the branch's start and the changes below.
+function memberWorktreeRows(session: MonitorSession, width: number) {
+  const location = worktreeLocation(session);
+  if (!session.group || location === undefined) return [];
+  return detailFields([["Worktree", location]], width);
+}
+
+// The section title of a member session is a breadcrumb to its group.
+// Shorter forms follow, and each keeps the group.
+function breadcrumbs(session: MonitorSession | undefined) {
+  const group = session?.group;
+  if (!group) return [];
+  const id = clean(group.id);
+  const label = clean(group.label);
+  return [
+    `Group ${id} › ${label} › Session details`,
+    `Group ${id} › ${label}`,
+    `${id} › ${label}`,
+  ];
+}
+
+function ruleFits(title: string, badge: string, width: number) {
+  return widthOf(`├─ ${title} ${badge ? ` ${badge} ─┤` : "┤"}`) <= width;
+}
+
+// The breadcrumb wins over the mode badge, and the full breadcrumb over a
+// shorter one. "Session details" comes last, as for a session without group.
+function detailHeading(
+  titles: readonly string[],
+  mode: string,
+  width: number,
+  framed: boolean,
+) {
+  for (const title of titles)
+    for (const badge of [mode, ""])
+      if (ruleFits(title, badge, width))
+        return rule(title, badge, width, framed);
+  if (width >= widthOf(`Session details · ${mode}`))
+    return rule("Session details", mode, width, framed);
+  if (titles.length && ruleFits("Session details", "", width))
+    return rule("Session details", "", width, framed);
+  return clip(mode, width);
+}
+
+type DetailHints = {
+  expandable: boolean;
+  // What ⇧←/⇧→ step through, if more than one exists.
+  steps?: "session" | "member";
+  worktree: boolean;
+  // The group that ← returns to.
+  backTo?: string;
+  openGroup: boolean;
+};
+
 function detailMetadata(
   session: MonitorSession,
   width: number,
@@ -1348,6 +1409,7 @@ function detailMetadata(
     ["ACP session", session.acpSessionId ?? "—", "title"],
     ["Taube ID", session.id],
     ["Alias", session.requestId],
+    ["Group", membershipText(session)],
   ] as const;
   const caller = session.caller;
   const sharedDispatcher =
@@ -1393,6 +1455,7 @@ function detailMetadata(
   return [
     ...contextSummary(session.contextWindow, width),
     ...identification,
+    ...memberWorktreeRows(session, width),
     ...detailGroup(
       "Directories",
       directoryFields(session),
@@ -1446,17 +1509,28 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     offer(navigation, `${movement} move`, true);
   }
 
+  function sessionTools(
+    filters: string[],
+    offer: OfferHint,
+    worktree: boolean,
+    openGroup: boolean,
+  ) {
+    offer(filters, modeHint);
+    if (worktree && primary("copyPath"))
+      offer(filters, `${primary("copyPath")} copy path`);
+    if (openGroup && primary("openGroup"))
+      offer(filters, `${primary("openGroup")} group`);
+  }
+
   function detailsHints(
     navigation: string[],
     filters: string[],
     tools: string[],
     offer: OfferHint,
     width: number,
-    expandable: boolean,
-    sessions: boolean,
-    worktree: boolean,
+    { expandable, steps, worktree, backTo, openGroup }: DetailHints,
   ) {
-    const back = `${primary("back")} back`;
+    const back = `${primary("back")} back${backTo ? ` to ${backTo}` : ""}`;
     navigation.push(
       clip(back, width - (tools.length ? widthOf(tools.join("  ")) + 2 : 0)),
     );
@@ -1465,15 +1539,13 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         navigation,
         `${bindings.byAction.toggleDetails.map(keyLabel).join("/")} toggle`,
       );
-    if (sessions)
+    if (steps)
       offer(
         navigation,
-        `${primary("previousSession")}/${primary("nextSession")} session`,
+        `${primary("previousSession")}/${primary("nextSession")} ${steps}`,
       );
     offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
-    offer(filters, modeHint);
-    if (worktree && primary("copyPath"))
-      offer(filters, `${primary("copyPath")} copy path`);
+    sessionTools(filters, offer, worktree, openGroup);
     const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
       .filter(Boolean)
       .join("/");
@@ -1486,10 +1558,8 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     width: number,
     view: "overview" | "details",
     filtered: boolean,
-    expandable: boolean,
     canStop: boolean,
-    sessions = false,
-    worktree = false,
+    hints: DetailHints,
     listView?: string,
   ) {
     const navigation: string[] = [];
@@ -1514,17 +1584,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
     if (canStop) offer(tools, stopLabel, true);
     if (view === "overview")
       overviewHints(navigation, filters, tools, offer, filtered, listView);
-    else
-      detailsHints(
-        navigation,
-        filters,
-        tools,
-        offer,
-        width,
-        expandable,
-        sessions,
-        worktree,
-      );
+    else detailsHints(navigation, filters, tools, offer, width, hints);
     offer(tools, quitHint, true);
     if (view === "overview")
       for (const hint of filterHints) offer(filters, hint);
@@ -1710,10 +1770,32 @@ export function createDashboard(
     | undefined;
 
   let groupPage: ReturnType<typeof createGroupPage> | undefined;
+  // The member that list details show after ⇧←/⇧→. It may be hidden by a
+  // list filter, so it can differ from the selected row.
+  let steppedMember: string | undefined;
   function currentSession() {
-    if (groupPage) return details ? groupPage.member() : undefined;
+    if (groupPage) return details ? groupPage.session() : undefined;
+    const stepped = details ? memberById(steppedMember) : undefined;
+    if (stepped) return stepped;
     const row = rows[index];
     return row && row.kind !== "group" ? row.session : undefined;
+  }
+
+  function groupOf(session: MonitorSession | undefined) {
+    if (!session?.group) return;
+    for (const entry of entries)
+      if (entry.kind === "group" && holds(entry.group, session.id))
+        return entry.group;
+  }
+
+  function memberById(id: string | undefined) {
+    if (id === undefined) return;
+    for (const entry of entries)
+      if (entry.kind === "group" && holds(entry.group, id))
+        return entry.group.members.find(
+          (member) =>
+            member.id === id || member.conversationRunIds?.includes(id),
+        );
   }
 
   function inspectedSessionId() {
@@ -1885,7 +1967,9 @@ export function createDashboard(
     let found = rowIndex(selectedId);
     if (found < 0) found = rowIndex(ownerKey(selectedId));
     select(found < 0 ? index : found);
-    if (!rows.length || (details && !currentSession())) {
+    // Details stay open while the inspected session is in the snapshot,
+    // also a member that the list filter hides.
+    if (details ? !currentSession() : !rows.length) {
       details = false;
       resetDetailSession();
     }
@@ -2019,11 +2103,29 @@ export function createDashboard(
   }
 
   // Step through the filtered list, also while details stay open. Details
-  // skip group rows because only sessions have details here.
+  // skip group rows because only sessions have details here. A member
+  // session steps through all members of its group by group.index, also
+  // those a list filter hides, and stops at the ends.
   function stepSession(step: number) {
     if (!details) return select(index + step);
+    const current = currentSession();
+    const group = groupOf(current);
+    if (current && group) return stepMember(group, current, step);
     for (let next = index + step; next >= 0 && next < rows.length; next += step)
       if (rows[next].kind !== "group") return select(next);
+  }
+
+  function stepMember(
+    group: GroupEntry,
+    current: MonitorSession,
+    step: number,
+  ) {
+    const next = group.members[group.members.indexOf(current) + step];
+    if (!next) return;
+    steppedMember = next.id;
+    // The list keeps its filter. A visible member also becomes the selection.
+    const found = rowIndex(next.id);
+    if (found >= 0) select(found);
   }
 
   function detailKey(key: string) {
@@ -2094,6 +2196,7 @@ export function createDashboard(
       currentSession()
     ) {
       details = true;
+      steppedMember = undefined;
     } else if (details || !filterKey(key)) return;
     scroll = 0;
     if (!details && detailSessionId !== undefined) resetDetailSession();
@@ -2117,12 +2220,39 @@ export function createDashboard(
 
   function groupKeypress(key: string) {
     if (groupPage && !details) {
-      if (key === "enter" && groupPage.member()) details = true;
-      else if (key === "left" || key === "escape") groupPage = undefined;
-      else groupPage.key(key);
+      groupPageKey(groupPage, key);
       return true;
     }
-    return !!groupPage && (key === "/" || key.endsWith("session"));
+    if (details && key === "openGroup") return openGroup();
+    if (!groupPage) return false;
+    if (key === "previoussession" || key === "nextsession")
+      groupPage.step(key === "nextsession" ? 1 : -1);
+    return key === "/" || key.endsWith("session");
+  }
+
+  function groupPageKey(page: NonNullable<typeof groupPage>, key: string) {
+    const shown = page.member();
+    if (key === "enter" && shown) {
+      page.select(shown.group?.index);
+      details = true;
+    } else if (key === "left" || key === "escape") groupPage = undefined;
+    else page.key(key);
+  }
+
+  // Show the group details of the member session in view, with that member
+  // selected. From group details this returns like ←.
+  function openGroup() {
+    const current = currentSession();
+    if (!groupPage) {
+      const group = groupOf(current);
+      if (!group) return true;
+      groupPage = createGroupPage(group);
+      groupPage.select(current?.group?.index);
+    }
+    details = false;
+    scroll = 0;
+    resetDetailSession();
+    return true;
   }
 
   function withinContent(x: number) {
@@ -2240,6 +2370,7 @@ export function createDashboard(
     { width, height, framed, inside, lines, row }: Frame,
     source: string,
     inspecting: boolean,
+    titles: readonly string[],
   ) {
     const sourceLabel = clean(source);
     const sourceBelow =
@@ -2248,11 +2379,7 @@ export function createDashboard(
       lines.push(rule("TAUBE MONITOR", sourceBelow ? "" : sourceLabel, width));
     if (sourceBelow) lines.push(row(clip(sourceLabel, inside)));
     if (inspecting && height >= 3)
-      lines.push(
-        width >= widthOf(`Session details · ${mode}`)
-          ? rule("Session details", mode, width, framed)
-          : clip(mode, width),
-      );
+      lines.push(detailHeading(titles, mode, width, framed));
     return sourceBelow;
   }
 
@@ -2547,6 +2674,16 @@ export function createDashboard(
       );
   }
 
+  // Details of a member step through its group, other details through the list.
+  function stepScope() {
+    const members = (groupPage?.group ?? groupOf(currentSession()))?.members
+      .length;
+    if (members !== undefined) return members > 1 ? "member" : undefined;
+    return rows.filter(({ kind }) => kind !== "group").length > 1
+      ? "session"
+      : undefined;
+  }
+
   function drawFooter(
     { width, lines }: Frame,
     view: "overview" | "details",
@@ -2558,10 +2695,14 @@ export function createDashboard(
       width,
       view,
       filtered,
-      items.some((item) => item.expandable),
       stopControls?.canStop(selected) ?? false,
-      rows.filter(({ kind }) => kind !== "group").length > 1,
-      selected?.worktree !== undefined,
+      {
+        expandable: items.some((item) => item.expandable),
+        steps: stepScope(),
+        worktree: selected?.worktree !== undefined,
+        backTo: groupPage && clean(groupPage.group.name),
+        openGroup: !groupPage && selected?.group !== undefined,
+      },
       features.groups || viewIndex ? viewFilters[viewIndex] : undefined,
     );
     if (bar.backWidth) backRow = lines.length + 1;
@@ -2596,7 +2737,12 @@ export function createDashboard(
       );
     const selected = currentSession();
     const inspecting = details && selected !== undefined;
-    const sourceBelow = drawHeading(frame, source, inspecting);
+    const sourceBelow = drawHeading(
+      frame,
+      source,
+      inspecting,
+      breadcrumbs(selected),
+    );
     firstContentColumn = inset + 1;
     lastContentColumn = inset + inside;
     const body = bodyLayout(

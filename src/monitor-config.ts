@@ -68,6 +68,7 @@ export const commands = {
   clearFilters: "c",
   viewFilter: "viewFilter",
   switchView: "switchView",
+  openGroup: "openGroup",
   copyPath: "copyPath",
   transcriptMode: "m",
   togglePrompt: "p",
@@ -122,6 +123,7 @@ const defaults: Bindings = {
   clearFilters: ["c"],
   viewFilter: ["w"],
   switchView: ["t"],
+  openGroup: ["g"],
   copyPath: ["y"],
   transcriptMode: ["m"],
   togglePrompt: ["p"],
@@ -146,6 +148,8 @@ const presets: Record<Preset, Bindings> = {
     pageDown: ["Ctrl+d", "PageDown"],
     firstLine: ["g", "Shift+Up", "Home"],
     lastLine: ["G", "Shift+Down", "End"],
+    // Vim keeps g for the first line.
+    openGroup: ["o"],
   },
   emacs: {
     ...defaults,
@@ -240,6 +244,7 @@ const shortcutFallbacks = [
   ["copyPath"],
   ["viewFilter"],
   ["switchView"],
+  ["openGroup"],
 ] as const;
 
 export function keysForDraft({

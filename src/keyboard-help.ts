@@ -76,6 +76,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
     "Details",
     [
       ["switchView", "Switch group details between Overview and Compare"],
+      ["openGroup", "Open the group details of a member session"],
       ["copyPath", "Copy worktree path"],
       [
         "transcriptMode",
@@ -84,8 +85,11 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["togglePrompt", "Expand or collapse the focused item"],
       ["nextPrompt", "Jump to your next message"],
       ["previousPrompt", "Jump to your previous message"],
-      ["previousSession", "Show the previous session or Compare member"],
-      ["nextSession", "Show the next session or Compare member"],
+      [
+        "previousSession",
+        "Show the previous session, group member or Compare member",
+      ],
+      ["nextSession", "Show the next session, group member or Compare member"],
     ],
   ],
   [

@@ -290,6 +290,42 @@ function compareColumn(
   );
 }
 
+type QueuedName = { session: MonitorSession; hidden: boolean };
+
+function queuedList(names: QueuedName[], selected?: MonitorSession) {
+  const shown = names
+    .filter(({ hidden }) => !hidden)
+    .map(({ session }) =>
+      session === selected
+        ? `[${label(session)}] queued`
+        : `${label(session)} queued`,
+    );
+  const hidden = names.length - shown.length;
+  return [...shown, ...(hidden ? [`+${hidden} more`] : [])].join(", ");
+}
+
+// A queued member has no column, so its name in the bar shows the
+// selection. The selected name keeps its room. Other queued names follow
+// in dispatch order while they fit, and the rest count as "+N more".
+function queuedNames(
+  queued: MonitorSession[],
+  selected: MonitorSession | undefined,
+  room: number,
+) {
+  const names = queued.map((session) => ({ session, hidden: false }));
+  const all = queuedList(names, selected);
+  if (!selected || !queued.includes(selected) || widthOf(all) <= room)
+    return all;
+  for (const name of names) name.hidden = name.session !== selected;
+  for (const name of names.filter(({ hidden }) => hidden)) {
+    name.hidden = false;
+    if (widthOf(queuedList(names, selected)) <= room) continue;
+    name.hidden = true;
+    break;
+  }
+  return queuedList(names, selected);
+}
+
 function compareSection(
   group: GroupEntry,
   shown: MonitorSession[],
@@ -297,38 +333,67 @@ function compareSection(
   width: number,
   hint: string,
 ) {
-  const queued = group.members
-    .filter((s) => s.status === "queued")
-    .map((s) => `${label(s)} queued`)
-    .join(", ");
-  if (width >= 100)
+  const waiting = group.members.filter((s) => s.status === "queued");
+  if (width >= 100) {
+    const count = `${shown.length} of ${group.size} side by side`;
+    // Leave the view hint its place, as sectionRule needs it plus 5 cells.
+    const room = width - widthOf(`Members  ${count} · `) - widthOf(hint) - 5;
+    const queued = queuedNames(waiting, selected, room);
     return sectionRule(
       "Members",
-      [`${shown.length} of ${group.size} side by side`, queued]
-        .filter(Boolean)
-        .join(" · "),
+      [count, queued].filter(Boolean).join(" · "),
       width,
       hint,
     );
+  }
+  return narrowBar(
+    group,
+    shown,
+    selected,
+    width,
+    `  ${strip(group, selected)}  ${hint}`,
+  );
+}
+
+function strip(group: GroupEntry, selected: MonitorSession | undefined) {
+  return group.members
+    .map((s) => (s === selected ? `[${mark(s)}]` : mark(s)))
+    .join(" ");
+}
+
+// Tabs for started members, the queued names and the status strip. A
+// selected queued member has no tab, so its queued name takes the room of
+// the tabs when both do not fit.
+function narrowBar(
+  group: GroupEntry,
+  shown: MonitorSession[],
+  selected: MonitorSession | undefined,
+  width: number,
+  tail: string,
+) {
+  const waiting = group.members.filter((s) => s.status === "queued");
   const tabs = shown.length
     ? group.members
         .filter((s) => s.status !== "queued")
         .map((s) => (s === selected ? `[${label(s)}]` : label(s)))
         .join("  ")
-    : queued;
-  const strip = group.members
-    .map((s) => (s === selected ? `[${mark(s)}]` : mark(s)))
-    .join(" ");
-  const tail = `  ${strip}  ${hint}`;
-  const names =
+    : queuedNames(waiting, selected, width - widthOf(tail) - 4);
+  let names =
     widthOf(tabs + tail) > width && selected
       ? `◀ [${label(selected)}] ▶`
       : `◀ ${tabs} ▶`;
+  const waits = selected !== undefined && waiting.includes(selected);
+  if (waits && shown.length) {
+    // The shortest queued text: the selected name and the overflow count.
+    const least = queuedNames(waiting, selected, 0);
+    if (widthOf(`◀ ${tabs} ▶ · ${least}${tail}`) > width) names = "";
+    else names = `◀ ${tabs} ▶`;
+  }
+  const room = width - widthOf(tail) - (names ? widthOf(names) + 3 : 0);
+  const queued = shown.length ? queuedNames(waiting, selected, room) : "";
   return (
-    clip(
-      [names, queued && shown.length ? queued : ""].filter(Boolean).join(" · "),
-      width - widthOf(tail),
-    ) + tail
+    clip([names, queued].filter(Boolean).join(" · "), width - widthOf(tail)) +
+    tail
   );
 }
 
@@ -342,8 +407,26 @@ export function createGroupPage(initial: GroupEntry) {
     compare
       ? group.members.filter((s) => s.status !== "queued")
       : group.members;
+  // Compare shows columns only for started members, but a queued member
+  // stays selected in its member bar, for example after session details.
   const member = () =>
-    members().find((s) => s.group?.index === selected) ?? members()[0];
+    group.members.find((s) => s.group?.index === selected) ?? members()[0];
+  const session = member;
+  const order = (s: MonitorSession) => group.members.indexOf(s);
+  // The column window centres on the selected member or, while a queued
+  // member is selected, on the started member before it.
+  function anchor(all: MonitorSession[], current: MonitorSession) {
+    const at = all.indexOf(current);
+    if (at >= 0) return at;
+    return Math.max(0, all.filter((s) => order(s) < order(current)).length - 1);
+  }
+  // Step to the previous or next member by group.index. The ends stop.
+  function step(direction: number) {
+    const current = session();
+    if (!current) return;
+    const next = group.members[group.members.indexOf(current) + direction];
+    if (next) selected = next.group?.index;
+  }
   function key(key: string) {
     if (key === "switchView") {
       compare = !compare;
@@ -366,8 +449,11 @@ export function createGroupPage(initial: GroupEntry) {
     const keys = compare ? ["previoussession", "nextsession"] : ["up", "down"];
     if (!keys.includes(key)) return;
     const all = members();
-    const next = all.indexOf(current) + (key === keys[0] ? -1 : 1);
-    selected = all[Math.max(0, Math.min(next, all.length - 1))].group?.index;
+    const next =
+      key === keys[0]
+        ? all.findLast((s) => order(s) < order(current))
+        : all.find((s) => order(s) > order(current));
+    if (next) selected = next.group?.index;
   }
 
   function content(
@@ -383,7 +469,7 @@ export function createGroupPage(initial: GroupEntry) {
     }
     const all = members();
     const current = member();
-    const index = current ? all.indexOf(current) : 0;
+    const index = current ? anchor(all, current) : 0;
     const shortcut = primary("switchView") || "Unbound";
     if (compare) {
       const shown = windowOf(
@@ -520,6 +606,11 @@ export function createGroupPage(initial: GroupEntry) {
     key,
     render,
     member,
+    session,
+    step,
+    select(index: number | undefined) {
+      selected = index;
+    },
     update(next: GroupEntry) {
       group = next;
     },
