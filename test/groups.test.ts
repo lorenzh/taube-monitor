@@ -1385,3 +1385,47 @@ test("a watch refresh keeps the details of a member that the filter hides", asyn
   expect(closed).not.toContain("Session details");
   expect(closed).toContain("0/1 visible");
 });
+
+test("a late queued member stays whole in the Compare member bar", async () => {
+  const sessions = await watched(
+    Array.from({ length: 8 }, (_, i) =>
+      member({
+        label: `worker-slot-${i + 1}`,
+        index: i + 1,
+        size: 8,
+        target: "codex",
+        status: i < 3 ? "running" : "queued",
+        model: "example-live",
+        effort: "medium",
+      }),
+    ),
+  );
+  const { ui, draw } = memberScreen();
+  draw(sessions);
+  ui.key("enter");
+  ui.key("switchView");
+  ui.key("nextsession");
+  ui.key("nextsession");
+  ui.key("enter");
+  for (let i = 0; i < 5; i++) ui.key("nextsession");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-worker-slot-8");
+  ui.key("left");
+  const bar = lineWith(draw(sessions), "side by side");
+  expect(bar).toMatch(
+    /Members {2}3 of 8 side by side · worker-slot-4 queued, .*\[worker-slot-8\] queued, \+\d more/,
+  );
+  expect(bar).not.toContain("…");
+  expect(bar).toContain("Overview  [Compare]");
+  const narrow = lineWith(draw(sessions, 78, 20), "[◌]");
+  expect(narrow).toContain("[worker-slot-8] queued");
+  ui.key("enter");
+  draw(sessions);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-worker-slot-8");
+  // Without a queued selection, the names keep dispatch order as before.
+  ui.key("left");
+  ui.key("previoussession");
+  expect(lineWith(draw(sessions), "side by side")).toContain(
+    "worker-slot-4 queued, worker-slot-5 queued",
+  );
+});

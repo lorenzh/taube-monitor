@@ -290,6 +290,42 @@ function compareColumn(
   );
 }
 
+type QueuedName = { session: MonitorSession; hidden: boolean };
+
+function queuedList(names: QueuedName[], selected?: MonitorSession) {
+  const shown = names
+    .filter(({ hidden }) => !hidden)
+    .map(({ session }) =>
+      session === selected
+        ? `[${label(session)}] queued`
+        : `${label(session)} queued`,
+    );
+  const hidden = names.length - shown.length;
+  return [...shown, ...(hidden ? [`+${hidden} more`] : [])].join(", ");
+}
+
+// A queued member has no column, so its name in the bar shows the
+// selection. The selected name keeps its room. Other queued names follow
+// in dispatch order while they fit, and the rest count as "+N more".
+function queuedNames(
+  queued: MonitorSession[],
+  selected: MonitorSession | undefined,
+  room: number,
+) {
+  const names = queued.map((session) => ({ session, hidden: false }));
+  const all = queuedList(names, selected);
+  if (!selected || !queued.includes(selected) || widthOf(all) <= room)
+    return all;
+  for (const name of names) name.hidden = name.session !== selected;
+  for (const name of names.filter(({ hidden }) => hidden)) {
+    name.hidden = false;
+    if (widthOf(queuedList(names, selected)) <= room) continue;
+    name.hidden = true;
+    break;
+  }
+  return queuedList(names, selected);
+}
+
 function compareSection(
   group: GroupEntry,
   shown: MonitorSession[],
@@ -297,39 +333,66 @@ function compareSection(
   width: number,
   hint: string,
 ) {
-  // A queued member has no column. Its name in the bar shows the selection.
-  const queued = group.members
-    .filter((s) => s.status === "queued")
-    .map((s) => `${s === selected ? `[${label(s)}]` : label(s)} queued`)
-    .join(", ");
-  if (width >= 100)
+  const waiting = group.members.filter((s) => s.status === "queued");
+  if (width >= 100) {
+    const count = `${shown.length} of ${group.size} side by side`;
+    // Leave the view hint its place, as sectionRule needs it plus 5 cells.
+    const room = width - widthOf(`Members  ${count} · `) - widthOf(hint) - 5;
+    const queued = queuedNames(waiting, selected, room);
     return sectionRule(
       "Members",
-      [`${shown.length} of ${group.size} side by side`, queued]
-        .filter(Boolean)
-        .join(" · "),
+      [count, queued].filter(Boolean).join(" · "),
       width,
       hint,
     );
+  }
+  return narrowBar(
+    group,
+    shown,
+    selected,
+    width,
+    `  ${strip(group, selected)}  ${hint}`,
+  );
+}
+
+function strip(group: GroupEntry, selected: MonitorSession | undefined) {
+  return group.members
+    .map((s) => (s === selected ? `[${mark(s)}]` : mark(s)))
+    .join(" ");
+}
+
+// Tabs for started members, the queued names and the status strip. A
+// selected queued member has no tab, so its queued name takes the room of
+// the tabs when both do not fit.
+function narrowBar(
+  group: GroupEntry,
+  shown: MonitorSession[],
+  selected: MonitorSession | undefined,
+  width: number,
+  tail: string,
+) {
+  const waiting = group.members.filter((s) => s.status === "queued");
   const tabs = shown.length
     ? group.members
         .filter((s) => s.status !== "queued")
         .map((s) => (s === selected ? `[${label(s)}]` : label(s)))
         .join("  ")
-    : queued;
-  const strip = group.members
-    .map((s) => (s === selected ? `[${mark(s)}]` : mark(s)))
-    .join(" ");
-  const tail = `  ${strip}  ${hint}`;
-  const names =
+    : queuedNames(waiting, selected, width - widthOf(tail) - 4);
+  let names =
     widthOf(tabs + tail) > width && selected
       ? `◀ [${label(selected)}] ▶`
       : `◀ ${tabs} ▶`;
+  const waits = selected !== undefined && waiting.includes(selected);
+  if (waits && shown.length) {
+    const own = `[${label(selected)}] queued`;
+    if (widthOf(`◀ ${tabs} ▶ · ${own}${tail}`) > width) names = "";
+    else names = `◀ ${tabs} ▶`;
+  }
+  const room = width - widthOf(tail) - (names ? widthOf(names) + 3 : 0);
+  const queued = shown.length ? queuedNames(waiting, selected, room) : "";
   return (
-    clip(
-      [names, queued && shown.length ? queued : ""].filter(Boolean).join(" · "),
-      width - widthOf(tail),
-    ) + tail
+    clip([names, queued].filter(Boolean).join(" · "), width - widthOf(tail)) +
+    tail
   );
 }
 
