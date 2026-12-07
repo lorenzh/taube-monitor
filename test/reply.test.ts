@@ -839,6 +839,114 @@ test("the permission dialog shows the recorded description read-only", () => {
   }
 });
 
+test("a stale record keeps the draft and refuses to send, a current one sends", async () => {
+  let stale: string | undefined = "Reply unavailable · watch ended";
+  const calls: [string, boolean][] = [];
+  const done = Promise.withResolvers<void>();
+  // The last known record says running, so it would omit the deny flag.
+  const shown = { ...running, permissionMode: "caller" };
+  const reply = createSessionReply({
+    selected: () => shown,
+    latest: () => shown,
+    find: () => undefined,
+    request: async (session, _prompt, deny) => {
+      calls.push([session.id, deny]);
+      return { status: "queued", sessionId: session.id, messageId: "m-1" };
+    },
+    stale: () => stale,
+    redraw: done.resolve,
+  });
+  reply.open();
+  typeText(reply, "hello");
+  reply.key("\r", keyOf("return"));
+  expect(calls).toEqual([]);
+  expect(reply.isOpen).toBe(true);
+  expect(reply.draft).toBe("hello");
+  expect(reply.rows(80).map((row) => Bun.stripANSI(row))).toContain(
+    "Reply unavailable · watch ended",
+  );
+  // With a current watch, the same draft goes out.
+  stale = undefined;
+  reply.key("\r", keyOf("return"));
+  await done.promise;
+  expect(calls).toEqual([[running.id, false]]);
+  expect(reply.isOpen).toBe(false);
+});
+
+test.skipIf(process.platform === "win32")(
+  "after the watch ends, Enter keeps the draft and runs no dispatch",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "monitor-reply-ended-"));
+    const session = { ...running, permissionMode: "caller" };
+    const record = join(root, "reply.json");
+    try {
+      await writeFile(
+        join(root, "taube"),
+        `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+const argv = process.argv.slice(2);
+if (argv[0] === "sessions" && argv[1] === "watch") {
+  // The watch ends after its snapshot; the record may go stale.
+  console.log(JSON.stringify({ type: "snapshot", sessions: [${JSON.stringify(session)}] }));
+} else if (argv[0] === "sessions" && argv[1] === "turns") {
+  console.log(JSON.stringify({ sessionId: argv[2], available: true, turns: [] }));
+} else if (argv[0] === "dispatch") {
+  writeFileSync(${JSON.stringify(record)}, JSON.stringify(argv));
+  console.log(JSON.stringify({ sessionId: "run-new", status: "registered" }));
+} else process.exitCode = 1;
+`,
+        { mode: 0o755 },
+      );
+      let output = "";
+      let mark = 0;
+      const decoder = new TextDecoder();
+      const steps: [string, string][] = [
+        ["Taube watch ended", "\x1b[C"],
+        ["r reply", "r"],
+        ["queue follow-up", "hello"],
+        ["hello▏", "\r"],
+        ["the Taube watch ended, so the run status", "!"],
+        ["hello!▏", "\x03"],
+      ];
+      const child = Bun.spawn(
+        [process.execPath, join(import.meta.dir, "../src/cli.ts")],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            LOSOFT_TAUBE_HOME: join(root, ".taube"),
+            XDG_CONFIG_HOME: root,
+            PATH: [root, process.env.PATH].join(delimiter),
+          },
+          terminal: {
+            cols: 100,
+            rows: 30,
+            data(terminal, bytes) {
+              output += Bun.stripANSI(decoder.decode(bytes, { stream: true }));
+              const next = steps[0];
+              if (!next || !output.slice(mark).includes(next[0])) return;
+              steps.shift();
+              mark = output.length;
+              terminal.write(next[1]);
+            },
+          },
+        },
+      );
+      const timeout = setTimeout(() => child.kill("SIGKILL"), 4000);
+      try {
+        expect(await child.exited, output.slice(-3000)).toBe(130);
+        expect(steps).toEqual([]);
+      } finally {
+        clearTimeout(timeout);
+        child.terminal?.close();
+      }
+      expect(await Bun.file(record).exists()).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
 test.skipIf(process.platform === "win32")(
   "the live monitor replies through a fake Taube and only reads permissions",
   async () => {

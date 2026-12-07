@@ -524,6 +524,8 @@ export async function* sampleEvents(signal: AbortSignal) {
 const enableMouse = "\x1b[?1000h\x1b[?1006h";
 const disableMouse = "\x1b[?1006l\x1b[?1000l";
 const enterScreen = "\x1b[?1049h\x1b[?25l";
+const staleWatch =
+  "Reply unavailable · the Taube watch ended, so the run status may be out of date";
 // Bracketed paste lets the reply input keep pasted newlines.
 const enablePaste = "\x1b[?2004h";
 const disablePaste = "\x1b[?2004l";
@@ -682,6 +684,7 @@ export async function runMonitor(
       latestReplyRun(dashboard.inspectedSession(), currentSnapshot()),
     find: (id) => sessions.get(id),
     request: replyRequest(scope, env),
+    stale: () => (watchFailed ? staleWatch : undefined),
     redraw,
   });
   const stopControls = {

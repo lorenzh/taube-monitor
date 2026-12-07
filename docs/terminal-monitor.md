@@ -236,7 +236,9 @@ run shows the new run ID.
 
 Before it sends, the monitor checks the latest run of the conversation again.
 If Taube rejects the reply, for example because the run ended meanwhile, the
-input shows the error and keeps your text.
+input shows the error and keeps your text. After the Taube watch ends, the
+monitor keeps your text and refuses to send, because the run status on screen
+may be out of date.
 
 The reply is unavailable for a queued run ("Reply available after start"), for
 an unknown status, for a run without an ACP ID and for a run without a recorded

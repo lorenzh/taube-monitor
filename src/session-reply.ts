@@ -239,6 +239,10 @@ export function createSessionReply(options: {
   // A run by Taube ID from the current watch snapshot.
   find: (id: string) => MonitorSession | undefined;
   request?: ReplyRequest;
+  // A reason when the records can no longer be trusted, such as after the
+  // watch ended. The status decides --permission-mode deny, so a stale
+  // record must not send.
+  stale?: () => string | undefined;
   redraw: () => void;
 }) {
   let input: ReturnType<typeof createReplyInput> | undefined;
@@ -304,6 +308,11 @@ export function createSessionReply(options: {
     const prompt = input.text;
     if (!prompt.trim()) {
       error = "Type a reply first.";
+      return;
+    }
+    const stale = options.stale?.();
+    if (stale) {
+      error = stale;
       return;
     }
     const session = options.latest();
