@@ -1,0 +1,15 @@
+╭─ TAUBE MONITOR ────────────────────────────────────────────────────────────────────────────────────── Live · 5 sessions ─╮
+│                                                                                                                          │
+│ Active  3 ────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│   NAME                      HARNESS  STATUS        MODEL           DISPATCHER  STARTED   DURATION  TARGET CWD            │
+│ › acp-fix-01  fix-parser    claude   ● running     example-live    local       9:31 PM   2m 40s    ⑂ fix-parser          │
+│   acp-doc-02  docs-pass     codex    ● running     example-pro     local       9:29 PM   4m 02s    ⑂ docs-pass           │
+│   acp-qa-03  test-suite     claude   ● running     example-live    local       9:06 PM   26m 11s   …talog-tests          │
+│                                                                                                                          │
+│ Finished  2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│   NAME                      HARNESS  STATUS        MODEL           DISPATCHER  STARTED   DURATION  TARGET CWD            │
+│   acp-ref-04  refactor-io   grok     ✓ completed   example-mini    local       8:40 PM   6m 30s    ⑂ refactor-io         │
+│   acp-rev-05  review        codex    ✓ completed   example-pro     docs        8:12 PM   1m 12s    …ork/catalog          │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+↑/↓ move  → details  │  / search  f status  h harness  d dispatcher                              q quit  ? help  F2 settings

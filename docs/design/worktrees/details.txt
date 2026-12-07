@@ -1,0 +1,31 @@
+╭─ TAUBE MONITOR ─────────────────────────────────────────────────────────────────────────────────────────────────── Live ─╮
+├─ Session details ──────────────────────────────────────────────────────────────────────────────────────────── Formatted ─┤
+│ Context  22%  ━━━━┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  28,840 / 131,072 tokens                                                              │
+│ Session / run                                        Caller / dispatcher                                                 │
+│ ACP session  acp-fix-01                              Caller host    claude                                               │
+│ Taube ID     sample-fix-01                           Caller source  detected                                             │
+│ Request ID   fix-parser                              Dispatcher     local                                                │
+│                                                                                                                          │
+│ Directories                                                                                                              │
+│ Project        /work/catalog                                                                                             │
+│ Invocation cwd /work/catalog                                                                                             │
+│ Target cwd     /work/catalog/.worktrees/fix-parser                                                                       │
+│                                                                                                                          │
+│ Worktree                                                                                                                 │
+│ Branch         ⑂ taube/fix-parser  from a1b2c3d (main)                                                                   │
+│ Changes        3 files +24 −6 · 1 commit · 2 files uncommitted                                                           │
+│                                                                                                                          │
+│ Harness claude   Model example-live   Effort medium   Accept edits                                                       │
+│ Status ● running   Duration 2m 40s   Started 9:31:05 PM                                                                  │
+│                                                                                                                          │
+│ 9:31:05 PM                                                                                                               │
+│ ┃ › Fix the catalog parser so numeric IDs keep their precision. Commit when the tests pass.                              │
+│                                                                                                                          │
+│ › 9:31:07 PM                                                                                                             │
+│ ▾ 3 tool calls · 2 ✓ · 1 running                                                                                         │
+│     ✓ read     src/parser.ts          0s    9:31:07 PM                                                                   │
+│     ✓ edit     src/parser.ts          0s    9:32:40 PM                                                                   │
+│     ● execute  bun test               14s   9:33:31 PM                                                                   │
+│                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+← back  Enter/Space toggle  ↑/↓ item  ⇧Tab/Tab message  │  m mode  d diff  y copy path           q quit  ? help  F2 settings
