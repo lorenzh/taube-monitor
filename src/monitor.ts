@@ -180,6 +180,7 @@ async function* sampleEvents(signal: AbortSignal) {
     finishedAt: new Date(now - 30_000).toISOString(),
     exitCode: 0,
   };
+  yield Buffer.from('{"type":"heartbeat"}\n');
   yield Buffer.from(
     `${JSON.stringify({ type: "snapshot", sessions: [first, second, previous] })}\n`,
   );
@@ -527,7 +528,9 @@ export async function runMonitor(
 
   async function consume(input: AsyncIterable<Uint8Array>, liveLabel?: string) {
     try {
-      for await (const event of readEvents(input, projectSession)) {
+      for await (const event of readEvents(input, projectSession, {
+        unknownTypes: "skip",
+      })) {
         if (abort.signal.aborted) return;
         applyEvent(sessions, event);
         snapshot = undefined;

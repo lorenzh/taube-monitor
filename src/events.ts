@@ -77,6 +77,7 @@ export class InvalidEventError extends Error {
 export async function* readEvents<T extends Session>(
   input: AsyncIterable<Uint8Array>,
   project: (session: Session, value: Record<string, unknown>) => T,
+  { unknownTypes = "reject" }: { unknownTypes?: "skip" | "reject" } = {},
 ): AsyncGenerator<SessionEvent<T>> {
   function parseSession(value: unknown): T {
     if (!isObject(value)) throw new Error();
@@ -93,14 +94,17 @@ export async function* readEvents<T extends Session>(
       const line = decoder.decode(bytes);
       if (!line.trim()) continue;
       const value: unknown = JSON.parse(line);
-      if (!isObject(value)) throw new Error();
-      if (value.type === "snapshot" && Array.isArray(value.sessions)) {
+      if (!isObject(value) || !isIdentifier(value.type)) throw new Error();
+      if (value.type === "snapshot") {
+        if (!Array.isArray(value.sessions)) throw new Error();
         event = {
           type: "snapshot",
           sessions: value.sessions.map(parseSession),
         };
       } else if (value.type === "status") {
         event = { type: "status", session: parseSession(value.session) };
+      } else if (unknownTypes === "skip") {
+        continue;
       } else {
         throw new Error();
       }
