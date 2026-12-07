@@ -260,8 +260,11 @@ A ⚑ in the status column marks a run with a pending permission request. The
 timeline shows each request as a permission block with its outcome. Select the
 block with ↑/↓ and press Enter, Space or `p` to see the description that Taube
 recorded in the turn journal, the status and the request ID. If the
-description is longer than the dialog, ↑/↓, Page Up/Page Down, Home/End and
-the mouse wheel scroll it. Esc closes the dialog.
+description is longer than the dialog, the keys for moving up and down, paging
+and jumping to the first or last line scroll it, and so does the mouse wheel
+when mouse control is on. With the default bindings these are ↑/↓, Page
+Up/Page Down and Home/End. The bottom line of the dialog shows the keys of
+your active bindings. Esc closes the dialog.
 
 Permissions are read-only in the monitor. It does not answer them and makes no
 permission-channel calls. The caller that dispatched the run decides.

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Key } from "node:readline";
 import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { dialogScrollKeys } from "../src/keyboard-help.ts";
 import { projectSession } from "../src/monitor.ts";
 import {
   commands,
@@ -1092,6 +1093,95 @@ test("a long permission description scrolls in full at 50x20", () => {
   expect(permissionWindow(draw()).body).toEqual(end.body);
   ui.key("escape");
   expect(ui.isHelping()).toBe(false);
+});
+
+test("the permission dialog names the active scroll keys", () => {
+  const words = Array.from({ length: 110 }, (_, i) => `step${i + 1}`);
+  const permissionView = view(running.id, {
+    turns: [
+      {
+        number: 1,
+        startedAt,
+        finishedAt: null,
+        status: "running",
+        stopReason: null,
+        prompt: "Check it.",
+        response: "",
+        events: [
+          {
+            type: "permission",
+            at: startedAt,
+            requestId: "perm-keys",
+            description: `Run ${words.join(" ")}`,
+            outcome: "pending",
+            expiresAt: null,
+          },
+        ],
+      },
+    ],
+  });
+  const vim = resolveMonitorConfig({
+    mouseEnabled: false,
+    bindings: {
+      moveUp: "k",
+      moveDown: "j",
+      pageUp: "Ctrl+u",
+      pageDown: "Ctrl+d",
+    },
+  });
+  for (const [options, step, page, absent] of [
+    [resolveMonitorConfig({}), "↓", "PgDn", "k/j"],
+    [vim, "j", "Ctrl+d", "↑/↓"],
+  ] as const) {
+    const ui = createDashboard({ ...options, dateTimeFormat: "de-DE" });
+    const draw = () =>
+      Bun.stripANSI(
+        ui.render([running], "Offline", 50, 20, now, permissionView),
+      );
+    // Press a key as the monitor maps it through the active bindings.
+    const press = (label: string) => {
+      const key = { "↓": "Down", PgDn: "PageDown" }[label] ?? label;
+      ui.key(options.bindings.byKey.get(key) ?? "");
+    };
+    draw();
+    ui.key("enter");
+    draw();
+    ui.key("enter");
+    const { controls } = permissionWindow(draw());
+    expect(controls).toContain(dialogScrollKeys(options.bindings)[0]);
+    expect(controls).toContain(`/${step} scroll`);
+    expect(controls).not.toContain(absent);
+    expect(controls).toContain("13/26");
+    // Wide enough, the page keys show too.
+    expect(
+      permissionWindow(
+        Bun.stripANSI(
+          ui.render([running], "Offline", 90, 20, now, permissionView),
+        ),
+      ).controls,
+    ).toContain(`/${page} page`);
+    // Every advertised key moves the dialog.
+    press(step);
+    expect(permissionWindow(draw()).controls).toContain("14/26");
+    press(page);
+    expect(permissionWindow(draw()).controls).toContain("26/26");
+  }
+  expect(dialogScrollKeys(vim.bindings)).toEqual([
+    "k/j scroll",
+    "Ctrl+u/Ctrl+d page",
+  ]);
+  expect(dialogScrollKeys()).toEqual(["↑/↓ scroll", "PgUp/PgDn page"]);
+  // An unbound action is left out; a pair without keys disappears.
+  const partial = {
+    ...vim.bindings,
+    byAction: {
+      ...vim.bindings.byAction,
+      moveUp: [],
+      pageUp: [],
+      pageDown: [],
+    },
+  };
+  expect(dialogScrollKeys(partial)).toEqual(["j scroll"]);
 });
 
 test.skipIf(process.platform === "win32")(

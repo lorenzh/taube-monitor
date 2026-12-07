@@ -198,6 +198,31 @@ function helpLines(
   );
 }
 
+// The active keys of a pair of actions, such as "k/j scroll". An unbound
+// action is left out, and a pair without keys yields nothing.
+function pairHint(
+  bindings: NonNullable<DashboardOptions["bindings"]>,
+  actions: readonly [ShortcutAction, ShortcutAction],
+  label: string,
+) {
+  const keys = actions
+    .map((action) => bindings.byAction[action][0])
+    .filter((key): key is string => key !== undefined)
+    .map(keyLabel);
+  return keys.length ? `${keys.join("/")} ${label}` : "";
+}
+
+// Scroll and page hints of a scrollable dialog, from the active bindings,
+// most important first.
+export function dialogScrollKeys(
+  bindings: NonNullable<DashboardOptions["bindings"]> = defaultBindings,
+) {
+  return [
+    pairHint(bindings, ["moveUp", "moveDown"], "scroll"),
+    pairHint(bindings, ["pageUp", "pageDown"], "page"),
+  ].filter(Boolean);
+}
+
 function scrollHint(
   bindings: NonNullable<DashboardOptions["bindings"]>,
   width: number,

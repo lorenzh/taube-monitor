@@ -88,6 +88,19 @@ function permissionBody(
 // monitor makes no permission-channel calls, so it has no options to offer.
 // A long description scrolls: the result carries the clamped offset and the
 // page size for the next key.
+// Keep the position visible. Drop the last key hints that do not fit.
+function scrollControls(
+  hints: readonly string[],
+  position: string,
+  width: number,
+) {
+  for (let count = hints.length; count > 0; count--) {
+    const line = ["Esc Close", ...hints.slice(0, count), position].join("  ");
+    if (widthOf(line) <= width) return line;
+  }
+  return `Esc Close  ${position}`;
+}
+
 export function permissionDialog(
   background: string,
   columns: number,
@@ -95,6 +108,8 @@ export function permissionDialog(
   event: Permission,
   time: (at?: string | null) => string,
   offset = 0,
+  // Hints for the active scroll and page keys, such as "↑/↓ scroll".
+  scrollKeys: readonly string[] = [],
 ) {
   const { width, height } = dialogBounds(columns, rows, 72, rows);
   const { framed, inside, row, bottom } = terminalFrame(width, height);
@@ -103,7 +118,7 @@ export function permissionDialog(
   const scroll = Math.max(0, Math.min(offset, body.length - room));
   const controls =
     body.length > room
-      ? `Esc Close  ↑/↓ scroll  PgUp/PgDn page  ${scroll + room}/${body.length}`
+      ? scrollControls(scrollKeys, `${scroll + room}/${body.length}`, inside)
       : "Esc Close";
   const lines =
     inside > 0 && room > 0

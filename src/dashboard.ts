@@ -3,7 +3,11 @@ import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
-import { createKeyboardHelp, keyLabel } from "./keyboard-help.ts";
+import {
+  createKeyboardHelp,
+  dialogScrollKeys,
+  keyLabel,
+} from "./keyboard-help.ts";
 import {
   type ColumnName,
   columnNames,
@@ -2993,6 +2997,7 @@ export function createDashboard(
         permission,
         (at) => timestamps.display(at ?? undefined, undefined, true),
         permissionScroll,
+        dialogScrollKeys(options.bindings),
       );
       permissionScroll = dialog.scroll;
       permissionPage = dialog.page;
