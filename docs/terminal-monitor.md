@@ -120,6 +120,8 @@ group looks as before.
 In a member session, Shift+Left and Shift+Right open the previous or next
 member in dispatch order, also a member that a list filter hides. They stop
 at the first and last member. The list keeps its filters when you return.
+Details of a hidden member stay open while the member is in the watch
+snapshot, even when no row matches the filters any more.
 Outside a group they step through the filtered session list.
 
 Opened from group details, the key line reads `← back to cmp-parser`, and `←`

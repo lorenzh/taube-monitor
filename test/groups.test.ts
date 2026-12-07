@@ -1346,3 +1346,42 @@ test("back from a queued member keeps it selected in the Compare member bar", as
   ui.key("previoussession");
   expect(draw(sessions)).toContain("╔ grok");
 });
+
+test("a watch refresh keeps the details of a member that the filter hides", async () => {
+  const pair = (oneStatus: string) =>
+    watched(
+      ["one", "two"].map((label, i) =>
+        member({
+          label,
+          index: i + 1,
+          size: 2,
+          target: "codex",
+          status: i ? "completed" : oneStatus,
+          model: "example-live",
+          effort: "medium",
+          finished: i || oneStatus !== "running" ? 30 : undefined,
+        }),
+      ),
+    );
+  const running = await pair("running");
+  const { ui, draw } = memberScreen();
+  draw(running);
+  ui.key("f");
+  expect(draw(running)).toContain("Status running");
+  ui.key("down");
+  ui.key("right");
+  ui.key("nextsession");
+  draw(running);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-two");
+  // Member one finishes, so no row matches the filter any more.
+  const finished = await pair("completed");
+  const frame = draw(finished);
+  expect(ui.inspectedSessionId()).toBe("cmp-parser-local-two");
+  expect(frame).toContain("Group cmp-parser › two › Session details");
+  // Details close once the inspected member leaves the snapshot.
+  const one = finished.filter((s) => s.id === "cmp-parser-local-one");
+  const closed = draw(one);
+  expect(ui.inspectedSessionId()).toBeUndefined();
+  expect(closed).not.toContain("Session details");
+  expect(closed).toContain("0/1 visible");
+});

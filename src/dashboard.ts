@@ -1980,7 +1980,9 @@ export function createDashboard(
     let found = rowIndex(selectedId);
     if (found < 0) found = rowIndex(ownerKey(selectedId));
     select(found < 0 ? index : found);
-    if (!rows.length || (details && !currentSession())) {
+    // Details stay open while the inspected session is in the snapshot,
+    // also a member that the list filter hides.
+    if (details ? !currentSession() : !rows.length) {
       details = false;
       resetDetailSession();
     }
