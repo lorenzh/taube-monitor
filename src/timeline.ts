@@ -2,13 +2,15 @@ import { clean, clip, paint, widthOf, wrapText } from "./terminal-chrome.ts";
 import type { Transcript, Turn, TurnEvent } from "./turns.ts";
 
 type Tool = Extract<TurnEvent, { type: "tool" }>;
-type Permission = Extract<TurnEvent, { type: "permission" }>;
+export type Permission = Extract<TurnEvent, { type: "permission" }>;
 export type TimelineItem = {
   key: string;
   start: number;
   end: number;
   message: boolean;
   expandable: boolean;
+  // A permission block opens a read-only dialog instead of expanding.
+  permission?: Permission;
 };
 
 function duration(ms: number) {
@@ -58,8 +60,7 @@ function finishedToolSummary(calls: Tool[], terminal: boolean) {
     .join(" ");
 }
 
-function permissionLines(
-  width: number,
+export function permissionOutcome(
   event: Permission,
   time: (at?: string | null) => string,
 ) {
@@ -81,8 +82,16 @@ function permissionLines(
       : event.decidedAt
         ? ` · ${time(event.decidedAt)}`
         : "";
+  return clean(outcome + source + when);
+}
+
+function permissionLines(
+  width: number,
+  event: Permission,
+  time: (at?: string | null) => string,
+) {
   const request = `⚑ Permission · ${clean(event.description)}`;
-  const decision = clean(outcome + source + when);
+  const decision = permissionOutcome(event, time);
   const label = `${request} · ${decision}`;
   return widthOf(label) <= width
     ? [label]
@@ -122,6 +131,7 @@ export function timelineLayout(
     message = false,
     expandable = false,
     note?: string,
+    permission?: Permission,
   ) {
     if (rows.length) rows.push("");
     const start = rows.length;
@@ -131,7 +141,14 @@ export function timelineLayout(
         widthOf(line) > width ? clip(Bun.stripANSI(line), width) : line,
       ),
     );
-    items.push({ key, start, end: rows.length, message, expandable });
+    items.push({
+      key,
+      start,
+      end: rows.length,
+      message,
+      expandable,
+      ...(permission ? { permission } : {}),
+    });
   }
   function prompt(
     key: string,
@@ -205,7 +222,15 @@ export function timelineLayout(
           );
       block(key, event.at, lines);
     } else if (event.type === "permission") {
-      block(key, event.at, permissionLines(width, event, time));
+      block(
+        key,
+        event.at,
+        permissionLines(width, event, time),
+        false,
+        true,
+        undefined,
+        event,
+      );
     }
   }
 

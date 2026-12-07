@@ -2,7 +2,7 @@
 title: Terminal monitor
 description: Run the terminal monitor, browse sessions, read turns, change settings and export reports.
 tags: [terminal, sessions, settings]
-keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, stop, themes, report, worktree, clipboard, groups]
+keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, reply, permissions, stop, themes, report, worktree, clipboard, groups]
 ---
 
 # Terminal monitor
@@ -195,6 +195,80 @@ Each time you open details, the timeline starts at the bottom with the last focu
 
 While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
 
+## Reply to a session
+
+Press `r` in session details to open the reply input. It replaces the facts
+line at the bottom of the details. While the input is open, every key goes to
+it: navigation keys, F2 and F3 do nothing, and only Ctrl+C still quits the
+monitor.
+
+| Key | Action |
+| --- | --- |
+| Enter | Send the reply |
+| Alt+Enter or Ctrl+O | Add a line |
+| Backspace | Erase the last character |
+| Esc | Close the input without sending |
+
+The monitor turns on bracketed paste. Pasted text keeps its line breaks, and a
+Return inside a paste adds a line instead of sending.
+
+Every reply runs one command, with the reply text on stdin:
+
+```sh
+taube dispatch --session ID --dispatcher DISPATCHER --detach --output json
+```
+
+`DISPATCHER` is the dispatcher that Taube recorded for the run. The footer of
+the input names the expected effect:
+
+| Status of the selected run | Footer | Effect |
+| --- | --- | --- |
+| running | queue follow-up | Taube queues the reply for the current run |
+| completed | resume (new run) | Taube resumes the conversation in a new run |
+| failed, interrupted | continue (new run) | Taube continues the conversation in a new run |
+
+Taube picks the effect again when it reads the reply, so its receipt decides.
+A queued reply appears at once in the timeline as your message with `queued`.
+When Taube reports the message, the timeline shows its delivery. If an older
+Taube returns no message ID, the monitor reports that Taube accepted the reply
+and the timeline shows the delivery when it arrives. A reply that starts a new
+run shows the new run ID.
+
+Before it sends, the monitor checks the latest run of the conversation again.
+If Taube rejects the reply, for example because the run ended meanwhile, the
+input shows the error and keeps your text. After the Taube watch ends, the
+monitor keeps your text and refuses to send, because the run status on screen
+may be out of date.
+
+The reply is unavailable for a queued run ("Reply available after start"), for
+an unknown status, for a run without an ACP ID and for a run without a recorded
+dispatcher. Press `r` on such a run to see the reason.
+
+A run that Taube dispatched with `--permission-mode caller` sends its
+permission requests to the caller that dispatched it. A new run from the
+monitor would send them to the monitor, where nobody answers. So a reply to a
+completed, failed or interrupted caller-mode run adds `--permission-mode deny`,
+and the footer says "permission requests will be denied unless the run's
+allowances cover them". A reply to a running caller-mode run keeps the run's
+mode, because Taube does not allow a mode change for a running session.
+
+Replies need the live monitor. In the demo, the input opens but sends nothing.
+
+## Permission requests
+
+A ⚑ in the status column marks a run with a pending permission request. The
+timeline shows each request as a permission block with its outcome. Select the
+block with ↑/↓ and press Enter, Space or `p` to see the description that Taube
+recorded in the turn journal, the status and the request ID. If the
+description is longer than the dialog, the keys for moving up and down, paging
+and jumping to the first or last line scroll it, and so does the mouse wheel
+when mouse control is on. With the default bindings these are ↑/↓, Page
+Up/Page Down and Home/End. The bottom line of the dialog shows the keys of
+your active bindings. Esc closes the dialog.
+
+Permissions are read-only in the monitor. It does not answer them and makes no
+permission-channel calls. The caller that dispatched the run decides.
+
 ## Stop a run
 
 To stop a running or queued session, select it and press F3. If you are
@@ -225,10 +299,11 @@ These keys apply to the default preset.
 | / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch, group name or member label |
 | c | Clear the filters and the view in the list |
 | y | Copy the worktree path from the session details |
+| r | Reply to the session in details. Enter sends, Alt+Enter or Ctrl+O adds a line, Esc closes |
 | g | Open the group details of a member session (vim: o) |
 | m | Toggle formatted and plain prompts and answers |
 | Enter / Space | Open group or session details, or toggle the focused item |
-| p or click an expandable item | Toggle a long message or tool group |
+| p or click an expandable item | Toggle a long message or tool group, or show a permission request |
 | Tab / Shift+Tab | Jump to your next or previous message, wrapping at either end |
 | ⇧← / ⇧→ | Select the previous or next Compare member, step through the members of a member session without wrapping, or step through the filtered session list |
 | F2 | Open the settings dialog |
@@ -242,6 +317,8 @@ The mouse wheel scrolls the active view. If Shift with an arrow, page, Home or E
 key has no binding in the active shortcuts, it acts like the plain key.
 
 All three presets bind `w` to **View: all, groups, single** (`viewFilter`). If you already bound `w` to another action, the view switch stays unbound until you assign a key in **F2 → Shortcuts**.
+
+All three presets bind `r` to **Reply** (`reply`). If you already bound `r` to another action, Reply stays unbound and help and settings show it as unbound. The monitor still starts. Assign a key in **F2 → Shortcuts**.
 
 All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to change **Open details / toggle item**, **Toggle item**, **Next message** or **Previous message**. An existing Space binding takes precedence over the preset toggle. If p or Tab is already assigned, the monitor tries P or n respectively.
 

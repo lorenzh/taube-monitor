@@ -70,6 +70,7 @@ export const commands = {
   switchView: "switchView",
   openGroup: "openGroup",
   copyPath: "copyPath",
+  reply: "reply",
   transcriptMode: "m",
   togglePrompt: "p",
   nextPrompt: "tab",
@@ -125,6 +126,7 @@ const defaults: Bindings = {
   switchView: ["t"],
   openGroup: ["g"],
   copyPath: ["y"],
+  reply: ["r"],
   transcriptMode: ["m"],
   togglePrompt: ["p"],
   nextPrompt: ["Tab"],
@@ -245,6 +247,7 @@ const shortcutFallbacks = [
   ["viewFilter"],
   ["switchView"],
   ["openGroup"],
+  ["reply"],
 ] as const;
 
 export function keysForDraft({

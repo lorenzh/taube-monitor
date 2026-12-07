@@ -78,6 +78,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["switchView", "Switch group details between Overview and Compare"],
       ["openGroup", "Open the group details of a member session"],
       ["copyPath", "Copy worktree path"],
+      ["reply", "Reply: Enter sends, Alt+Enter or Ctrl+O adds a line"],
+      [["⚑"], "Pending permission request, shown read-only"],
       [
         "transcriptMode",
         "Switch between Formatted and Plain in session details",
@@ -194,6 +196,31 @@ function helpLines(
   return Array.from({ length: Math.max(left.length, right.length) }, (_, i) =>
     right[i] ? pad(left[i] ?? "", leftWidth) + gap + right[i] : (left[i] ?? ""),
   );
+}
+
+// The active keys of a pair of actions, such as "k/j scroll". An unbound
+// action is left out, and a pair without keys yields nothing.
+function pairHint(
+  bindings: NonNullable<DashboardOptions["bindings"]>,
+  actions: readonly [ShortcutAction, ShortcutAction],
+  label: string,
+) {
+  const keys = actions
+    .map((action) => bindings.byAction[action][0])
+    .filter((key): key is string => key !== undefined)
+    .map(keyLabel);
+  return keys.length ? `${keys.join("/")} ${label}` : "";
+}
+
+// Scroll and page hints of a scrollable dialog, from the active bindings,
+// most important first.
+export function dialogScrollKeys(
+  bindings: NonNullable<DashboardOptions["bindings"]> = defaultBindings,
+) {
+  return [
+    pairHint(bindings, ["moveUp", "moveDown"], "scroll"),
+    pairHint(bindings, ["pageUp", "pageDown"], "page"),
+  ].filter(Boolean);
 }
 
 function scrollHint(

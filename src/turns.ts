@@ -85,6 +85,8 @@ export type Transcript = { sessionId: string } & (
         | "unsupported"
         | "incompatible"
         | "error";
+      // Replies the monitor sent while the turns cannot be read.
+      messages?: Delivery[];
     }
 );
 
@@ -413,6 +415,27 @@ const sampleMessages: Record<string, [string, string][]> = {
   ],
 };
 
+// A synthetic caller-mode request that waits for its caller's decision.
+function samplePermission(
+  session: MonitorSession,
+  start: number,
+  answer: string,
+) {
+  if (session.id !== "sample-02") return {};
+  const events: TurnEvent[] = [
+    {
+      type: "permission",
+      at: new Date(start + 500).toISOString(),
+      requestId: "sample-permission",
+      description: "Run bun test in /work/catalog-tests",
+      outcome: session.status === "running" ? "pending" : "expired",
+      expiresAt: new Date(start + 60_500).toISOString(),
+    },
+    { type: "text", at: new Date(start + 1000).toISOString(), text: answer },
+  ];
+  return { events };
+}
+
 export function sampleTranscript(session: MonitorSession): Transcript {
   const start = Date.parse(session.startedAt ?? "2026-01-01T10:00:00Z");
   if (!Object.hasOwn(sampleMessages, session.id) || !Number.isFinite(start))
@@ -447,6 +470,7 @@ export function sampleTranscript(session: MonitorSession): Transcript {
               ] satisfies TurnEvent[],
             }
           : {}),
+        ...samplePermission(session, start, answer),
         ...(session.id === "sample-01" && index === 0
           ? {
               events: [

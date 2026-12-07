@@ -364,6 +364,8 @@ test("ordered timeline blocks, times, tool intervals and fallback", () => {
   );
   expect(frame).toMatch(/16:31:55 +│\n│ Before calls/);
   expect(frame).toMatch(/16:32:02 +│\n│ ▸ 2 tool calls/);
+  // The permission block between the tool groups is focusable too.
+  ui.key("up");
   ui.key("up");
   ui.key("up");
   ui.key("enter");

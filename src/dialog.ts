@@ -1,5 +1,6 @@
 import type { MonitorMouseEvent } from "./monitor-input.ts";
 import {
+  clean,
   clip,
   graphemes,
   pad,
@@ -9,6 +10,7 @@ import {
   widthOf,
   wrapText,
 } from "./terminal-chrome.ts";
+import { type Permission, permissionOutcome } from "./timeline.ts";
 
 type DialogBounds = { x: number; y: number; width: number; height: number };
 
@@ -59,6 +61,79 @@ export function stopConfirmation(
   return {
     frame: overlayDialog(background, lines.join("\n"), bounds),
     ready,
+  };
+}
+
+export const permissionReadOnly =
+  "Read only. The monitor does not answer permission requests. The caller that dispatched the run decides.";
+
+function permissionBody(
+  event: Permission,
+  time: (at?: string | null) => string,
+  inside: number,
+) {
+  return [
+    ...wrapText(clean(event.description), inside).map((line) =>
+      paint(line, "value"),
+    ),
+    "",
+    ...wrapText(`Status   ${permissionOutcome(event, time)}`, inside),
+    ...wrapText(`Request  ${clean(event.requestId)}`, inside),
+    "",
+    ...wrapText(permissionReadOnly, inside),
+  ];
+}
+
+// Show a permission request as Taube recorded it in the turn journal. The
+// monitor makes no permission-channel calls, so it has no options to offer.
+// A long description scrolls: the result carries the clamped offset and the
+// page size for the next key.
+// Keep the position visible. Drop the last key hints that do not fit.
+function scrollControls(
+  hints: readonly string[],
+  position: string,
+  width: number,
+) {
+  for (let count = hints.length; count > 0; count--) {
+    const line = ["Esc Close", ...hints.slice(0, count), position].join("  ");
+    if (widthOf(line) <= width) return line;
+  }
+  return `Esc Close  ${position}`;
+}
+
+export function permissionDialog(
+  background: string,
+  columns: number,
+  rows: number,
+  event: Permission,
+  time: (at?: string | null) => string,
+  offset = 0,
+  // Hints for the active scroll and page keys, such as "↑/↓ scroll".
+  scrollKeys: readonly string[] = [],
+) {
+  const { width, height } = dialogBounds(columns, rows, 72, rows);
+  const { framed, inside, row, bottom } = terminalFrame(width, height);
+  const body = permissionBody(event, time, inside);
+  const room = Math.max(0, height - 2 - Number(framed));
+  const scroll = Math.max(0, Math.min(offset, body.length - room));
+  const controls =
+    body.length > room
+      ? scrollControls(scrollKeys, `${scroll + room}/${body.length}`, inside)
+      : "Esc Close";
+  const lines =
+    inside > 0 && room > 0
+      ? [
+          rule("Permission request", "", width),
+          ...body.slice(scroll, scroll + room).map(row),
+          row(paint(clip(controls, inside), "shortcut")),
+          ...(framed ? [bottom()] : []),
+        ]
+      : [paint(clip("Resize to read or press Esc", width), "title")];
+  const bounds = dialogBounds(columns, rows, width, lines.length);
+  return {
+    frame: overlayDialog(background, lines.join("\n"), bounds),
+    scroll,
+    page: Math.max(1, room),
   };
 }
 

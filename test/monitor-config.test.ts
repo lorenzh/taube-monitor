@@ -230,6 +230,8 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   // Scroll past the Details group to the last help line.
   send("n");
   send("n");
+  send("n");
+  send("n");
   expect(draw(90)).toMatch(/│ Ctrl\+C +Quit anytime/);
   send(undefined, { meta: true, name: "h" });
   expect(dashboard.isHelping()).toBe(false);
