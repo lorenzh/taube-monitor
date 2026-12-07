@@ -298,6 +298,20 @@ function boundary(
   return found;
 }
 
+function shared(values: readonly (string | undefined)[]) {
+  const [first] = values;
+  return values.every((value) => value === first) ? first : undefined;
+}
+
+// Members of a worktree dispatch each run in their own checkout. The group
+// row then shows the project directory that all members share.
+function groupDirectory(members: readonly MonitorSession[]) {
+  return (
+    shared(members.map(({ cwd }) => cwd)) ??
+    shared(members.map((run) => run.dispatcherProject ?? run.dispatcherCwd))
+  );
+}
+
 // A group row reuses the session columns through a summary of its members.
 function groupSummary(
   key: string,
@@ -315,7 +329,7 @@ function groupSummary(
     caller: first.caller,
     dispatcherProject: first.dispatcherProject,
     dispatcherCwd: first.dispatcherCwd,
-    cwd: first.cwd,
+    cwd: groupDirectory(members),
     requestId: first.group?.id,
     startedAt: boundary(members.map(runStart), (a, b) => a < b),
     queuedAt: boundary(

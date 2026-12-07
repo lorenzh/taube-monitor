@@ -520,3 +520,26 @@ test("a queued resume replaces its member before ACP admission", async () => {
   expect(frame).toMatch(/∥ cmp-docs +2 agents +◌ WAIT +1\/2 done/);
   expect(frame.match(/│ {7}codex /g)).toHaveLength(1);
 });
+
+test("the group row shows the shared project, not one member's checkout", async () => {
+  const checkouts = docs.map((record, i) => ({
+    ...record,
+    id: `checkout-${i}`,
+    cwd: `/work/catalog/.worktrees/m${i}`,
+    worktree: undefined,
+  }));
+  const [entry] = listEntries(await watched(checkouts));
+  if (entry?.kind !== "group") throw new Error("Missing group");
+  expect(entry.group.summary.cwd).toBe("/work/catalog");
+  const { ui, draw } = screen();
+  draw(await watched(checkouts));
+  ui.key("right");
+  const frame = draw(await watched(checkouts), 160);
+  expect(frame).toMatch(/▾ ∥ cmp-docs .* \/work\/catalog +│/);
+  expect(frame).toMatch(/ {7}codex .*\/\.worktrees\/m0 +│/);
+  // A dispatch whose members share one directory keeps showing it.
+  const shared = listEntries(await watched(docs));
+  expect(shared[0].kind === "group" && shared[0].group.summary.cwd).toBe(
+    "/work/catalog",
+  );
+});
