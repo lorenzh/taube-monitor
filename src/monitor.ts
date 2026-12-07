@@ -2,7 +2,7 @@ import { constants } from "node:os";
 import type { Key } from "node:readline";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import type { MonitorSession } from "./dashboard.ts";
+import type { MonitorSession, WorktreeChanges } from "./dashboard.ts";
 import {
   dialogBounds,
   dialogMouse,
@@ -81,6 +81,55 @@ function queueFields(record: Record<string, unknown>) {
   };
 }
 
+function worktreeChanges(value: unknown): WorktreeChanges | null {
+  if (!isObject(value) || typeof value.exists !== "boolean") return null;
+  return {
+    exists: value.exists,
+    merged: typeof value.merged === "boolean" ? value.merged : null,
+    commits: nonnegativeInteger(value.commits) ?? null,
+    files: nonnegativeInteger(value.files) ?? null,
+    added: nonnegativeInteger(value.added) ?? null,
+    removed: nonnegativeInteger(value.removed) ?? null,
+    uncommitted: nonnegativeInteger(value.uncommitted) ?? null,
+  };
+}
+
+function recordedWorktree(value: unknown): MonitorSession["worktree"] {
+  if (!isObject(value)) return;
+  const { path, branch, base, baseRef, dirtyAtStart, rootSessionId } = value;
+  const changesSeq = nonnegativeInteger(value.changesSeq);
+  if (
+    typeof path !== "string" ||
+    !path ||
+    typeof branch !== "string" ||
+    typeof base !== "string" ||
+    !(baseRef === null || typeof baseRef === "string") ||
+    typeof dirtyAtStart !== "boolean" ||
+    typeof rootSessionId !== "string" ||
+    changesSeq === undefined
+  )
+    return;
+  return {
+    path,
+    branch,
+    base,
+    baseRef,
+    dirtyAtStart,
+    rootSessionId,
+    changesSeq,
+    changes: worktreeChanges(value.changes),
+    changesError: terminalText(value.changesError),
+  };
+}
+
+function recordedSessionMode(value: unknown): MonitorSession["sessionMode"] {
+  if (!isObject(value)) return;
+  return {
+    requested: terminalText(value.requested) ?? null,
+    applied: terminalText(value.applied) ?? null,
+  };
+}
+
 function selectionText(value: unknown) {
   return clean(terminalText(value) ?? "").trim() || undefined;
 }
@@ -134,6 +183,8 @@ export function projectSession(
     dispatcher: terminalText(record.dispatcher),
     caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
+    worktree: recordedWorktree(record.worktree),
+    sessionMode: recordedSessionMode(record.sessionMode),
     contextWindow: contextWindow(record.contextWindow),
     startedAt: timestamp(record.startedAt),
     finishedAt: timestamp(record.finishedAt),
@@ -154,7 +205,19 @@ export function projectSession(
   };
 }
 
-async function* sampleEvents(signal: AbortSignal) {
+function sampleWorktree(name: string, rootSessionId: string) {
+  return {
+    path: `/work/catalog/.worktrees/${name}`,
+    branch: `taube/${name}`,
+    base: "a1b2c3d4e5f6",
+    baseRef: "main",
+    dirtyAtStart: false,
+    rootSessionId,
+    changesSeq: 1,
+  };
+}
+
+export async function* sampleEvents(signal: AbortSignal) {
   const now = Date.now();
   const first = {
     id: "sample-01",
@@ -168,6 +231,18 @@ async function* sampleEvents(signal: AbortSignal) {
     dispatcherCwd: "/demo/projects/catalog/tasks",
     requestId: "review-parser",
     cwd: "/work/catalog",
+    worktree: {
+      ...sampleWorktree("fix-parser", "sample-01"),
+      changes: {
+        exists: true,
+        merged: false,
+        files: 3,
+        added: 24,
+        removed: 6,
+        commits: 1,
+        uncommitted: 2,
+      },
+    },
     contextWindow: { used: 14336, size: 131072 },
     dispatcher: "local",
     target: "codex",
@@ -194,6 +269,19 @@ async function* sampleEvents(signal: AbortSignal) {
     dispatcherCwd: "/demo/projects/docs/tasks",
     requestId: "readme-check",
     cwd: "/work/catalog-docs",
+    worktree: {
+      ...sampleWorktree("docs-pass", "sample-03"),
+      dirtyAtStart: true,
+      changes: {
+        exists: true,
+        merged: false,
+        files: 5,
+        added: 61,
+        removed: 40,
+        commits: 2,
+        uncommitted: 0,
+      },
+    },
     dispatcher: "docs",
     target: "grok",
     status: "completed",
@@ -201,16 +289,53 @@ async function* sampleEvents(signal: AbortSignal) {
     finishedAt: new Date(now - 30_000).toISOString(),
     exitCode: 0,
   };
+  const removed = {
+    ...previous,
+    id: "sample-04",
+    acpSessionId: "acp-io-04",
+    requestId: "refactor-io",
+    finishedAt: new Date(now - 60_000).toISOString(),
+    worktree: {
+      ...sampleWorktree("refactor-io", "sample-04"),
+      changes: {
+        exists: false,
+        merged: true,
+        files: null,
+        added: null,
+        removed: null,
+        commits: 2,
+        uncommitted: null,
+      },
+    },
+  };
+  const revised = {
+    ...first,
+    worktree: {
+      ...first.worktree,
+      changesSeq: 2,
+      changes: {
+        ...first.worktree.changes,
+        files: 4,
+        added: 30,
+        commits: 2,
+        uncommitted: 0,
+      },
+    },
+  };
   yield Buffer.from('{"type":"heartbeat"}\n');
   yield Buffer.from(
-    `${JSON.stringify({ type: "snapshot", sessions: [first, second, previous] })}\n`,
+    `${JSON.stringify({ type: "snapshot", sessions: [first, second, previous, removed] })}\n`,
+  );
+  await delay(2_500, undefined, { signal });
+  yield Buffer.from(
+    `${JSON.stringify({ type: "status", session: revised })}\n`,
   );
   await delay(2_500, undefined, { signal });
   yield Buffer.from(
     `${JSON.stringify({
       type: "status",
       session: {
-        ...first,
+        ...revised,
         reportedModel: "example-live",
         status: "completed",
         finishedAt: new Date().toISOString(),
@@ -323,7 +448,9 @@ export async function runMonitor(
   const previewTheme = (name?: string) => {
     drawTheme = themeRenderer(themes.get(name));
   };
-  const dashboard = createDashboard(document.options);
+  const dashboard = createDashboard(document.options, (sequence) => {
+    stdout.write(sequence);
+  });
   let current = { options: document.options, draft: document.draft };
   let editor: ReturnType<typeof createSettingsEditor> | undefined;
   let editDocument: SettingsDocument | undefined;
