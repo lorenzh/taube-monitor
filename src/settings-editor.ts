@@ -51,6 +51,7 @@ function actionLabel(action: ShortcutAction) {
   if (action === "openDetails") return "Open details / unfold group";
   if (action === "back") return "Back / fold group";
   if (action === "viewFilter") return "View: all, groups, single";
+  if (action === "interruptReply") return "Interrupt and send";
   const words = action.replace(
     /[A-Z]/g,
     (letter) => ` ${letter.toLowerCase()}`,

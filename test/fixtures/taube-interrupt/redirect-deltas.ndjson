@@ -1,0 +1,16 @@
+{"type":"snapshot","seq":0,"sessionId":"sample-redirect","available":true,"turns":[]}
+{"type":"turn","turn":{"number":1,"startedAt":"2026-12-08T07:25:51.663Z","prompt":"work","status":"running"},"seq":1}
+{"type":"event","turn":1,"index":0,"event":{"type":"permission","requestId":"permission-redirect","toolCallId":"tool-redirect","expiresAt":"2026-12-08T07:26:51.672Z","decidedAt":null,"toolKind":"fetch","description":"Fetch","options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"reject","kind":"reject_once"}],"optionId":null,"optionKind":null,"outcome":"pending","decidedBy":null,"at":"2026-12-08T07:25:51.671Z"},"seq":2}
+{"type":"message","message":{"prompt":"queued","queuedAt":"2026-12-08T07:25:51.817Z","messageId":"message-queued","status":"queued","turnNumber":null},"seq":3}
+{"type":"session","seq":4,"status":"running","available":true,"permissionPending":true}
+{"type":"event","turn":1,"index":0,"event":{"type":"permission","requestId":"permission-redirect","toolCallId":"tool-redirect","expiresAt":"2026-12-08T07:26:51.672Z","decidedAt":"2026-12-08T07:25:52.950Z","toolKind":"fetch","description":"Fetch","options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"reject","kind":"reject_once"}],"optionId":null,"optionKind":null,"outcome":"cancelled","decidedBy":"interrupt","at":"2026-12-08T07:25:51.671Z"},"seq":5}
+{"type":"session","seq":6,"status":"running","available":true}
+{"type":"turn_end","turn":1,"status":"interrupted","finishedAt":"2026-12-08T07:25:52.952Z","stopReason":"cancelled","interruptedBy":{"messageId":"message-redirect","dispatcher":"lead","caller":{"host":"claude","conversationId":"sample-conversation"},"at":"2026-12-08T07:25:52.950Z","outcome":"redirected"},"seq":7}
+{"type":"message","message":{"prompt":"queued","queuedAt":"2026-12-08T07:25:51.817Z","reason":"interrupt","messageId":"message-queued","status":"discarded","turnNumber":null},"seq":8}
+{"type":"message","message":{"prompt":"new plan","queuedAt":"2026-12-08T07:25:52.950Z","messageId":"message-redirect","status":"queued","turnNumber":null},"seq":9}
+{"type":"turn","turn":{"number":2,"startedAt":"2026-12-08T07:25:52.955Z","prompt":"The previous step was interrupted. Check the current state before continuing.\n\nnew plan","messageId":"message-redirect","status":"running"},"seq":10}
+{"type":"message","message":{"prompt":"new plan","queuedAt":"2026-12-08T07:25:52.950Z","messageId":"message-redirect","status":"delivered","turnNumber":2},"seq":11}
+{"type":"turn_update","turn":2,"fields":{"firstOutputAt":"2026-12-08T07:25:54.461Z"},"seq":12}
+{"type":"text","turn":2,"index":0,"at":"2026-12-08T07:25:54.461Z","append":"done","responseAppend":"done","seq":13}
+{"type":"turn_end","turn":2,"status":"completed","finishedAt":"2026-12-08T07:25:54.480Z","stopReason":"end_turn","finalResponse":"done","seq":14}
+{"type":"session","seq":15,"status":"completed","available":true}

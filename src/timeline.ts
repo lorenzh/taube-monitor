@@ -1,3 +1,8 @@
+import {
+  interruptLines,
+  interruptSign,
+  redirectLinks,
+} from "./interrupt-display.ts";
 import { clean, clip, paint, widthOf, wrapText } from "./terminal-chrome.ts";
 import type { Transcript, Turn, TurnEvent } from "./turns.ts";
 
@@ -45,18 +50,23 @@ function toolDuration(tools: Tool[], end: number) {
   return duration(total);
 }
 
-function finishedToolSummary(calls: Tool[], terminal: boolean) {
+function finishedToolSummary(
+  calls: Tool[],
+  terminal: boolean,
+  // Open calls of a turn that an interrupt cancelled are counted apart.
+  redirected: boolean,
+) {
   const counts = new Map<string, number>();
   for (const call of calls) {
     const state = toolState(call, terminal);
     counts.set(state, (counts.get(state) ?? 0) + 1);
   }
+  const open = redirected
+    ? `${interruptSign()} cancelled by interrupt`
+    : "– interrupted";
   return ["✓", "✗", "–"]
     .filter((state) => counts.has(state))
-    .map(
-      (state) =>
-        `${counts.get(state)} ${state === "–" ? "– interrupted" : state}`,
-    )
+    .map((state) => `${counts.get(state)} ${state === "–" ? open : state}`)
     .join(" ");
 }
 
@@ -92,10 +102,11 @@ function permissionLines(
 ) {
   const request = `⚑ Permission · ${clean(event.description)}`;
   const decision = permissionOutcome(event, time);
-  const label = `${request} · ${decision}`;
-  return widthOf(label) <= width
-    ? [label]
-    : [clip(request, width), ...wrapText(decision, width)];
+  const style = (text: string) =>
+    event.decidedBy === "interrupt" ? paint(text, "redirected") : text;
+  return widthOf(`${request} · ${decision}`) <= width
+    ? [`${request} · ${style(decision)}`]
+    : [clip(request, width), ...wrapText(decision, width).map(style)];
 }
 
 export function timelineLayout(
@@ -150,6 +161,16 @@ export function timelineLayout(
       ...(permission ? { permission } : {}),
     });
   }
+  // Show three lines of a long text until the reader expands it.
+  function preview(key: string, wrapped: string[], room: number) {
+    const long = wrapped.length > 3;
+    if (!long || expanded.has(key)) return { long, visible: wrapped };
+    const visible = wrapped.slice(0, 3);
+    const suffix = ` (+${wrapped.length - 3} lines)`;
+    visible[2] =
+      clip(Bun.stripANSI(visible[2]), room - widthOf(suffix)) + suffix;
+    return { long, visible };
+  }
   function prompt(
     key: string,
     at: string | undefined,
@@ -159,25 +180,30 @@ export function timelineLayout(
   ) {
     const wrapped = body(text, Math.max(1, width - 4));
     if (!wrapped.length) wrapped.push("");
-    const long = wrapped.length > 3;
-    const visible =
-      long && !expanded.has(key) ? wrapped.slice(0, 3) : wrapped.slice();
-    if (long && !expanded.has(key)) {
-      const suffix = ` (+${wrapped.length - 3} lines)`;
-      visible[2] =
-        clip(Bun.stripANSI(visible[2]), width - 4 - widthOf(suffix)) + suffix;
-    }
+    const { long, visible } = preview(key, wrapped, width - 4);
     const lines = visible.map(
       (line, i) => paint(clip(i ? "┃   " : "┃ › ", width), "prompt") + line,
     );
     if (status) lines.push(paint(clip(`┃   ${status}`, width), "label"));
     block(key, at, lines, true, long, note);
   }
+  // The partial output of a cancelled turn stays, and a long one collapses.
+  function answerBlock(
+    key: string,
+    at: string,
+    text: string,
+    collapsible: boolean,
+  ) {
+    if (!collapsible) return block(key, at, body(text, width));
+    const { long, visible } = preview(key, body(text, width), width);
+    block(key, at, visible, false, long);
+  }
   function toolBlock(
     key: string,
     calls: Tool[],
     terminal: boolean,
     finish?: string | null,
+    redirected = false,
   ) {
     const running = calls.findLast((call) => toolState(call, terminal) === "…");
     const end = terminal ? Date.parse(finish ?? "") : now;
@@ -185,7 +211,7 @@ export function timelineLayout(
     ticking ||= !!running;
     const info = running
       ? `running: ${clean(running.title)}`
-      : finishedToolSummary(calls, terminal);
+      : finishedToolSummary(calls, terminal, redirected);
     const elapsed = running
       ? duration(now - Date.parse(calls[0].startedAt))
       : toolDuration(calls, end);
@@ -204,9 +230,13 @@ export function timelineLayout(
     return clip(clip(label, width - widthOf(suffix)) + suffix, width);
   }
 
-  function eventBlock(key: string, event: Exclude<TurnEvent, Tool>) {
+  function eventBlock(
+    key: string,
+    event: Exclude<TurnEvent, Tool>,
+    redirected: boolean,
+  ) {
     if (event.type === "text") {
-      block(key, event.at, body(event.text, width));
+      answerBlock(key, event.at, event.text, redirected);
     } else if (event.type === "selection") {
       const lines = [];
       for (const [name, change] of [
@@ -239,6 +269,7 @@ export function timelineLayout(
     list: TurnEvent[],
     terminal: boolean,
     finish?: string | null,
+    redirected = false,
   ) {
     for (let i = 0; i < list.length; i++) {
       const event = list[i];
@@ -246,9 +277,9 @@ export function timelineLayout(
       if (event.type === "tool") {
         const calls = [event];
         while (list[i + 1]?.type === "tool") calls.push(list[++i] as Tool);
-        toolBlock(key, calls, terminal, finish);
+        toolBlock(key, calls, terminal, finish, redirected);
       } else {
-        eventBlock(key, event);
+        eventBlock(key, event, redirected);
       }
     }
   }
@@ -275,6 +306,63 @@ export function timelineLayout(
       paint("─".repeat(width), "edge"),
     );
   }
+  const links = redirectLinks(view.turns);
+  // Replacement messages that are shown beside their forced-stopped turn.
+  const placed = new Set<string>();
+
+  function promptNote(turn: Turn) {
+    if (brief) return "group brief";
+    const from = links.from.get(turn.number);
+    if (from !== undefined) return `${interruptSign()} redirects turn ${from}`;
+  }
+
+  function turnOutput(base: string, turn: Turn, list: TurnEvent[]) {
+    const redirected = turn.interruptedBy !== undefined;
+    if (turn.events)
+      events(
+        `${base}/events`,
+        list,
+        turn.status !== "running",
+        turn.finishedAt,
+        redirected,
+      );
+    // A cancelled turn without output leaves no empty block behind.
+    else if (!redirected || turn.response)
+      answerBlock(`${base}/answer`, turn.startedAt, turn.response, redirected);
+  }
+
+  // A turn that an interrupt cancelled gets its own end: the actor, the time
+  // and either the next turn or the discarded replacement.
+  function interruptEnd(turn: Turn, by: NonNullable<Turn["interruptedBy"]>) {
+    const elapsed =
+      turn.finishedAt &&
+      duration(Date.parse(turn.finishedAt) - Date.parse(turn.startedAt));
+    rows.push(
+      "",
+      ...interruptLines(turn.number, by, {
+        elapsed,
+        at: time(by.at),
+        next: links.to.get(turn.number),
+      })
+        .flatMap((line) => wrapText(line, width))
+        .map((line) => paint(line.trimStart(), "redirected")),
+    );
+    const replacement =
+      by.outcome === "forced_stop" &&
+      view.messages?.find((msg) => msg.messageId === by.messageId);
+    if (replacement && replacement.status === "discarded") {
+      placed.add(replacement.messageId);
+      deliveryBlock(replacement, `replaces turn ${turn.number}`);
+    }
+    rows.push(paint("─".repeat(width), "edge"));
+  }
+
+  function turnEnd(turn: Turn) {
+    if (turn.status === "running") return;
+    if (turn.interruptedBy) interruptEnd(turn, turn.interruptedBy);
+    else endLine(turn.status, turn.startedAt, turn.finishedAt, turn.stopReason);
+  }
+
   function turnBlock(runId: string, turn: Turn) {
     const base = JSON.stringify([runId, turn.messageId ?? turn.number]);
     const list = turn.events ?? [];
@@ -287,24 +375,26 @@ export function timelineLayout(
       turn.startedAt,
       turn.prompt,
       undefined,
-      brief ? "group brief" : undefined,
+      promptNote(turn),
     );
     brief = false;
-    if (turn.events)
-      events(
-        `${base}/events`,
-        list.filter((e) => !early(e)),
-        turn.status !== "running",
-        turn.finishedAt,
-      );
-    else block(`${base}/answer`, turn.startedAt, body(turn.response, width));
+    turnOutput(
+      base,
+      turn,
+      list.filter((e) => !early(e)),
+    );
     if (turn.omittedEvents)
       rows.push(clip(`${turn.omittedEvents} events omitted`, width));
-    if (turn.status !== "running")
-      endLine(turn.status, turn.startedAt, turn.finishedAt, turn.stopReason);
+    turnEnd(turn);
   }
 
-  function deliveryBlock(msg: NonNullable<typeof view.messages>[number]) {
+  function deliveryBlock(
+    msg: NonNullable<typeof view.messages>[number],
+    note?: string,
+  ) {
+    const status = msg.reason
+      ? `${msg.status} · reason: ${clean(msg.reason)}`
+      : msg.status;
     if (msg.prompt !== undefined)
       prompt(
         JSON.stringify([
@@ -314,12 +404,13 @@ export function timelineLayout(
         ]),
         msg.queuedAt,
         msg.prompt,
-        msg.status,
+        status,
+        note,
       );
     else
       rows.push(
         "",
-        clip(`Follow-up ${clean(msg.messageId)} · ${msg.status}`, width),
+        clip(`Follow-up ${clean(msg.messageId)} · ${status}`, width),
       );
   }
 
@@ -342,7 +433,8 @@ export function timelineLayout(
     for (const turn of runTurns) turnBlock(run.id, turn);
   }
   for (const msg of view.messages ?? []) {
-    if (msg.status !== "delivered") deliveryBlock(msg);
+    if (msg.status !== "delivered" && !placed.has(msg.messageId))
+      deliveryBlock(msg);
   }
   if (!rows.length) rows.push(clip("No turns yet.", width));
   return { rows, items, ticking };

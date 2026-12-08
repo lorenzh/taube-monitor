@@ -2,6 +2,7 @@ import { posix, win32 } from "node:path";
 import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
+import { interruptMark, interruptSummary } from "./interrupt-display.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
 import {
   createKeyboardHelp,
@@ -126,6 +127,8 @@ export type MonitorSession = Session & {
   permissionMode?: string;
   // Taube marks a live caller-mode run while a permission request waits.
   permissionPending?: true;
+  // Turns of this run that an interrupt cancelled. Absent when none.
+  interrupted?: { outcome?: string }[];
   contextWindow?: { used: number; size: number };
   startedAt?: string;
   queuedAt?: string;
@@ -890,7 +893,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
-        value: (s) => statusLabel(s, cells),
+        value: (s) => statusCellLabel(s, cells),
       };
     case "model":
       return {
@@ -916,6 +919,26 @@ function sessionColumn(
 
 export function permissionMark() {
   return asciiLocale() ? "!perm" : "⚑";
+}
+
+// A wide status cell also carries the status symbol before its text.
+const markedWidth = 13;
+
+// Keep the interrupt count visible in every cell width. A narrow cell trades
+// the status word for its symbol, so the column never grows.
+function statusCellLabel(session: MonitorSession, width: number) {
+  const mark = interruptMark(session);
+  if (!mark) return statusLabel(session, width);
+  const room = width >= markedWidth ? width - 2 : width;
+  for (const cells of [width, Math.min(width, 10)]) {
+    const label = `${statusLabel(session, cells)} ${mark}`;
+    if (widthOf(label) <= room) return label;
+  }
+  if (session.permissionPending) return `${permissionMark()}${mark}`;
+  const symbol = isKnownStatus(session.status)
+    ? statusMarks[session.status]
+    : "?";
+  return `${symbol}${mark}`;
 }
 
 function statusLabel(session: MonitorSession, width: number) {
@@ -947,6 +970,21 @@ function statusText(
   return tone ? paint(value, tone) : value;
 }
 
+// The interrupt marker keeps its own tone beside the status.
+function statusCell(
+  session: MonitorSession,
+  text: string,
+  width: number,
+  focused: boolean,
+) {
+  const marked = width >= markedWidth;
+  const mark = interruptMark(session);
+  if (focused || !mark || !text.endsWith(mark))
+    return statusText(session.status, text, marked, focused);
+  const label = text.slice(0, -mark.length);
+  return statusText(session.status, label, marked) + paint(mark, "redirected");
+}
+
 function groupName(text: string) {
   const mark = groupMarks().group;
   return text.replace(` ${mark} `, ` ${paint(mark, "accent")} `);
@@ -962,10 +1000,7 @@ function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
       // When the user hides the session column, the first value still carries focus.
       const focused = selected && name === layout.focusColumn;
       if (name === "status")
-        return pad(
-          statusText(session.status, text, width >= 13, focused),
-          width,
-        );
+        return pad(statusCell(session, text, width, focused), width);
       if (focused) return pad(paint(text, "focus"), width);
       if (name === "project" || name === "harness")
         return pad(paint(text, name), width);
@@ -1405,6 +1440,7 @@ function detailRunFields(
     stamp && timestamps.display(stamp, today, true);
   const status = [
     ["Status", session.status, statusTone(session.status)],
+    ["Interrupts", interruptSummary(session), "redirected"],
     [
       "Duration",
       session.status === "queued" ? undefined : elapsed(session, now),
@@ -1493,6 +1529,7 @@ type DetailHints = {
   backTo?: string;
   openGroup: boolean;
   reply: boolean;
+  interrupt: boolean;
 };
 
 function detailMetadata(
@@ -1619,13 +1656,33 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       offer(filters, `${primary("openGroup")} group`);
   }
 
+  // "Interrupt and send" sits next to Reply.
+  function inputHints(
+    filters: string[],
+    offer: OfferHint,
+    reply: boolean,
+    interrupt: boolean,
+  ) {
+    if (reply && primary("reply")) offer(filters, `${primary("reply")} reply`);
+    if (interrupt && primary("interruptReply"))
+      offer(filters, `${primary("interruptReply")} interrupt`);
+  }
+
   function detailsHints(
     navigation: string[],
     filters: string[],
     tools: string[],
     offer: OfferHint,
     width: number,
-    { expandable, steps, worktree, backTo, openGroup, reply }: DetailHints,
+    {
+      expandable,
+      steps,
+      worktree,
+      backTo,
+      openGroup,
+      reply,
+      interrupt,
+    }: DetailHints,
   ) {
     const back = `${primary("back")} back${backTo ? ` to ${backTo}` : ""}`;
     navigation.push(
@@ -1642,7 +1699,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
         `${primary("previousSession")}/${primary("nextSession")} ${steps}`,
       );
     offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
-    if (reply && primary("reply")) offer(filters, `${primary("reply")} reply`);
+    inputHints(filters, offer, reply, interrupt);
     sessionTools(filters, offer, worktree, openGroup);
     const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
       .filter(Boolean)
@@ -1728,6 +1785,7 @@ const movementKeys = new Map([
 type StopControls = {
   canStop: (run: MonitorSession | undefined) => boolean;
   message: (run: MonitorSession | undefined) => string | undefined;
+  canInterrupt?: (session: MonitorSession | undefined) => boolean;
 };
 
 function rowFinished(row: ListRow) {
@@ -2869,6 +2927,7 @@ export function createDashboard(
         backTo: groupPage && clean(groupPage.group.name),
         openGroup: !groupPage && selected?.group !== undefined,
         reply: !("reason" in replyAvailability(selected)),
+        interrupt: stopControls?.canInterrupt?.(selected) ?? false,
       },
       features.groups || viewIndex ? viewFilters[viewIndex] : undefined,
     );

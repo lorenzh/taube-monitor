@@ -22,6 +22,7 @@ const dark = {
   completed: "#9bdc91",
   failed: "#ff919e",
   interrupted: "#ffbf69",
+  redirected: "#9d8fc0",
 };
 const light = {
   background: "#faf7f2",
@@ -39,6 +40,7 @@ const light = {
   completed: "#286438",
   failed: "#ab2c47",
   interrupted: "#865000",
+  redirected: "#6d6188",
 } satisfies typeof dark;
 type Colors = Partial<typeof dark>;
 const builtins = { default: {}, light, dark };
@@ -186,6 +188,7 @@ export function themeRenderer(colors: Colors) {
     ["92", "completed", ""],
     ["91", "failed", ""],
     ["93", "interrupted", ""],
+    ["90", "redirected", ""],
     ["36", "accent", ""],
     ["35", "prompt", ""],
     ["32", "completed", ""],

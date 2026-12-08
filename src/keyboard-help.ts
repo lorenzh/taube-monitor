@@ -79,6 +79,10 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["openGroup", "Open the group details of a member session"],
       ["copyPath", "Copy worktree path"],
       ["reply", "Reply: Enter sends, Alt+Enter or Ctrl+O adds a line"],
+      [
+        "interruptReply",
+        "Interrupt and send. In a plain terminal, set TAUBE_DISPATCHER to enable it",
+      ],
       [["⚑"], "Pending permission request, shown read-only"],
       [
         "transcriptMode",

@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, relative, resolve } from "node:path";
+import { clean } from "./terminal-chrome.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -43,4 +44,59 @@ export function taubeCommand(args: string[], env: NodeJS.ProcessEnv) {
   const binary = externalTaube(path, entry, shimDirectory);
   if (binary) return [binary, ...args];
   return [Bun.which("node", { PATH: path }) ?? "node", entry, ...args];
+}
+
+// A recorded value that is safe to pass as one command argument.
+export function safeArgument(value: string) {
+  return (
+    value.length > 0 &&
+    !value.startsWith("-") &&
+    value.trim() === value &&
+    clean(value) === value
+  );
+}
+
+async function readText(stream: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let text = "";
+  for await (const chunk of stream)
+    if (text.length < 16_384) text += decoder.decode(chunk, { stream: true });
+  return text;
+}
+
+// Run one Taube command with the prompt on stdin. Returns undefined when the
+// command cannot start.
+export async function runWithPrompt(
+  args: string[],
+  prompt: string,
+  env: NodeJS.ProcessEnv,
+  timeout: number,
+  signal?: AbortSignal,
+) {
+  let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "pipe">>;
+  try {
+    child = Bun.spawn(taubeCommand(args, env), {
+      env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout,
+      killSignal: "SIGKILL",
+      signal,
+    });
+  } catch {
+    return;
+  }
+  try {
+    child.stdin.write(prompt);
+    await child.stdin.end();
+  } catch {
+    // The exit status and diagnostic explain an early exit.
+  }
+  const [exit, stdout, stderr] = await Promise.all([
+    child.exited,
+    readText(child.stdout),
+    readText(child.stderr),
+  ]);
+  return { exit, stdout, stderr };
 }

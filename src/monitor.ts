@@ -6,6 +6,7 @@ import type { MonitorSession, WorktreeChanges } from "./dashboard.ts";
 import {
   dialogBounds,
   dialogMouse,
+  interruptConfirmation,
   overlayDialog,
   stopConfirmation,
 } from "./dialog.ts";
@@ -23,6 +24,12 @@ import {
   MonitorConfigError,
 } from "./monitor-config.ts";
 import { createMonitorInput, type MonitorMouseEvent } from "./monitor-input.ts";
+import {
+  createInterruptActor,
+  type InterruptRequest,
+  interruptAvailability,
+  requestInterrupt,
+} from "./session-interrupt.ts";
 import {
   createSessionReply,
   latestReplyRun,
@@ -154,6 +161,15 @@ function recordedGroup(value: unknown): MonitorSession["group"] {
   return { id, label, index, size };
 }
 
+// Taube 0.7.0 lists the turns of a run that an interrupt cancelled.
+function recordedInterrupts(value: unknown): MonitorSession["interrupted"] {
+  if (!Array.isArray(value)) return;
+  const turns = value
+    .filter(isObject)
+    .map((entry) => ({ outcome: terminalText(entry.outcome) }));
+  return turns.length ? turns : undefined;
+}
+
 function recordedSessionMode(value: unknown): MonitorSession["sessionMode"] {
   if (!isObject(value)) return;
   return {
@@ -225,6 +241,7 @@ export function projectSession(
     sessionMode: recordedSessionMode(record.sessionMode),
     permissionMode: terminalText(record.permissionMode),
     permissionPending: record.permissionPending === true ? true : undefined,
+    interrupted: recordedInterrupts(record.interrupted),
     contextWindow: contextWindow(record.contextWindow),
     startedAt: timestamp(record.startedAt),
     finishedAt: timestamp(record.finishedAt),
@@ -525,7 +542,7 @@ const enableMouse = "\x1b[?1000h\x1b[?1006h";
 const disableMouse = "\x1b[?1006l\x1b[?1000l";
 const enterScreen = "\x1b[?1049h\x1b[?25l";
 const staleWatch =
-  "Reply unavailable · the Taube watch ended, so the run status may be out of date";
+  "Sending unavailable · the Taube watch ended, so the run status may be out of date";
 // Bracketed paste lets the reply input keep pasted newlines.
 const enablePaste = "\x1b[?2004h";
 const disablePaste = "\x1b[?2004l";
@@ -678,6 +695,7 @@ export async function runMonitor(
     snapshot ??= [...sessions.values()];
     return snapshot;
   }
+  const actor = monitorActor(scope, env, redraw, abort.signal);
   const reply = createSessionReply({
     selected: () => dashboard.inspectedSession(),
     latest: () =>
@@ -685,6 +703,11 @@ export async function runMonitor(
     find: (id) => sessions.get(id),
     request: replyRequest(scope, env),
     stale: () => (watchFailed ? staleWatch : undefined),
+    // Read on each use: Taube may still be identifying the monitor.
+    get actor() {
+      return actor();
+    },
+    interrupt: interruptRequest(scope, env),
     redraw,
   });
   const stopControls = {
@@ -692,6 +715,8 @@ export async function runMonitor(
       !watchFailed && !groupDisabled(run) && sessionStop.canStop(run),
     message: (run: MonitorSession | undefined) =>
       reply.message(run) || groupDisabled(run) || sessionStop.message(run),
+    canInterrupt: (run: MonitorSession | undefined) =>
+      !watchFailed && !("reason" in interruptAvailability(run, actor())),
   };
   function groupDisabled(run?: MonitorSession) {
     const group = dashboard.inspectedGroup();
@@ -703,6 +728,20 @@ export async function runMonitor(
     const id = dashboard.inspectedSessionId();
     snapshot ??= [...sessions.values()];
     turns.inspect(id === undefined ? undefined : sessions.get(id), snapshot);
+  }
+
+  // Draw the open interrupt confirmation over the frame.
+  function interruptOverlay(frame: string) {
+    const content = reply.confirmation;
+    if (!content) return frame;
+    const dialog = interruptConfirmation(
+      frame,
+      stdout.columns,
+      stdout.rows,
+      content,
+    );
+    reply.setShown(dialog.ready);
+    return dialog.frame;
   }
 
   function redraw() {
@@ -744,6 +783,7 @@ export async function runMonitor(
           frame = dialog.frame;
           sessionStop.setShown(dialog.ready);
         }
+        frame = interruptOverlay(frame);
         syncInspector();
         stdout.write(
           `\x1b[H${drawTheme(frame).replace(/\r?\n/g, "\r\n")}\x1b[J`,
@@ -872,10 +912,18 @@ export async function runMonitor(
     if (actionKey(key, action)) redraw();
   }
 
+  // Open the reply input for its actions. Returns whether the action was one.
+  function openInput(action: ReturnType<typeof monitorKey>) {
+    if (action !== "reply" && action !== "interruptReply") return false;
+    if (!dashboard.isHelping())
+      reply.open(action === "reply" ? "reply" : "interrupt");
+    return true;
+  }
+
   // Run a dashboard action. Returns whether the screen needs a redraw.
   function actionKey(key: Key, action: ReturnType<typeof monitorKey>) {
-    if (action === "reply" && !dashboard.isHelping()) reply.open();
-    else if (isFunctionKey(key, "f3")) sessionStop.open();
+    if (openInput(action)) return true;
+    if (isFunctionKey(key, "f3")) sessionStop.open();
     else if (action === "quit") {
       if (!dashboard.isHelping()) stop();
       return false;
@@ -990,6 +1038,7 @@ export async function runMonitor(
 
   function onResize() {
     sessionStop.setShown(false);
+    reply.setShown(false);
     redraw();
   }
 
@@ -1083,6 +1132,18 @@ export async function runMonitor(
   return exitStatus || (failure || watchFailed ? 1 : 0);
 }
 
+// The demo pretends to own its sample runs so the flow can be previewed.
+function monitorActor(
+  scope: MonitorScope,
+  env: ReturnType<typeof taubeCliEnv>,
+  changed: () => void,
+  signal: AbortSignal,
+) {
+  return scope.kind === "demo"
+    ? () => ({ dispatcher: "local" })
+    : createInterruptActor(env, changed, signal);
+}
+
 function replyRequest(
   scope: MonitorScope,
   env: ReturnType<typeof taubeCliEnv>,
@@ -1090,6 +1151,14 @@ function replyRequest(
   if (scope.kind === "demo") return;
   return (session: MonitorSession, prompt: string, deny: boolean) =>
     requestReply(session, prompt, deny, env);
+}
+
+function interruptRequest(
+  scope: MonitorScope,
+  env: ReturnType<typeof taubeCliEnv>,
+): InterruptRequest | undefined {
+  if (scope.kind === "demo") return;
+  return (plan, prompt) => requestInterrupt(scope, plan, prompt, env);
 }
 
 async function stopWatcher(watcher: ReturnType<typeof spawnWatch>) {

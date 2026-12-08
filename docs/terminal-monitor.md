@@ -2,7 +2,7 @@
 title: Terminal monitor
 description: Run the terminal monitor, browse sessions, read turns, change settings and export reports.
 tags: [terminal, sessions, settings]
-keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, reply, permissions, stop, themes, report, worktree, clipboard, groups]
+keywords: [install, demo, keyboard shortcuts, shortcuts, transcript, reply, interrupt, permissions, stop, themes, report, worktree, clipboard, groups]
 ---
 
 # Terminal monitor
@@ -54,6 +54,12 @@ Their **Target cwd** cells show `⑂` and the worktree name.
 If your terminal font lacks `⑂`, start the monitor with `LC_ALL=C` to show `wt:`.
 Search also matches the worktree name and branch.
 The [shortcut table](#keyboard-shortcuts) lists the available filters.
+
+A run with turns that were [interrupted](#interrupt-and-send) shows `↻` and
+their number beside its status, such as `running ↻2`. The run keeps its own
+status: a redirected run stays running, and the section totals count runs by
+their final status only. In a narrow status column, the status symbol replaces
+the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `↻`.
 
 ### Groups
 
@@ -189,6 +195,31 @@ The timeline shows each message, selection change, permission request, tool grou
 
 Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. The header shows when the current selection took effect if Taube supplies that time.
 
+### Interrupted turns
+
+`taube sessions send --interrupt` (Taube 0.7.0 and later) cancels the running
+turn and starts a new message as the next turn of the same run. The timeline
+ends such a turn in a muted color:
+
+| End of the turn | Meaning |
+| --- | --- |
+| `↻ turn 1 cancelled by interrupt · redirected` | The run went on. The line below names who interrupted and when. `→ continued in turn 2` links the next turn, whose time line reads `↻ redirects turn 1` |
+| `■ turn 1 cancelled by interrupt · forced stop` | The turn ignored the interrupt, so Taube stopped the run. The discarded message follows. No turn continues it |
+| `– interrupted` | The turn was interrupted without a recorded interrupt, for example by a stop or a lost runner |
+
+The prompt and the partial output of a cancelled turn stay. Output longer than
+three lines starts collapsed. Open tool calls of the turn count as
+`cancelled by interrupt`. Discarded messages show their reason,
+`discarded · reason: interrupt` or `discarded · reason: forced_stop`.
+Permission requests that the interrupt cancelled show
+`cancelled (interrupt)`. The details of the run add **Interrupts** with the
+number of redirected and force-stopped turns. Records and journals from older
+Taube versions have none of these fields and look as before.
+
+Edits that a cancelled turn already made stay in the working tree. If two Taube
+versions share one home, read journals written by Taube 0.7.0 with Taube 0.7.0
+or later.
+
 Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items.
 
 Each time you open details, the timeline starts at the bottom with the last focusable item selected. Press Home to read the session header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status.
@@ -254,6 +285,50 @@ mode, because Taube does not allow a mode change for a running session.
 
 Replies need the live monitor. In the demo, the input opens but sends nothing.
 
+## Interrupt and send
+
+Press `i` in the details of a running session to redirect it. The reply input
+opens in interrupt mode, and Enter asks for a confirmation because the running
+turn will be cancelled. Press Enter again to send, or Esc to return to your
+text. The monitor then runs this command with your text on stdin, where
+`SCOPE` is the monitor's `--all`, `--mine` or `--dispatcher ID`:
+
+```sh
+taube sessions send ID --interrupt SCOPE
+```
+
+The monitor acts as the dispatcher of its own environment, whatever sessions it
+watches: `TAUBE_DISPATCHER`, or else the Codex or Claude Code session ID when
+exactly one is set. Without either, it asks `taube surfaces --caller` for the
+harness that runs it, which ignores IDs inherited from a parent process. Such a
+caller owns no run, so the action needs `--force`. In a plain terminal there is
+no identity, so set one to enable the action:
+
+```sh
+TAUBE_DISPATCHER=review taube-monitor
+```
+
+| Owner of the run | Confirmations | Command |
+| --- | --- | --- |
+| You | One | No `--force` |
+| Another dispatcher | Two, with `owned by NAME – needs --force` | Adds `--force` |
+| None recorded | Two, with `no owner recorded – needs --force` | Uses `--all --force` |
+
+The action is available only for a running run with an ACP ID. Press `i` to see
+why it is unavailable. If the run ends or changes owner while you confirm, the
+monitor drops the confirmation and keeps your text.
+
+| Result | What the monitor does |
+| --- | --- |
+| Delivered | Closes the input. Your message is the next turn |
+| Queued | No turn was running, or it ended first. The message waits as an ordinary follow-up |
+| Forced stop | Keeps your text and reports that the run ended and the message was discarded |
+| Error | Keeps your text and explains the Taube error, such as another pending interrupt or a run that does not support interrupt |
+
+If the monitor cannot read a result, delivery is unknown. Check the timeline
+before you send again. Interrupt requires Taube 0.7.0 or later. In the demo,
+the confirmation opens but sends nothing.
+
 ## Permission requests
 
 A ⚑ in the status column marks a run with a pending permission request. The
@@ -300,6 +375,7 @@ These keys apply to the default preset.
 | c | Clear the filters and the view in the list |
 | y | Copy the worktree path from the session details |
 | r | Reply to the session in details. Enter sends, Alt+Enter or Ctrl+O adds a line, Esc closes |
+| i | [Interrupt and send](#interrupt-and-send) in the details of a running session |
 | g | Open the group details of a member session (vim: o) |
 | m | Toggle formatted and plain prompts and answers |
 | Enter / Space | Open group or session details, or toggle the focused item |
@@ -319,6 +395,8 @@ key has no binding in the active shortcuts, it acts like the plain key.
 All three presets bind `w` to **View: all, groups, single** (`viewFilter`). If you already bound `w` to another action, the view switch stays unbound until you assign a key in **F2 → Shortcuts**.
 
 All three presets bind `r` to **Reply** (`reply`). If you already bound `r` to another action, Reply stays unbound and help and settings show it as unbound. The monitor still starts. Assign a key in **F2 → Shortcuts**.
+
+All three presets bind `i` to **Interrupt and send** (`interruptReply`). If you already bound `i` to another action, it stays unbound: help shows **Unbound** and settings show **(no keys)**. The monitor still starts. Assign a key in **F2 → Shortcuts**.
 
 All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to change **Open details / toggle item**, **Toggle item**, **Next message** or **Previous message**. An existing Space binding takes precedence over the preset toggle. If p or Tab is already assigned, the monitor tries P or n respectively.
 
@@ -366,7 +444,7 @@ colors:
   running: "#79dcc8"
 ```
 
-JSON uses the same fields. `extends` accepts a built-in name and defaults to `default`. The available colors are `background`, `foreground`, `muted`, `accent`, `project`, `harness`, `prompt`, `answer`, `shortcut`, `value` (settings values), `running`, `queued`, `completed`, `failed` and `interrupted`. Use a quoted `#RRGGBB` value for each override.
+JSON uses the same fields. `extends` accepts a built-in name and defaults to `default`. The available colors are `background`, `foreground`, `muted`, `accent`, `project`, `harness`, `prompt`, `answer`, `shortcut`, `value` (settings values), `running`, `queued`, `completed`, `failed`, `interrupted` and `redirected` (interrupt markers and cancelled turns). Use a quoted `#RRGGBB` value for each override.
 
 ## Export a report
 

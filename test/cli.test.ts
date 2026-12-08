@@ -25,6 +25,10 @@ function isolatedEnv(home: string) {
     HOME: home,
     LOSOFT_TAUBE_HOME: join(home, ".taube"),
     XDG_CONFIG_HOME: join(home, ".config"),
+    // A developer's harness IDs would make the monitor ask Taube who it is.
+    CODEX_THREAD_ID: undefined,
+    CLAUDE_CODE_SESSION_ID: undefined,
+    GROK_SESSION_ID: undefined,
   };
 }
 

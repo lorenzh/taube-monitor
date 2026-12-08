@@ -17,6 +17,7 @@ const tones = {
   completed: "92",
   failed: "91",
   interrupted: "93",
+  redirected: "90",
 };
 export type Tone = keyof typeof tones;
 
@@ -51,6 +52,11 @@ export function clip(text: string, width: number, ending = "…") {
     result += segment;
   }
   return `${result}${ending}`;
+}
+
+// A CLI diagnostic as one bounded line.
+export function oneLine(text: string) {
+  return clip(clean(text).replace(/\s+/g, " ").trim(), 400);
 }
 
 export function pad(text: string, width: number) {
