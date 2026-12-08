@@ -41,8 +41,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["moveDown", "Next row or item; scroll down in Compare"],
       ["pageUp", "Move back one page of sessions or scroll up a page"],
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
-      ["firstLine", "Jump to first filtered session or first line"],
-      ["lastLine", "Jump to last filtered session or last line"],
+      ["firstLine", "Jump to first list row or first line"],
+      ["lastLine", "Jump to last list row or last line"],
       ["openDetails", "Open at latest event, or unfold a group, then open it"],
       ["toggleDetails", "Open a group or session, or toggle the focused item"],
       [

@@ -59,7 +59,8 @@ The [shortcut table](#keyboard-shortcuts) lists the available filters.
 A run with turns that were [interrupted](#interrupt-and-send) shows `↻` and
 their number beside its status, such as `running ↻2`. The list shows only this
 count; the [timeline](#interrupted-turns) shows who interrupted each turn, when,
-and which turn replaced it. The run keeps its own
+and whether the run was redirected or force-stopped, with a link to the
+replacement turn when there is one. The run keeps its own
 status: a redirected run stays running, and the section totals count runs by
 their final status only. In a narrow status column, the status symbol replaces
 the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `↻`.
@@ -376,7 +377,7 @@ These keys apply to the default preset.
 | --- | --- |
 | ↑ / ↓ or k / j | Select the previous or next session, expandable item or Overview member. In Compare, scroll the selected answer |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
-| Home / End or ⇧↑ / ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
+| Home / End or ⇧↑ / ⇧↓ | Select the first or last row of the filtered list, which can be a group row, or jump to the top or bottom of details or help |
 | → or click a session | Open its details. On a group, → unfolds a folded group and opens the group details of an unfolded one |
 | ← or Esc | Go back one step: from a member opened in group details to that view with the member selected, from group or session details to the list. In the list, ← folds a group or selects a member's group |
 | Click a group | Fold or unfold it |
