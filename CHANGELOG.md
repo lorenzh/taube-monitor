@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.9.0
+
+<!-- release-pr minor f5d1700f8acee50b0b50cc1b9adc462b1049e0e2 2e41123c18497b92bc0d13e3ad875d6e2eb8217e -->
+
+## Features
+
+- show queued sessions from the Taube session queue \(#86\) (2cccc4d6)
+- show the git worktree of a session in the list and the details \(#88\) (d537f1fa)
+- **list** · show group dispatches in the session list \(#94\) (b1e3dea0)
+- **details** · add a group details page with overview and compare views \(#95\) (a51f323d)
+- **details** · link session details to their group member \(#97\) (22c938de)
+- **details** · open at the latest event and show session facts in a footer \(#98\) (8ab8f0a9)
+- reply from session details and view permission requests \(#102\) (ab15a817)
+- show interrupted turns and offer interrupt-and-send \(#103\) (3fcdf610)
+
+## Bug fixes
+
+- **list** · show the alias of a single session in the grouped list \(#105\) (3d3a32d7)
+
+## Documentation
+
+- **design** · add the group and worktree screen mockups \(#70\) (815c255e)
+- **release** · approve CI on the release PR before merging \(#76\) (97366794)
+- **release** · check docs, skills and README before a release \(#77\) (2c9e9bba)
+- **design** · add the caller question and progress mockups \(#93\) (977458e8)
+- describe the 0.9.0 features and correct the key reference \(#106\) (f5d1700f)
+
+## Refactoring
+
+- **dashboard** · bring cognitive complexity of the terminal UI to 15 or less \(#82\) (f7ce109c)
+- **monitor** · bring cognitive complexity of session data and CLI to 15 or less \(#83\) (79514161)
+- **plugin** · bring cognitive complexity of plugin hooks and tests to 15 or less \(#84\) (832dfe3e)
+
+## Chores
+
+- **lint** · limit cognitive complexity to 15 with Biome \(#85\) (c42e2a8c)
+
 ## 0.8.1
 
 <!-- release-pr patch d2cf7edf0800d11b9f45b4b42c046decdcc4e9f2 cea71b0c7d53c8c29d8794e549e9d3780220153c -->
