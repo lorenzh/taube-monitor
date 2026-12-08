@@ -40,7 +40,8 @@ npx --yes github:lorenzh/taube-monitor --demo
 
 The overview separates active and finished sessions. Queued sessions show
 `◌ WAIT` under **Active sessions**, oldest queued first. Their **Started** cell
-is empty and **Duration** shows the time spent waiting. Once a queued session
+is empty and **Duration** shows the time spent waiting. If Taube reports a
+queue position, the cell adds it when it fits, such as `◌ WAIT #1`. Once a queued session
 starts, **Duration** measures run time. Sessions with an unfamiliar status
 also appear under **Active sessions**. **ACP ID** identifies the session
 in its harness (the agent it runs in). **Alias** shows the optional name from Taube’s
@@ -56,7 +57,9 @@ Search also matches the worktree name and branch.
 The [shortcut table](#keyboard-shortcuts) lists the available filters.
 
 A run with turns that were [interrupted](#interrupt-and-send) shows `↻` and
-their number beside its status, such as `running ↻2`. The run keeps its own
+their number beside its status, such as `running ↻2`. The list shows only this
+count; the [timeline](#interrupted-turns) shows who interrupted each turn, when,
+and which turn replaced it. The run keeps its own
 status: a redirected run stays running, and the section totals count runs by
 their final status only. In a narrow status column, the status symbol replaces
 the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `↻`.
@@ -71,7 +74,7 @@ groups with the same name from two dispatchers stay apart.
 
 | Row | Name / member | Harness | Progress | Target cwd |
 | --- | --- | --- | --- | --- |
-| Group | `▾ ∥` or `▸ ∥` and the group name | Number of agents | Completed and failed members, such as `1/4 done · 1 failed` | Shared working directory |
+| Group | `▾ ∥` or `▸ ∥` and the group name | Number of agents | Completed, failed and interrupted members, such as `1/4 done · 1 failed` | Shared working directory |
 | Member | The member's label, such as `codex` or `claude-2` | Member harness | Model and effort | Member worktree, `⑂` and its name |
 
 The group row shows a combined status. It is running while a member runs and
@@ -82,7 +85,8 @@ appear in the order of the dispatch. A resumed member stays one row.
 Press `→` to unfold a group and `←` to fold it. On a member row, `←` selects
 the group. Press `→` or Enter on a member to open its session details.
 Running and queued groups start unfolded and finished groups start folded.
-A folded group counts as one row. The vim preset uses `h` and `l` the same way.
+A folded group counts as one row. In the section heading, a group counts once
+in the totals, also when it is unfolded. The vim preset uses `h` and `l` the same way.
 Press `w` to switch the view between all rows, only groups and only single
 sessions. Search, status, harness, dispatcher and caller filters apply to the
 members. A group shows when at least one member matches. Search also matches
@@ -178,7 +182,8 @@ If another action already uses `y`, **Copy path** starts unbound.
 If Taube reports session modes, **Session mode** shows the requested and applied
 values. An unknown value appears as `—`.
 
-For queued sessions, details show **Queued** and **Waiting**. After admission,
+For queued sessions, details show **Queued** and **Waiting**, and **Queue
+position** if Taube recorded one. After admission,
 they show the run's **Started** time and the time it **Waited** for a slot.
 
 The **Model** field uses `reportedModel` if Taube recorded one. Otherwise, it uses
@@ -194,6 +199,14 @@ alongside them when space permits.
 The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. One blank line separates blocks. Blank lines inside messages and answers are preserved. Trailing blank lines do not count toward the three-line preview. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
 
 Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. The header shows when the current selection took effect if Taube supplies that time.
+
+### Navigate the timeline
+
+Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, or the previous or next [group member](#member-sessions).
+
+Each time you open details, the timeline starts at the bottom with the last focusable item selected. Press Home to read the session header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](#reply-to-a-session) is open, it takes the place of this line.
+
+While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
 
 ### Interrupted turns
 
@@ -219,12 +232,6 @@ Taube versions have none of these fields and look as before.
 Edits that a cancelled turn already made stay in the working tree. If two Taube
 versions share one home, read journals written by Taube 0.7.0 with Taube 0.7.0
 or later.
-
-Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items.
-
-Each time you open details, the timeline starts at the bottom with the last focusable item selected. Press Home to read the session header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status.
-
-While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
 
 ## Reply to a session
 
@@ -290,19 +297,23 @@ Replies need the live monitor. In the demo, the input opens but sends nothing.
 Press `i` in the details of a running session to redirect it. The reply input
 opens in interrupt mode, and Enter asks for a confirmation because the running
 turn will be cancelled. Press Enter again to send, or Esc to return to your
-text. The monitor then runs this command with your text on stdin, where
-`SCOPE` is the monitor's `--all`, `--mine` or `--dispatcher ID`:
+text. The monitor then runs this command with your text on stdin:
 
 ```sh
 taube sessions send ID --interrupt SCOPE
 ```
 
+`SCOPE` is the Taube flag for the monitor's scope: `--all` when you started the
+monitor without a scope flag, `--mine` with `--mine`, and `--dispatcher ID` with
+`--dispatcher ID`. `taube-monitor` itself has no `--all` flag and rejects it.
+
 The monitor acts as the dispatcher of its own environment, whatever sessions it
 watches: `TAUBE_DISPATCHER`, or else the Codex or Claude Code session ID when
-exactly one is set. Without either, it asks `taube surfaces --caller` for the
-harness that runs it, which ignores IDs inherited from a parent process. Such a
-caller owns no run, so the action needs `--force`. In a plain terminal there is
-no identity, so set one to enable the action:
+exactly one is set. Without either, if a Codex, Claude Code or Grok
+conversation ID is set, it asks `taube surfaces --caller` for the harness that
+runs it, which ignores IDs inherited from a parent process. Without such an ID
+it does not ask. A detected caller owns no run, so the action needs `--force`.
+In a plain terminal there is no identity, so set one to enable the action:
 
 ```sh
 TAUBE_DISPATCHER=review taube-monitor
@@ -331,7 +342,8 @@ the confirmation opens but sends nothing.
 
 ## Permission requests
 
-A ⚑ in the status column marks a run with a pending permission request. The
+A ⚑ in the status column marks a run with a pending permission request
+(`!perm` with `LC_ALL=C`). The
 timeline shows each request as a permission block with its outcome. Select the
 block with ↑/↓ and press Enter, Space or `p` to see the description that Taube
 recorded in the turn journal, the status and the request ID. If the
@@ -362,11 +374,11 @@ These keys apply to the default preset.
 
 | Input | Action |
 | --- | --- |
-| ↑ / ↓ or k / j | Select the previous or next session or expandable item |
+| ↑ / ↓ or k / j | Select the previous or next session, expandable item or Overview member. In Compare, scroll the selected answer |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
 | Home / End or ⇧↑ / ⇧↓ | Select the first or last filtered session, or jump to the top or bottom of details or help |
-| → or click a session | Open its details, or unfold a group |
-| ← or Esc | Return to the overview. In the list, ← folds a group or selects a member's group |
+| → or click a session | Open its details. On a group, → unfolds a folded group and opens the group details of an unfolded one |
+| ← or Esc | Go back one step: from a member opened in group details to that view with the member selected, from group or session details to the list. In the list, ← folds a group or selects a member's group |
 | Click a group | Fold or unfold it |
 | t | Switch group details between Overview and Compare |
 | w | Switch the list view: all rows, only groups or only single sessions |
@@ -385,9 +397,10 @@ These keys apply to the default preset.
 | F2 | Open the settings dialog |
 | F3 or click **F3 Stop** | Ask to stop the selected live run. In group details, F3 asks to stop the group |
 | ? | Open keyboard help for the active shortcuts |
-| q | Quit |
+| q | Quit from the list or details. In help and the permission dialog `q` does nothing; in search and the reply input it is text |
+| Ctrl+C | Quit from anywhere |
 
-A page in the overview is the number of session rows visible in the selected group. Paging can cross between active and finished sessions.
+A page in the overview is the number of rows visible in the selected section, **Active sessions** or **Finished sessions**. Paging can cross between active and finished sessions.
 
 The mouse wheel scrolls the active view. If Shift with an arrow, page, Home or End
 key has no binding in the active shortcuts, it acts like the plain key.
@@ -402,7 +415,7 @@ All three presets support these timeline shortcuts. Open **F2 → Shortcuts** to
 
 ## Settings
 
-Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (preset, mouse control, theme and date/time format), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes. Esc cancels and returns to the previous view.
+Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (preset, mouse control, theme and date/time format), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes, except while **Add key** or **Replace keys** waits for a key: then Ctrl+S becomes the new key. Esc cancels and returns to the previous view.
 
 In **F2 → General → Date/time format**, choose **System default**, **English (US)**, **English (UK)** or **German**. The default is the system format, taken from `LC_ALL`, `LC_TIME` or `LANG`. You can also set `"dateTimeFormat"` in `monitor/config.json` to `system`, `en-US`, `en-GB` or `de-DE`. Times stay in your local time zone. A timestamp from an earlier day includes the date when it fits.
 

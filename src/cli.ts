@@ -93,7 +93,9 @@ Bindings replace an action's keys. Use a single key or a nonempty array.
 Keys: visible ASCII characters (case-sensitive), Up, Down, Left, Right, PageUp,
 PageDown, Home, End, Enter, Space, Tab, Backspace, Delete, Ctrl+letter and Alt+letter.
 Shift+ works with Tab and the arrow, page, Home and End keys, as in Shift+Down.
-Esc and Ctrl+C are fixed. Use Backspace, Tab and Enter for Ctrl+H/I/J/M.
+Esc and Ctrl+C are fixed. Terminals send Ctrl+H/I/J/M as Backspace, Tab and Enter,
+so bind those keys instead. In the reply input, Ctrl+J and Ctrl+M send like Enter;
+Alt+Enter or Ctrl+O adds a line.
 During search, type to filter, Backspace to erase,
 Enter to accept or Esc to cancel.
 Actions: ${Object.keys(commands).join(", ")}.
