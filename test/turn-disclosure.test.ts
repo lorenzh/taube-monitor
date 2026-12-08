@@ -92,6 +92,45 @@ test.each(["default", "vim", "emacs"])("timeline controls in %s", (preset) => {
   ui.mouse({ kind: "click", x: 7, y });
   expect(draw()).toContain("first-tail");
 });
+
+test.each([
+  ["up", "down"],
+  ["k", "j"],
+])("at timeline edges %s and %s scroll one line per press", (up, down) => {
+  for (const prompts of [[], ["Only request\n2\n3\nlast detail"]]) {
+    const view = transcript(prompts);
+    const ui = createDashboard();
+    const draw = () =>
+      Bun.stripANSI(ui.render([session], "Offline", 96, 12, now, view));
+    draw();
+    ui.key("enter");
+    const bottom = draw();
+    ui.key("home");
+    const top = draw();
+    expect(top).not.toBe(bottom);
+
+    // Record each one-line wheel position, including the focus marker.
+    const frames = [top];
+    while (frames.at(-1) !== bottom && frames.length < 100) {
+      ui.mouse({ kind: "wheelDown", x: 4, y: 4 });
+      frames.push(draw());
+    }
+    expect(frames.at(-1)).toBe(bottom);
+    for (const expected of frames.slice(0, -1).reverse()) {
+      ui.key(up);
+      expect(draw()).toBe(expected);
+    }
+    ui.key(up);
+    expect(draw()).toBe(top);
+    for (const expected of frames.slice(1)) {
+      ui.key(down);
+      expect(draw()).toBe(expected);
+    }
+    ui.key(down);
+    expect(draw()).toBe(bottom);
+  }
+});
+
 test("earlier turn growth and follow-up delivery do not displace a later answer", () => {
   const view = transcript(prompts);
   view.turns[2].response = numberedLines(80, "Result").join("\n");

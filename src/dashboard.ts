@@ -2238,6 +2238,7 @@ export function createDashboard(
     if (next) reveal(next);
     else if (byMessage)
       reveal(forward ? candidates[0] : candidates[candidates.length - 1]);
+    else return false; // Let verticalKey scroll one line at the edge.
     return true;
   }
 
