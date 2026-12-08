@@ -205,7 +205,7 @@ Each finished turn ends with its status and a divider. Queued, discarded and unk
 
 Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, or the previous or next [group member](#member-sessions).
 
-Each time you open details, the timeline starts at the bottom with the last focusable item selected. Press Home to read the session header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](#reply-to-a-session) is open, it takes the place of this line.
+Each time you open details, the timeline starts at the bottom with the last focusable item selected. Use ↑/k and ↓/j to select the previous or next expandable item. At the first item, ↑/k scrolls up one line per press until you reach the session header. At the last item, ↓/j scrolls down one line per press until you reach the bottom. The edge item stays selected. If there are no expandable items, these keys scroll one line per press. Home jumps straight to the header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](#reply-to-a-session) is open, it takes the place of this line.
 
 While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
 
@@ -375,7 +375,7 @@ These keys apply to the default preset.
 
 | Input | Action |
 | --- | --- |
-| ↑ / ↓ or k / j | Select the previous or next session, expandable item or Overview member. In Compare, scroll the selected answer |
+| ↑ / ↓ or k / j | Select the previous or next session, expandable item or Overview member. In session details, scroll one line when there is no further expandable item in that direction. In Compare, scroll the selected answer |
 | PageUp / PageDown | Move one page through filtered sessions, or scroll one page in details or help |
 | Home / End or ⇧↑ / ⇧↓ | Select the first or last row of the filtered list, which can be a group row, or jump to the top or bottom of details or help |
 | → or click a session | Open its details. On a group, → unfolds a folded group and opens the group details of an unfolded one |
