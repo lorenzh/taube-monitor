@@ -298,8 +298,11 @@ taube sessions send ID --interrupt SCOPE
 ```
 
 The monitor acts as the dispatcher of its own environment, whatever sessions it
-watches: `TAUBE_DISPATCHER`, or else the session ID of the harness it runs in.
-In a plain terminal there is none, so set it to enable the action:
+watches: `TAUBE_DISPATCHER`, or else the Codex or Claude Code session ID when
+exactly one is set. Without either, it asks `taube surfaces --caller` for the
+harness that runs it, which ignores IDs inherited from a parent process. Such a
+caller owns no run, so the action needs `--force`. In a plain terminal there is
+no identity, so set one to enable the action:
 
 ```sh
 TAUBE_DISPATCHER=review taube-monitor

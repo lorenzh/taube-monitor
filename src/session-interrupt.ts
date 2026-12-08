@@ -9,22 +9,60 @@ import { oneLine } from "./terminal-chrome.ts";
 import { scopeArgs, type WatchScope } from "./turns.ts";
 
 export type InterruptActor = {
-  // Null for a harness that Taube identifies only as a caller.
+  // Null when Taube identifies the monitor only as a caller.
   dispatcher: string | null;
 };
+// "checking" until Taube has answered, undefined for an unidentified monitor.
+export type ActorState = InterruptActor | "checking" | undefined;
 
-// Who the monitor is, as Taube reads it from the same environment. The watch
-// scope does not decide this.
-export function interruptActor(
-  env: NodeJS.ProcessEnv,
-): InterruptActor | undefined {
-  if (env.TAUBE_DISPATCHER?.trim()) return { dispatcher: env.TAUBE_DISPATCHER };
+// Mirrors currentDispatcher in lorenzh/taube src/session-cli.ts (31e85f5),
+// which no command reports. It reads the Codex and Claude IDs as they are,
+// also when they were inherited from a parent process.
+function environmentDispatcher(env: NodeJS.ProcessEnv) {
+  if (env.TAUBE_DISPATCHER?.trim()) return env.TAUBE_DISPATCHER;
   const codex = env.CODEX_THREAD_ID?.trim();
   const claude = env.CLAUDE_CODE_SESSION_ID?.trim();
-  if (codex && claude) return;
-  if (codex) return { dispatcher: `codex:${codex}` };
-  if (claude) return { dispatcher: `claude:${claude}` };
-  if (env.GROK_SESSION_ID?.trim()) return { dispatcher: null };
+  if (codex && !claude) return `codex:${codex}`;
+  if (claude && !codex) return `claude:${claude}`;
+  return null;
+}
+
+// Without a dispatcher, Taube accepts a detected caller as the actor. Ask it,
+// because its detection ignores inherited signals.
+async function detectsCaller(env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+  const run = await runWithPrompt(
+    ["surfaces", "--caller"],
+    "",
+    env,
+    10_000,
+    signal,
+  );
+  try {
+    const value: unknown = JSON.parse(run?.stdout ?? "");
+    return (
+      isObject(value) &&
+      isObject(value.caller) &&
+      value.caller.source === "detected"
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Who the monitor is when it interrupts. The watch scope does not decide it.
+export function createInterruptActor(
+  env: NodeJS.ProcessEnv,
+  changed: () => void,
+  signal?: AbortSignal,
+): () => ActorState {
+  const dispatcher = environmentDispatcher(env);
+  let actor: ActorState = dispatcher === null ? "checking" : { dispatcher };
+  if (dispatcher === null)
+    void detectsCaller(env, signal).then((detected) => {
+      actor = detected ? { dispatcher: null } : undefined;
+      changed();
+    });
+  return () => actor;
 }
 
 export type InterruptPlan = {
@@ -53,12 +91,14 @@ function recordProblem(session: MonitorSession) {
 
 export function interruptAvailability(
   session: MonitorSession | undefined,
-  actor: InterruptActor | undefined,
+  actor: ActorState,
 ): InterruptAvailability {
   if (!session)
     return { reason: "Interrupt unavailable · no session selected" };
   const problem = recordProblem(session);
   if (problem) return { reason: problem };
+  if (actor === "checking")
+    return { reason: "Interrupt unavailable · still asking Taube who you are" };
   if (!actor) return { reason: unidentifiedActor };
   const owner = session.dispatcher ?? null;
   return {

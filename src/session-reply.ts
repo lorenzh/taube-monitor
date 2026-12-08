@@ -3,8 +3,8 @@ import type { MonitorSession } from "./dashboard.ts";
 import { isObject } from "./events.ts";
 import { createReplyInput, draftRows } from "./reply-input.ts";
 import {
+  type ActorState,
   createInterruptConfirmation,
-  type InterruptActor,
   type InterruptPlan,
   type InterruptRequest,
   type InterruptResult,
@@ -221,7 +221,7 @@ function replyFooter(session: MonitorSession | undefined) {
 
 function interruptFooter(
   session: MonitorSession | undefined,
-  actor: InterruptActor | undefined,
+  actor: ActorState,
 ) {
   const plan = interruptAvailability(session, actor);
   if ("reason" in plan) return plan.reason;
@@ -251,7 +251,7 @@ export function createSessionReply(options: {
   // record must not send.
   stale?: () => string | undefined;
   // The monitor's own identity and the sender of "Interrupt and send".
-  actor?: InterruptActor;
+  actor?: ActorState;
   interrupt?: InterruptRequest;
   redraw: () => void;
 }) {

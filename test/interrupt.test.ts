@@ -14,9 +14,9 @@ import {
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
 import {
+  createInterruptActor,
   type InterruptPlan,
   type InterruptResult,
-  interruptActor,
   interruptArgs,
   interruptAvailability,
   parseInterrupt,
@@ -427,22 +427,33 @@ test.each([...presetNames])(
   },
 );
 
-test("the monitor identifies itself from its environment", () => {
-  expect(interruptActor({ TAUBE_DISPATCHER: "lead" })).toEqual(owner);
-  expect(interruptActor({ CLAUDE_CODE_SESSION_ID: "c" })).toEqual({
-    dispatcher: "claude:c",
-  });
-  expect(interruptActor({ CODEX_THREAD_ID: "t" })).toEqual({
-    dispatcher: "codex:t",
-  });
-  expect(interruptActor({ GROK_SESSION_ID: "g" })).toEqual({
-    dispatcher: null,
-  });
-  expect(interruptActor({})).toBeUndefined();
-  expect(interruptActor({ TAUBE_DISPATCHER: " " })).toBeUndefined();
-  expect(
-    interruptActor({ CODEX_THREAD_ID: "t", CLAUDE_CODE_SESSION_ID: "c" }),
-  ).toBeUndefined();
+test("a dispatcher from the environment identifies the monitor at once", () => {
+  for (const [env, dispatcher] of [
+    [{ TAUBE_DISPATCHER: "lead" }, "lead"],
+    [{ CLAUDE_CODE_SESSION_ID: "c" }, "claude:c"],
+    [{ CODEX_THREAD_ID: "t" }, "codex:t"],
+  ] as const)
+    expect(createInterruptActor(env, () => {})()).toEqual({ dispatcher });
+});
+
+test("without a dispatcher the monitor waits for Taube's answer", async () => {
+  for (const [caller, expected] of [
+    [{}, undefined],
+    [{ TAUBE_DISPATCHER: " " }, undefined],
+    [{ GROK_SESSION_ID: "g" }, { dispatcher: null }],
+  ] as const) {
+    const answered = Promise.withResolvers<void>();
+    const actor = createInterruptActor(
+      { PATH: process.env.PATH, ...caller },
+      answered.resolve,
+    );
+    expect(actor()).toBe("checking");
+    expect(interruptAvailability(running, actor())).toEqual({
+      reason: "Interrupt unavailable · still asking Taube who you are",
+    });
+    await answered.promise;
+    expect(actor()).toEqual(expected);
+  }
 });
 
 test("interrupt is available only for a running run and an identified actor", () => {

@@ -25,8 +25,8 @@ import {
 } from "./monitor-config.ts";
 import { createMonitorInput, type MonitorMouseEvent } from "./monitor-input.ts";
 import {
+  createInterruptActor,
   type InterruptRequest,
-  interruptActor,
   interruptAvailability,
   requestInterrupt,
 } from "./session-interrupt.ts";
@@ -695,7 +695,7 @@ export async function runMonitor(
     snapshot ??= [...sessions.values()];
     return snapshot;
   }
-  const actor = monitorActor(scope, env);
+  const actor = monitorActor(scope, env, redraw, abort.signal);
   const reply = createSessionReply({
     selected: () => dashboard.inspectedSession(),
     latest: () =>
@@ -703,7 +703,10 @@ export async function runMonitor(
     find: (id) => sessions.get(id),
     request: replyRequest(scope, env),
     stale: () => (watchFailed ? staleWatch : undefined),
-    actor,
+    // Read on each use: Taube may still be identifying the monitor.
+    get actor() {
+      return actor();
+    },
     interrupt: interruptRequest(scope, env),
     redraw,
   });
@@ -713,7 +716,7 @@ export async function runMonitor(
     message: (run: MonitorSession | undefined) =>
       reply.message(run) || groupDisabled(run) || sessionStop.message(run),
     canInterrupt: (run: MonitorSession | undefined) =>
-      !watchFailed && !("reason" in interruptAvailability(run, actor)),
+      !watchFailed && !("reason" in interruptAvailability(run, actor())),
   };
   function groupDisabled(run?: MonitorSession) {
     const group = dashboard.inspectedGroup();
@@ -1133,8 +1136,12 @@ export async function runMonitor(
 function monitorActor(
   scope: MonitorScope,
   env: ReturnType<typeof taubeCliEnv>,
+  changed: () => void,
+  signal: AbortSignal,
 ) {
-  return scope.kind === "demo" ? { dispatcher: "local" } : interruptActor(env);
+  return scope.kind === "demo"
+    ? () => ({ dispatcher: "local" })
+    : createInterruptActor(env, changed, signal);
 }
 
 function replyRequest(

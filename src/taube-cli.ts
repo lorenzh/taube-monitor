@@ -71,6 +71,7 @@ export async function runWithPrompt(
   prompt: string,
   env: NodeJS.ProcessEnv,
   timeout: number,
+  signal?: AbortSignal,
 ) {
   let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "pipe">>;
   try {
@@ -81,6 +82,7 @@ export async function runWithPrompt(
       stderr: "pipe",
       timeout,
       killSignal: "SIGKILL",
+      signal,
     });
   } catch {
     return;
