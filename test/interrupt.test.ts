@@ -436,11 +436,23 @@ test("a dispatcher from the environment identifies the monitor at once", () => {
     expect(createInterruptActor(env, () => {})()).toEqual({ dispatcher });
 });
 
-test("without a dispatcher the monitor waits for Taube's answer", async () => {
+test("a monitor without any caller ID asks nothing and is unidentified", () => {
+  for (const env of [{}, { TAUBE_DISPATCHER: " ", GROK_SESSION_ID: " " }])
+    expect(
+      createInterruptActor({ PATH: process.env.PATH, ...env }, () => {})(),
+    ).toBeUndefined();
+});
+
+test("with only a caller ID the monitor waits for Taube's answer", async () => {
   for (const [caller, expected] of [
-    [{}, undefined],
-    [{ TAUBE_DISPATCHER: " " }, undefined],
     [{ GROK_SESSION_ID: "g" }, { dispatcher: null }],
+    [
+      {
+        GROK_SESSION_ID: "g",
+        TAUBE_INHERITED_CALLER_SIGNALS: '{"grok":"g"}',
+      },
+      undefined,
+    ],
   ] as const) {
     const answered = Promise.withResolvers<void>();
     const actor = createInterruptActor(

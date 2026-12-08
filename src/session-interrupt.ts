@@ -49,6 +49,16 @@ async function detectsCaller(env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   }
 }
 
+// A detected caller needs one of these conversation IDs (detectCaller in
+// lorenzh/taube src/caller.ts), so without one there is nothing to ask.
+function hasCallerId(env: NodeJS.ProcessEnv) {
+  return [
+    env.CODEX_THREAD_ID,
+    env.CLAUDE_CODE_SESSION_ID,
+    env.GROK_SESSION_ID,
+  ].some((id) => id?.trim());
+}
+
 // Who the monitor is when it interrupts. The watch scope does not decide it.
 export function createInterruptActor(
   env: NodeJS.ProcessEnv,
@@ -56,12 +66,14 @@ export function createInterruptActor(
   signal?: AbortSignal,
 ): () => ActorState {
   const dispatcher = environmentDispatcher(env);
-  let actor: ActorState = dispatcher === null ? "checking" : { dispatcher };
-  if (dispatcher === null)
+  let actor: ActorState = dispatcher === null ? undefined : { dispatcher };
+  if (dispatcher === null && hasCallerId(env)) {
+    actor = "checking";
     void detectsCaller(env, signal).then((detected) => {
       actor = detected ? { dispatcher: null } : undefined;
       changed();
     });
+  }
   return () => actor;
 }
 
