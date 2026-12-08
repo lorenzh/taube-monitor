@@ -211,6 +211,24 @@ test("draws a group row, indented member labels and the PROGRESS column", async 
   expect(frame).toContain("w view: all");
 });
 
+test.each([140, 80])(
+  "fits the ACP ID and optional alias in a grouped name cell at %i columns",
+  async (width) => {
+    const solo = {
+      ...single,
+      acpSessionId: "abcd-synthetic-long-session-id-9876",
+    };
+    for (const requestId of ["qa-solo", undefined]) {
+      const sessions = await watched([...parser, { ...solo, requestId }]);
+      const frame = screen().draw(sessions, width);
+      const name = requestId
+        ? / a\S*…\S*76 {2}qa-solo +claude/
+        : / abcd\S*…\S*9876 +claude/;
+      expect(frame).toMatch(name);
+    }
+  },
+);
+
 test("keys groups by host, dispatcher and group ID and collapses a resume chain", async () => {
   const codex = parser[1];
   const records = [
