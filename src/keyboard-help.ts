@@ -37,13 +37,13 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
   [
     "Navigation",
     [
-      ["moveUp", "Previous session or expandable timeline item"],
-      ["moveDown", "Next session or expandable timeline item"],
+      ["moveUp", "Previous row or item; scroll up in Compare"],
+      ["moveDown", "Next row or item; scroll down in Compare"],
       ["pageUp", "Move back one page of sessions or scroll up a page"],
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
-      ["firstLine", "Jump to first filtered session or first line"],
-      ["lastLine", "Jump to last filtered session or last line"],
-      ["openDetails", "Open at latest event or unfold a group"],
+      ["firstLine", "Jump to first list row or first line"],
+      ["lastLine", "Jump to last list row or last line"],
+      ["openDetails", "Open at latest event, or unfold a group, then open it"],
       ["toggleDetails", "Open a group or session, or toggle the focused item"],
       [
         "back",
@@ -83,7 +83,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
         "interruptReply",
         "Interrupt and send. In a plain terminal, set TAUBE_DISPATCHER to enable it",
       ],
-      [["⚑"], "Pending permission request, shown read-only"],
+      [["⚑ / !perm"], "Pending permission request, shown read-only"],
       [
         "transcriptMode",
         "Switch between Formatted and Plain in session details",
@@ -104,7 +104,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["help", "Toggle keyboard help"],
       [["Esc"], "Close help or details"],
       [["F2"], "Open settings"],
-      [["F3"], "Request a stop for the selected live run or group"],
+      [["F3"], "Stop the selected live run, or the group in its details"],
       ["quit", "Quit from the dashboard or details"],
       [["Ctrl+C"], "Quit anytime"],
     ],

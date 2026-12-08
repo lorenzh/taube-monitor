@@ -222,7 +222,7 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   send("p");
   expect(draw()).not.toMatch(/› acp-02/);
   send("F");
-  expect(draw(90)).toMatch(/│ \] +Jump to last filtered session or last line/);
+  expect(draw(90)).toMatch(/│ \] +Jump to last list row or last line/);
   expect(draw(90)).toMatch(/│ b +Return to the previous view/);
   expect(draw(90)).toContain("p/v page");
   send("v");
