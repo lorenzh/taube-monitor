@@ -14,7 +14,7 @@ With [Taube](https://github.com/lorenzh/taube), your coding agent hands tasks to
 
 ![Taube Monitor tour: session list, group comparison, session details and search](docs/monitor-demo.gif)
 
-**Jump to:** [Quick start](#quick-start) · [Tour](#tour) · [In Claude Code](#in-claude-code) · [Keys](#keys-and-settings) · [All features](#all-features) · [Documentation](#documentation)
+**Jump to:** [Quick start](#quick-start) · [Tour](#tour) · [Keys](#keys-and-settings) · [All features](#all-features) · [Documentation](#documentation)
 
 <a name="try-it"></a>
 
@@ -77,17 +77,6 @@ All screenshots show the sample sessions of `--demo`.
 - The timeline shows your prompts, tool calls with status and duration, permission decisions and answers. A running answer follows live.
 - Press `r` to reply, `i` to interrupt a running turn and send a new instruction, `m` to switch between formatted and plain text.
 
-## In Claude Code
-
-The Claude Code plugin shows a session count in the prompt hint. Type `/taube-sessions` to open a pane with the sessions of the current conversation and preview their newest turns.
-
-```sh
-claude plugin marketplace add lorenzh/taube-monitor
-claude plugin install taube-monitor@taube-monitor
-```
-
-Restart the Code session after installation. See the [Claude Code plugin guide](docs/claude-code-plugin.md) for requirements and details.
-
 <a name="navigate"></a>
 <a name="settings"></a>
 
@@ -128,7 +117,6 @@ Use F2 to change the keyboard preset (default, vim or emacs), mouse control, the
 - See pending permission requests in the list and the timeline. The monitor shows them read-only. [Permissions](docs/terminal-monitor.md#permission-requests)
 - Ask Taube to stop the selected live run, or a whole group from its group details. [Stop a run](docs/terminal-monitor.md#stop-a-run)
 - Turn saved Taube events into a Markdown or JSON summary. [Reports](docs/terminal-monitor.md#export-a-report)
-- See a session count in the Claude Code prompt hint. Type `/taube-sessions` to open a pane with the sessions of the current conversation, in the terminal or the local Desktop Code tab, and preview their five newest turns with **Show turns**. [Claude Code plugin](docs/claude-code-plugin.md)
 
 Redirecting stdin or stdout with no arguments selects [report mode](docs/terminal-monitor.md#export-a-report).
 
@@ -140,8 +128,7 @@ Redirecting stdin or stdout with no arguments selects [report mode](docs/termina
 | [Settings](docs/terminal-monitor.md#settings) | Taube home (`LOSOFT_TAUBE_HOME`), keyboard presets, mouse, date/time format and columns |
 | <a name="themes"></a>[Themes](docs/terminal-monitor.md#themes) | Choose a palette or add your own |
 | <a name="export-a-report"></a>[Export a report](docs/terminal-monitor.md#export-a-report) | Record watch events and make a summary |
-| <a name="claude-code-plugin"></a>[Claude Code plugin](docs/claude-code-plugin.md) | Install the plugin, open `/taube-sessions` and preview turns |
-| [Development](docs/development.md) | Run the demos, tests and plugin checks |
+| [Development](docs/development.md) | Run the demos and tests |
 | [Releasing](docs/releasing.md) | Release PRs and publishing |
 
 ## Project status
@@ -159,7 +146,6 @@ Ask questions, report bugs or suggest changes in [GitHub Issues](https://github.
 Small pull requests are welcome. Read the [contribution guide](CONTRIBUTING.md)
 and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-For plugin changes, see the [plugin checks](docs/development.md#claude-code-plugin-checks).
 Report vulnerabilities through the [security policy](SECURITY.md).
 
 ## License
