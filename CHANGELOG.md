@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+<!-- release-pr patch 937d84045af5059569ecc2656598f54c95f3bff9 f437d03a7a21b694b67b7eddeaeb5960ba31c03c -->
+
+## Bug fixes
+
+- **details** · scroll past the first and last timeline items \(#109\) (937d8404)
+
 ## 0.9.0
 
 <!-- release-pr minor f5d1700f8acee50b0b50cc1b9adc462b1049e0e2 2e41123c18497b92bc0d13e3ad875d6e2eb8217e -->
