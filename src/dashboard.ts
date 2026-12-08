@@ -520,7 +520,12 @@ function groupMarks() {
     : { group: "∥", open: "▾", folded: "▸" };
 }
 
-function nameText(session: MonitorSession, row?: ListRow, withAlias = false) {
+function nameText(
+  session: MonitorSession,
+  row: ListRow | undefined,
+  cells: number,
+  withAlias: boolean,
+) {
   if (row?.kind === "group") {
     const marks = groupMarks();
     const fold = row.open ? marks.open : marks.folded;
@@ -528,10 +533,17 @@ function nameText(session: MonitorSession, row?: ListRow, withAlias = false) {
   }
   if (row?.kind === "member")
     return `    ${clean(session.group?.label ?? session.id)}`;
-  const name = clean(session.acpSessionId ?? "—");
-  return withAlias && session.requestId
-    ? `  ${name}  ${clean(session.requestId)}`
-    : `  ${name}`;
+  const id = clean(session.acpSessionId ?? "—");
+  const alias = withAlias && clean(session.requestId ?? "");
+  const available = cells - 2; // Single-row indentation.
+  if (!alias || available < 4) return `  ${clipMiddle(id, available)}`;
+  // Leave room for both ends of a long ID when the alias also needs clipping.
+  const idWidth = Math.max(
+    Math.min(3, available - 3),
+    available - 2 - widthOf(alias),
+  );
+  const shortId = clipMiddle(id, idWidth);
+  return `  ${shortId}  ${clipMiddle(alias, available - 2 - widthOf(shortId))}`;
 }
 
 function plural(count: number, word: string) {
@@ -819,7 +831,8 @@ function nameColumn(cells: number, { grouped, withAlias }: ColumnContext) {
   return {
     ...column,
     title: cells >= 13 ? "Name / member" : "Name",
-    value: (s: MonitorSession, row?: ListRow) => nameText(s, row, withAlias),
+    value: (s: MonitorSession, row?: ListRow) =>
+      nameText(s, row, cells, withAlias),
   };
 }
 

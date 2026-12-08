@@ -388,7 +388,7 @@ setInterval(() => {}, 1000);
         await rm(invocation, { force: true });
         const ready = scope
           ? ["acp-watch"]
-          : ["acp-cat-01", "cmp-parser", "acp-doc-03"];
+          : ["review-parser", "cmp-parser", "readme-check"];
         const decoder = new TextDecoder();
         let output = "";
         let inspecting = false;
