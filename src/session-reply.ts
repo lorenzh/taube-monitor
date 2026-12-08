@@ -2,9 +2,18 @@ import type { Key } from "node:readline";
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject } from "./events.ts";
 import { createReplyInput, draftRows } from "./reply-input.ts";
-import { taubeCommand } from "./taube-cli.ts";
+import {
+  createInterruptConfirmation,
+  type InterruptActor,
+  type InterruptPlan,
+  type InterruptRequest,
+  type InterruptResult,
+  interruptAvailability,
+  ownershipText,
+} from "./session-interrupt.ts";
+import { runWithPrompt, safeArgument } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
-import { clean, clip, paint, wrapText } from "./terminal-chrome.ts";
+import { oneLine, paint, wrapText } from "./terminal-chrome.ts";
 import { groupConversations, type Transcript } from "./turns.ts";
 
 export type ReplyEffect =
@@ -33,15 +42,6 @@ const effects: Record<string, ReplyEffect> = {
   failed: "continue (new run)",
   interrupted: "continue (new run)",
 };
-
-function safeArgument(value: string) {
-  return (
-    value.length > 0 &&
-    !value.startsWith("-") &&
-    value.trim() === value &&
-    clean(value) === value
-  );
-}
 
 // The record decides whether a reply can start. Taube decides the effect
 // again after it reads the prompt, so the receipt wins over this guess.
@@ -82,18 +82,6 @@ export function replyArgs(session: MonitorSession, deny: boolean) {
   ];
 }
 
-async function readText(stream: ReadableStream<Uint8Array>) {
-  const decoder = new TextDecoder();
-  let text = "";
-  for await (const chunk of stream)
-    if (text.length < 16_384) text += decoder.decode(chunk, { stream: true });
-  return text;
-}
-
-function oneLine(text: string) {
-  return clip(clean(text).replace(/\s+/g, " ").trim(), 400);
-}
-
 export function parseReceipt(output: string): ReplyReceipt | undefined {
   let value: unknown;
   try {
@@ -129,30 +117,14 @@ export async function requestReply(
   deny: boolean,
   env = taubeCliEnv(),
 ): Promise<ReplyResult> {
-  let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "pipe">>;
-  try {
-    child = Bun.spawn(taubeCommand(replyArgs(session, deny), env), {
-      env,
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 30_000,
-      killSignal: "SIGKILL",
-    });
-  } catch {
-    return { error: "Unable to start Taube." };
-  }
-  try {
-    child.stdin.write(prompt);
-    await child.stdin.end();
-  } catch {
-    // The exit status and diagnostic explain an early exit.
-  }
-  const [exit, stdout, stderr] = await Promise.all([
-    child.exited,
-    readText(child.stdout),
-    readText(child.stderr),
-  ]);
+  const run = await runWithPrompt(
+    replyArgs(session, deny),
+    prompt,
+    env,
+    30_000,
+  );
+  if (!run) return { error: "Unable to start Taube." };
+  const { exit, stdout, stderr } = run;
   if (exit !== 0) return { error: replyError(stdout, stderr, exit) };
   return (
     parseReceipt(stdout) ?? {
@@ -231,6 +203,41 @@ function receiptNotice(receipt: ReplyReceipt) {
     : "Reply accepted · the timeline shows its delivery";
 }
 
+export type InputMode = "reply" | "interrupt";
+
+const interruptEffect = "interrupt and send · cancels the running turn";
+const forcedStopNotice =
+  "Forced stop: the turn ignored the interrupt, the run ended and your message was discarded. Press Esc, then reply to continue the run.";
+const interruptNotices = {
+  delivered: "Interrupted · your message started the next turn",
+  queued: "Nothing was interrupted · your message is queued as a follow-up",
+};
+
+function replyFooter(session: MonitorSession | undefined) {
+  const effect = replyAvailability(session);
+  if ("reason" in effect) return effect.reason;
+  return effect.deny ? `${effect.effect} · ${denyNotice}` : effect.effect;
+}
+
+function interruptFooter(
+  session: MonitorSession | undefined,
+  actor: InterruptActor | undefined,
+) {
+  const plan = interruptAvailability(session, actor);
+  if ("reason" in plan) return plan.reason;
+  return plan.force
+    ? `${interruptEffect} · ${ownershipText(plan)}`
+    : interruptEffect;
+}
+
+function samePlan(plan: InterruptPlan, next: InterruptPlan) {
+  return (
+    plan.sessionId === next.sessionId &&
+    plan.owner === next.owner &&
+    plan.force === next.force
+  );
+}
+
 export function createSessionReply(options: {
   // The record shown in details.
   selected: () => MonitorSession | undefined;
@@ -243,8 +250,13 @@ export function createSessionReply(options: {
   // watch ended. The status decides --permission-mode deny, so a stale
   // record must not send.
   stale?: () => string | undefined;
+  // The monitor's own identity and the sender of "Interrupt and send".
+  actor?: InterruptActor;
+  interrupt?: InterruptRequest;
   redraw: () => void;
 }) {
+  const confirmation = createInterruptConfirmation();
+  let mode: InputMode = "reply";
   let input: ReturnType<typeof createReplyInput> | undefined;
   let openedFor: string | undefined;
   let error: string | undefined;
@@ -259,17 +271,22 @@ export function createSessionReply(options: {
     input = undefined;
     openedFor = undefined;
     error = undefined;
+    confirmation.close();
   }
 
-  function open() {
+  function open(next: InputMode = "reply") {
     const session = options.selected();
     if (!session || input) return;
-    const availability = replyAvailability(session);
+    const availability =
+      next === "reply"
+        ? replyAvailability(session)
+        : interruptAvailability(session, options.actor);
     if ("reason" in availability) {
       notice = { sessionIds: [session.id], text: availability.reason };
       return;
     }
     notice = undefined;
+    mode = next;
     input = createReplyInput();
     openedFor = session.id;
     error = undefined;
@@ -303,16 +320,99 @@ export function createSessionReply(options: {
     close();
   }
 
+  // Whether the draft may go out at all. Sets the error otherwise.
+  function ready(prompt: string) {
+    error = prompt.trim() ? options.stale?.() : "Type a reply first.";
+    return error === undefined;
+  }
+
+  function finishInterrupt(
+    plan: InterruptPlan,
+    prompt: string,
+    result: InterruptResult,
+  ) {
+    sending = false;
+    if ("error" in result) {
+      error = result.error;
+      return;
+    }
+    if (result.status === "forced_stop") {
+      error = forcedStopNotice;
+      return;
+    }
+    const sessionIds = [plan.sessionId, result.sessionId];
+    if (result.status === "queued")
+      replies.push({
+        sessionIds,
+        sessionId: result.sessionId,
+        messageId: result.messageId,
+        prompt,
+        queuedAt: new Date().toISOString(),
+      });
+    notice = { sessionIds, text: interruptNotices[result.status] };
+    close();
+  }
+
+  // The latest run may have ended or changed owner since the dialog opened.
+  function currentPlan() {
+    return interruptAvailability(options.latest(), options.actor);
+  }
+
+  function askInterrupt() {
+    const plan = currentPlan();
+    if ("reason" in plan) error = plan.reason;
+    else confirmation.open(plan);
+  }
+
+  // Drop a confirmation that no longer describes the latest run.
+  function checkConfirmation() {
+    const confirmed = confirmation.plan;
+    if (!confirmed) return true;
+    const next = currentPlan();
+    const stale = options.stale?.();
+    if (!stale && !("reason" in next) && samePlan(confirmed, next)) return true;
+    confirmation.close();
+    error =
+      stale ??
+      ("reason" in next ? next.reason : "The run changed. Confirm again.");
+    return false;
+  }
+
+  function sendInterrupt(plan: InterruptPlan) {
+    if (!input || !ready(input.text)) return;
+    const prompt = input.text;
+    const next = currentPlan();
+    if ("reason" in next || !samePlan(plan, next)) {
+      error =
+        "reason" in next ? next.reason : "The run changed. Confirm again.";
+      return;
+    }
+    if (!options.interrupt) {
+      error = "Interrupt needs the live monitor. The demo sends nothing.";
+      return;
+    }
+    sending = true;
+    options
+      .interrupt(plan, prompt)
+      .catch(() => ({ error: "Unable to send the interrupt." }))
+      .then((result) => {
+        finishInterrupt(plan, prompt, result);
+        options.redraw();
+      });
+  }
+
+  function confirmKey(key: Key) {
+    if (!checkConfirmation()) return;
+    const plan = confirmation.key(key);
+    if (plan) sendInterrupt(plan);
+  }
+
   function submit() {
     if (!input || sending) return;
     const prompt = input.text;
-    if (!prompt.trim()) {
-      error = "Type a reply first.";
-      return;
-    }
-    const stale = options.stale?.();
-    if (stale) {
-      error = stale;
+    if (!ready(prompt)) return;
+    if (mode === "interrupt") {
+      askInterrupt();
       return;
     }
     const session = options.latest();
@@ -339,7 +439,10 @@ export function createSessionReply(options: {
   function validate() {
     if (!input) return;
     const session = options.selected();
-    if (session && openedFor && sameConversation(session, [openedFor])) return;
+    if (session && openedFor && sameConversation(session, [openedFor])) {
+      checkConfirmation();
+      return;
+    }
     if (sending) return;
     close();
     if (session)
@@ -350,11 +453,21 @@ export function createSessionReply(options: {
   }
 
   function footer() {
-    if (sending) return "Sending reply…";
+    if (sending) return mode === "reply" ? "Sending reply…" : "Interrupting…";
     // The footer follows the record on screen. Submit checks again.
-    const effect = replyAvailability(options.selected());
-    if ("reason" in effect) return effect.reason;
-    return effect.deny ? `${effect.effect} · ${denyNotice}` : effect.effect;
+    return mode === "reply"
+      ? replyFooter(options.selected())
+      : interruptFooter(options.selected(), options.actor);
+  }
+
+  function editKey(text: string | undefined, key: Key) {
+    if (!input) return;
+    const before = input.text;
+    const action = input.key(text, key);
+    if (action === "close") close();
+    else if (action === "send") submit();
+    // Only an edit dismisses the error. F2, F3 and navigation keep it.
+    else if (input.text !== before) error = undefined;
   }
 
   return {
@@ -369,13 +482,14 @@ export function createSessionReply(options: {
     },
     key(text: string | undefined, key: Key) {
       if (!input || sending) return;
-      const before = input.text;
-      const action = input.key(text, key);
-      if (action === "close") close();
-      else if (action === "send") submit();
-      // Only an edit dismisses the error. F2, F3 and navigation keep it.
-      else if (input.text !== before) error = undefined;
+      if (confirmation.plan) confirmKey(key);
+      else editKey(text, key);
     },
+    // The open "Interrupt and send" confirmation, if any.
+    get confirmation() {
+      return confirmation.dialog;
+    },
+    setShown: confirmation.setShown,
     // Rows of the open input for a content width: draft, error, footer.
     rows(width: number) {
       if (!input) return [];
@@ -389,7 +503,10 @@ export function createSessionReply(options: {
         .map((line) => paint(line, "label"));
       return [...draftRows(input.text, width, 6), ...errors, ...notes];
     },
-    hints: "Enter send  Alt+Enter/Ctrl+O new line  Esc close",
+    get hints() {
+      const enter = mode === "reply" ? "send" : "confirm";
+      return `Enter ${enter}  Alt+Enter/Ctrl+O new line  Esc close`;
+    },
     message(session: MonitorSession | undefined) {
       if (!notice || !session) return;
       return sameConversation(session, notice.sessionIds)

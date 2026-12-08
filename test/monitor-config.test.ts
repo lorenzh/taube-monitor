@@ -226,6 +226,9 @@ test("updates help and footers while mouse and Unicode search keep working", () 
   expect(draw(90)).toMatch(/│ b +Return to the previous view/);
   expect(draw(90)).toContain("p/v page");
   send("v");
+  // The Monitor group starts just past the second page.
+  send("n");
+  send("n");
   expect(draw(90)).toMatch(/│ F \/ Alt\+h +Toggle keyboard help/);
   // Scroll past the Details group to the last help line.
   send("n");

@@ -36,23 +36,24 @@ export function dialogBounds(
   };
 }
 
-export function stopConfirmation(
+// A confirmation that is ready only when its subject and keys fit whole.
+function confirmationDialog(
   background: string,
   columns: number,
   rows: number,
-  id: string,
-  group = false,
+  title: string,
+  controls: string,
+  body: (inside: number) => string[],
 ) {
   const { width, height } = dialogBounds(columns, rows, 68, rows);
   const { framed, inside, row, bottom } = terminalFrame(width, height);
-  const controls = "Enter Stop  Esc Cancel";
-  const idRows = inside >= widthOf(controls) ? wrapText(id, inside) : [];
-  const needed = idRows.length + 2 + Number(framed);
-  const ready = idRows.length > 0 && needed <= height;
+  const content = inside >= widthOf(controls) ? body(inside) : [];
+  const needed = content.length + 2 + Number(framed);
+  const ready = content.length > 0 && needed <= height;
   const lines = ready
     ? [
-        rule(group ? "Stop Taube group?" : "Stop Taube run?", "", width),
-        ...idRows.map((line) => row(paint(line, "value"))),
+        rule(title, "", width),
+        ...content.map(row),
         row(paint(controls, "shortcut")),
         ...(framed ? [bottom()] : []),
       ]
@@ -62,6 +63,51 @@ export function stopConfirmation(
     frame: overlayDialog(background, lines.join("\n"), bounds),
     ready,
   };
+}
+
+export function stopConfirmation(
+  background: string,
+  columns: number,
+  rows: number,
+  id: string,
+  group = false,
+) {
+  return confirmationDialog(
+    background,
+    columns,
+    rows,
+    group ? "Stop Taube group?" : "Stop Taube run?",
+    "Enter Stop  Esc Cancel",
+    (inside) => wrapText(id, inside).map((line) => paint(line, "value")),
+  );
+}
+
+export function interruptConfirmation(
+  background: string,
+  columns: number,
+  rows: number,
+  {
+    title,
+    lines,
+    controls,
+  }: {
+    title: string;
+    lines: readonly string[];
+    controls: string;
+  },
+) {
+  const [id, ...warnings] = lines;
+  return confirmationDialog(
+    background,
+    columns,
+    rows,
+    title,
+    controls,
+    (inside) => [
+      ...wrapText(clean(id), inside).map((line) => paint(line, "value")),
+      ...warnings.flatMap((line) => wrapText(clean(line), inside)),
+    ],
+  );
 }
 
 export const permissionReadOnly =

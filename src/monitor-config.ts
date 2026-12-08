@@ -71,6 +71,7 @@ export const commands = {
   openGroup: "openGroup",
   copyPath: "copyPath",
   reply: "reply",
+  interruptReply: "interruptReply",
   transcriptMode: "m",
   togglePrompt: "p",
   nextPrompt: "tab",
@@ -127,6 +128,7 @@ const defaults: Bindings = {
   openGroup: ["g"],
   copyPath: ["y"],
   reply: ["r"],
+  interruptReply: ["i"],
   transcriptMode: ["m"],
   togglePrompt: ["p"],
   nextPrompt: ["Tab"],
@@ -248,6 +250,7 @@ const shortcutFallbacks = [
   ["switchView"],
   ["openGroup"],
   ["reply"],
+  ["interruptReply"],
 ] as const;
 
 export function keysForDraft({

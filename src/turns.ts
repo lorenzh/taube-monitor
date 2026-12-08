@@ -45,7 +45,17 @@ type RunHistory = {
   finishedAt?: string;
   runEvents?: TurnEvent[];
 };
+// Who cancelled a turn with `sessions send --interrupt` (Taube 0.7.0).
+export type InterruptedBy = {
+  messageId: string;
+  dispatcher?: string | null;
+  caller?: { host: string; conversationId: string };
+  at: string;
+  outcome: "redirected" | "forced_stop";
+};
 type Delivery = {
+  // Why Taube discarded the message, such as interrupt or forced_stop.
+  reason?: string;
   runId?: string;
   queuedAt?: string;
   prompt?: string;
@@ -62,6 +72,7 @@ export type Turn = {
   finishedAt: string | null;
   status: Session["status"];
   stopReason: string | null;
+  interruptedBy?: InterruptedBy;
   prompt: string;
   response: string;
   events?: TurnEvent[];
@@ -144,10 +155,38 @@ function normalizeEvents(
   return true;
 }
 
+function isInterruptCaller(value: unknown) {
+  return (
+    isObject(value) &&
+    typeof value.host === "string" &&
+    typeof value.conversationId === "string"
+  );
+}
+
+function isInterruptedBy(value: unknown): value is InterruptedBy {
+  return (
+    isObject(value) &&
+    typeof value.messageId === "string" &&
+    typeof value.at === "string" &&
+    (value.outcome === "redirected" || value.outcome === "forced_stop") &&
+    optionalString(value.dispatcher)
+  );
+}
+
+// The field is additive. An unreadable value leaves a generic interruption.
+function normalizeInterrupt(turn: Record<string, unknown>) {
+  const by = turn.interruptedBy;
+  if (by === undefined) return true;
+  if (!isInterruptedBy(by)) delete turn.interruptedBy;
+  else if (!isInterruptCaller(by.caller)) delete by.caller;
+  return true;
+}
+
 function isTurn(value: unknown, index: number): value is Turn {
   return (
     isObject(value) &&
     normalizeEvents(value, "events") &&
+    normalizeInterrupt(value) &&
     (value.omittedEvents === undefined ||
       (typeof value.omittedEvents === "number" &&
         Number.isSafeInteger(value.omittedEvents) &&
@@ -168,6 +207,7 @@ function isDelivery(value: unknown): value is Delivery {
     isObject(value) &&
     (value.prompt === undefined || typeof value.prompt === "string") &&
     (value.queuedAt === undefined || typeof value.queuedAt === "string") &&
+    optionalString(value.reason) &&
     typeof value.messageId === "string" &&
     (value.status === "queued" ||
       value.status === "delivered" ||

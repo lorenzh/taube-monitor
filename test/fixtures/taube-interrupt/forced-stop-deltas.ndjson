@@ -1,0 +1,6 @@
+{"type":"snapshot","seq":0,"sessionId":"sample-forced","available":true,"turns":[]}
+{"type":"turn","turn":{"number":1,"startedAt":"2026-12-08T07:25:54.983Z","prompt":"stuck","status":"running"},"seq":1}
+{"type":"turn_end","turn":1,"status":"interrupted","finishedAt":"2026-12-08T07:25:57.416Z","stopReason":null,"interruptedBy":{"messageId":"message-forced","dispatcher":"lead","caller":{"host":"claude","conversationId":"sample-conversation"},"at":"2026-12-08T07:25:56.392Z","outcome":"forced_stop"},"seq":2}
+{"type":"message","message":{"prompt":"x","queuedAt":"2026-12-08T07:25:56.392Z","messageId":"message-forced","status":"queued","turnNumber":null},"seq":3}
+{"type":"message","message":{"prompt":"x","queuedAt":"2026-12-08T07:25:56.392Z","reason":"forced_stop","messageId":"message-forced","status":"discarded","turnNumber":null},"seq":4}
+{"type":"session","seq":5,"status":"interrupted","available":true}

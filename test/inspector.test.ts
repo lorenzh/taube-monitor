@@ -424,7 +424,7 @@ test("switches transcript presentation within details using the same snapshot", 
   expect(render(12)).toContain(prompt);
   expect(render(12)).not.toContain(first.id);
   dashboard.key("?");
-  expect(render(40)).toContain("Switch between Formatted and Plain");
+  expect(render(48)).toContain("Switch between Formatted and Plain");
 });
 
 test("renders Markdown and JSON fences in both roles and restores their plain source", () => {

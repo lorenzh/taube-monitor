@@ -1278,8 +1278,13 @@ test("centers Help over a live dashboard and isolates the background controls", 
   expect(draw()).not.toContain("│ Navigation");
   ui.mouse({ kind: "wheelUp", x: left + 3, y: top + 3 });
   expect(draw()).toBe(frame);
+  // The Monitor group starts just past the second page.
   ui.key("pagedown");
+  ui.key("down");
+  ui.key("down");
   expect(draw()).toMatch(/│ Esc +Close help or details/);
+  ui.key("up");
+  ui.key("up");
   ui.key("pageup");
   expect(draw()).toBe(frame);
   ui.key("end");
