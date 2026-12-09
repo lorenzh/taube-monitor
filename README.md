@@ -102,34 +102,38 @@ The footer always shows the keys of the current view, and `?` lists all of them.
 
 Mouse control is on by default. Click a session to open it, click a group to fold or unfold it, click a timeline item, the **latest** hint or a footer shortcut, and scroll with the wheel.
 
-Use F2 to change the keyboard preset (default, vim or emacs), mouse control, theme, date/time format, columns or shortcuts. Press Ctrl+S to save. While **Add key** or **Replace keys** waits for a key, Ctrl+S becomes the new key instead. Pass `--preset NAME` to use another preset for one run. The monitor saves settings in Taube home, `~/.taube` or the directory in `LOSOFT_TAUBE_HOME`. See the [full keyboard reference](docs/terminal-monitor.md#keyboard-shortcuts).
+Use F2 to change the keyboard preset (default, vim or emacs), mouse control, theme, date/time format, columns or shortcuts. Press Ctrl+S to save. While **Add key** or **Replace keys** waits for a key, Ctrl+S becomes the new key instead. Pass `--preset NAME` to use another preset for one run. The monitor saves settings in Taube home, `~/.taube` or the directory in `LOSOFT_TAUBE_HOME`. See the [full keyboard reference](docs/keyboard-shortcuts.md).
 
 ## All features
 
-- Find running, queued and finished sessions. Queued rows show `WAIT`, their queue position when Taube reports it, and how long they have been waiting. Search the list or filter by status, agent, dispatcher or caller. Model and effort can appear as list columns (F2 → Columns). [Session list](docs/terminal-monitor.md#session-list)
-- See which sessions run in a git worktree: `⑂` and the worktree name mark the target directory. The `worktree` step of the status filter (`f`) lists them, and search (`/`) matches the worktree name and branch. Details show the path, branch, changes and worktree state, and `y` copies the path through OSC 52 if your terminal supports it. [Worktrees](docs/terminal-monitor.md#session-details)
-- See a group dispatch as one row with its members indented below and their combined progress. Fold or unfold it with ← and →, and press `w` to show all rows, only groups or only single sessions. Search also matches the group name and member labels. [Groups](docs/terminal-monitor.md#groups)
-- Open a group to compare its members. **Overview** shows each member's activity and usage; press `t` for **Compare**, the latest answers of the started members. A wide terminal shows them side by side; a narrow one shows one answer with tabs. Enter opens a member, whose details show its group position and the shared brief. ⇧← and ⇧→ step through the members in dispatch order without wrapping, also to members that a filter hides, and `g` (`o` in the vim preset) opens the group again. F3 in group details stops the group's running and queued members after you confirm. [Group details](docs/terminal-monitor.md#group-details)
-- Open a session at its latest event. A running answer follows live; scroll up to keep your place, and press End or ⇧↓ to return. Press Home to see the caller, directories, the reported and confirmed model, effort, session mode and context usage. When the header scrolls away, a footer keeps harness, model, effort, status and context in view. Narrow terminals drop token counts, the gauge and then the status, and the reply input takes the footer's place while it is open. [Session details](docs/terminal-monitor.md#session-details), [navigation](docs/terminal-monitor.md#navigate-the-timeline)
-- Follow your messages, model and effort changes, tool calls with their status and duration, permission decisions, deliveries and answers in one timeline. Press `m` to switch between formatted and plain text. Linked runs share one conversation. [Transcript](docs/terminal-monitor.md#read-a-transcript)
-- Reply to a session from its details: queue a follow-up for a running run, or resume or continue a finished one. [Reply](docs/terminal-monitor.md#reply-to-a-session)
-- Redirect a running turn with **Interrupt and send** (`i`, Taube 0.7.0 or later). The list shows how many turns of a run were interrupted. The timeline shows for each turn who interrupted it, when, and whether the run was redirected or force-stopped, with a link to the replacement turn when there is one. In a plain terminal, set `TAUBE_DISPATCHER` to enable the action. [Interrupt](docs/terminal-monitor.md#interrupt-and-send)
-- See pending permission requests in the list and the timeline. The monitor shows them read-only. [Permissions](docs/terminal-monitor.md#permission-requests)
-- Ask Taube to stop the selected live run, or a whole group from its group details. [Stop a run](docs/terminal-monitor.md#stop-a-run)
-- Turn saved Taube events into a Markdown or JSON summary. [Reports](docs/terminal-monitor.md#export-a-report)
+- Find running, queued and finished sessions. Queued rows show `WAIT`, their queue position when Taube reports it, and how long they have been waiting. Search the list or filter by status, agent, dispatcher or caller. Model and effort can appear as list columns (F2 → Columns). [Session list](docs/reading-sessions.md#session-list)
+- See which sessions run in a git worktree: `⑂` and the worktree name mark the target directory. The `worktree` step of the status filter (`f`) lists them, and search (`/`) matches the worktree name and branch. Details show the path, branch, changes and worktree state, and `y` copies the path through OSC 52 if your terminal supports it. [Worktrees](docs/reading-sessions.md#session-details)
+- See a group dispatch as one row with its members indented below and their combined progress. Fold or unfold it with ← and →, and press `w` to show all rows, only groups or only single sessions. Search also matches the group name and member labels. [Groups](docs/reading-sessions.md#groups)
+- Open a group to compare its members. **Overview** shows each member's activity and usage; press `t` for **Compare**, the latest answers of the started members. A wide terminal shows them side by side; a narrow one shows one answer with tabs. Enter opens a member, whose details show its group position and the shared brief. ⇧← and ⇧→ step through the members in dispatch order without wrapping, also to members that a filter hides, and `g` (`o` in the vim preset) opens the group again. F3 in group details stops the group's running and queued members after you confirm. [Group details](docs/reading-sessions.md#group-details)
+- Open a session at its latest event. A running answer follows live; scroll up to keep your place, and press End or ⇧↓ to return. Press Home to see the caller, directories, the reported and confirmed model, effort, session mode and context usage. When the header scrolls away, a footer keeps harness, model, effort, status and context in view. Narrow terminals drop token counts, the gauge and then the status, and the reply input takes the footer's place while it is open. [Session details](docs/reading-sessions.md#session-details), [navigation](docs/reading-sessions.md#navigate-the-timeline)
+- Follow your messages, model and effort changes, tool calls with their status and duration, permission decisions, deliveries and answers in one timeline. Press `m` to switch between formatted and plain text. Linked runs share one conversation. [Transcript](docs/reading-sessions.md#read-a-transcript)
+- Reply to a session from its details: queue a follow-up for a running run, or resume or continue a finished one. [Reply](docs/acting-on-sessions.md#reply-to-a-session)
+- Redirect a running turn with **Interrupt and send** (`i`, Taube 0.7.0 or later). The list shows how many turns of a run were interrupted. The timeline shows for each turn who interrupted it, when, and whether the run was redirected or force-stopped, with a link to the replacement turn when there is one. In a plain terminal, set `TAUBE_DISPATCHER` to enable the action. [Interrupt](docs/acting-on-sessions.md#interrupt-and-send)
+- See pending permission requests in the list and the timeline. The monitor shows them read-only. [Permissions](docs/acting-on-sessions.md#permission-requests)
+- Ask Taube to stop the selected live run, or a whole group from its group details. [Stop a run](docs/acting-on-sessions.md#stop-a-run)
+- Turn saved Taube events into a Markdown or JSON summary. [Reports](docs/reports.md)
 
-Redirecting stdin or stdout with no arguments selects [report mode](docs/terminal-monitor.md#export-a-report).
+Redirecting stdin or stdout with no arguments selects [report mode](docs/reports.md).
 
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
-| [Terminal monitor](docs/terminal-monitor.md) | Global install, dispatcher selection, details and transcripts |
-| [Settings](docs/terminal-monitor.md#settings) | Taube home (`LOSOFT_TAUBE_HOME`), keyboard presets, mouse, date/time format and columns |
-| <a name="themes"></a>[Themes](docs/terminal-monitor.md#themes) | Choose a palette or add your own |
-| <a name="export-a-report"></a>[Export a report](docs/terminal-monitor.md#export-a-report) | Record watch events and make a summary |
-| [Development](docs/development.md) | Run the demos and tests |
-| [Releasing](docs/releasing.md) | Release PRs and publishing |
+| [Terminal monitor](docs/terminal-monitor.md) | Global install, demo and dispatcher selection |
+| [Read sessions](docs/reading-sessions.md) | Session list, groups, worktrees, details and transcripts |
+| [Act on sessions](docs/acting-on-sessions.md) | Reply, interrupt and send, permission requests and stop |
+| [Keyboard shortcuts](docs/keyboard-shortcuts.md) | Keys of the default preset |
+| [Settings](docs/settings.md) | Taube home (`LOSOFT_TAUBE_HOME`), keyboard presets, mouse, date/time format and columns |
+| <a name="themes"></a>[Themes](docs/settings.md#themes) | Choose a palette or add your own |
+| <a name="export-a-report"></a>[Export a report](docs/reports.md) | Record watch events and make a summary |
+| [Troubleshooting](docs/troubleshooting.md) | Messages with cause and remedy, and the Taube version each feature needs |
+
+For contributors: [Development](docs/development/README.md) (run the demos and tests) and [Releasing](docs/development/releasing.md) (release PRs and publishing).
 
 ## Project status
 

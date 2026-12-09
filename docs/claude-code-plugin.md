@@ -60,7 +60,7 @@ dispatcher to read records without a caller.
 
 The pane reports read errors separately from an empty list. A missing Claude
 session ID makes the pane unavailable. The
-[Taube home settings](terminal-monitor.md#taube-home) also apply.
+[Taube home settings](settings.md#taube-home) also apply.
 
 ## Refresh and read limits
 
