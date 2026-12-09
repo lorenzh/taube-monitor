@@ -124,12 +124,13 @@ for delays, streamed chunks, errors and permission requests.
 
 ### Check against Taube main
 
-The types of the session streams come from the contract of Taube's nightly
-build. The dev dependency `@losoft/taube-next` is the package `@losoft/taube`
-at its `next` tag, and the source imports `@losoft/taube-next/contract` for
-types only. The monitor at run time uses the stable `@losoft/taube` dependency
-or the `taube` on `PATH`. The lockfile pins one nightly build. Move it to the
-newest one with `bun update @losoft/taube-next`.
+On `main`, the monitor depends on `@losoft/taube` at its `next` tag, Taube's
+nightly build. The stream types come from its contract,
+`@losoft/taube/contract`, and the monitor runs this build when no `taube` is
+on `PATH`. The lockfile pins one nightly build. Move it to the newest one with
+`bun update @losoft/taube`. A stable release replaces `next` with the latest
+stable Taube in the published package; see the
+[release guide](releasing.md#taube-dependency).
 
 The **Taube main** workflow runs `bun run check`
 and `bun test` with a Taube built from its `main` branch on every pull request.
@@ -143,13 +144,13 @@ sh .github/scripts/taube-main.sh /path/to/taube
 ```
 
 The script builds and packs the checkout and installs the package into
-`node_modules` under both names without changing `package.json` or the lockfile. Afterwards,
-`bun install --frozen-lockfile` restores the locked release.
+`node_modules` without changing `package.json` or the lockfile. Afterwards,
+`bun install --frozen-lockfile` restores the locked nightly build.
 
 A failure means that a stream type changed in Taube. Adapt the monitor in the
-pull request that updates `@losoft/taube-next`, and keep older Taube CLIs
-working: the `taube` on `PATH` and the stable dependency can be older than the
-nightly build.
+pull request that updates the nightly build in the lockfile, and keep older
+Taube CLIs working: the `taube` on `PATH` and the stable Taube of a release can
+be older than the nightly build.
 
 ### Test terminal output
 

@@ -12,7 +12,6 @@ trap 'rm -rf "$pack"' EXIT
   npm pack --ignore-scripts --silent --pack-destination "$pack" >/dev/null
 )
 bun install --frozen-lockfile
-tarball=$(echo "$pack"/losoft-taube-*.tgz)
-bun add --no-save "@losoft/taube@$tarball" "@losoft/taube-next@$tarball"
+bun add --no-save "$pack"/losoft-taube-*.tgz
 bun run check
 bun test

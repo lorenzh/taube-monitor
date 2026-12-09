@@ -61,6 +61,24 @@ settings. Use squash merges and keep `release/next` reserved for the workflow.
 When deploying this workflow, update any open PR branches that still carry an
 old automatic version bump.
 
+### Taube dependency
+
+`main` depends on `"@losoft/taube": "next"`, the nightly build of Taube. Users
+never get it: when a stable release is published, the pack job runs
+`.github/scripts/taube-dependency.ts`, which reads the `latest` tag of
+`@losoft/taube` on npm and replaces `next` with `~X.Y.Z` in the packed
+`package.json`. The commit on `main` keeps `next`, so nothing has to be reset
+after a release. The smoke test installs the packed monitor with npm and
+checks that it resolved that Taube release. A build published to the
+monitor's `next` tag keeps the dependency on `next`.
+
+CI on the release PR runs against the nightly build in the lockfile, not the
+stable Taube that the release will pin. Before merging, make sure that the
+latest Taube release has what the release needs: when the monitor relies on
+an unreleased Taube change, release Taube first. To get a newer nightly build
+into the lockfile, run **Release** in the Taube repository with `publish_next`
+selected, then `bun update @losoft/taube` in a normal PR.
+
 ## Publishing
 
 Before merging the release PR, check that the documentation describes every
