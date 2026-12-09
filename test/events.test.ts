@@ -34,9 +34,9 @@ test.each([
 
 test("the report guide documents unknown watch line handling", async () => {
   const guide = await Bun.file(
-    new URL("../docs/terminal-monitor.md", import.meta.url),
+    new URL("../docs/reports.md", import.meta.url),
   ).text();
-  expect(guide.split("## Export a report")[1]).toContain(
+  expect(guide.split("# Export a report")[1]).toContain(
     "The live monitor ignores Taube watch lines of unknown types; report mode rejects them.",
   );
 });

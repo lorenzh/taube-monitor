@@ -60,7 +60,7 @@ dispatcher to read records without a caller.
 
 The pane reports read errors separately from an empty list. A missing Claude
 session ID makes the pane unavailable. The
-[Taube home settings](terminal-monitor.md#taube-home) also apply.
+[Taube home settings](settings.md#taube-home) also apply.
 
 ## Refresh and read limits
 
@@ -82,4 +82,4 @@ The slash command and hint carry no prompts or answers into the Claude
 conversation. The plugin runs Taube locally. It checks the CLI version before
 reading a custom Taube home.
 
-See [development checks](development.md#claude-code-plugin-checks) for plugin changes.
+See [development checks](development/README.md#claude-code-plugin-checks) for plugin changes.
