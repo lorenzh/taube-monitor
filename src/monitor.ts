@@ -94,7 +94,8 @@ function queueFields(record: Record<string, unknown>) {
     : undefined;
   return {
     queuedAt: timestamp(record.queuedAt),
-    runStartedAt: timestamp(record.runStartedAt),
+    runStartedAt:
+      record.runStartedAt === null ? null : timestamp(record.runStartedAt),
     timing: slotWaitMs === undefined ? undefined : { slotWaitMs },
     queue: position === undefined ? undefined : { position },
   };

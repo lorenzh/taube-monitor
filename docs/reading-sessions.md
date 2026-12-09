@@ -156,7 +156,7 @@ values. An unknown value appears as `—`.
 
 For queued sessions, details show **Queued** and **Waiting**, and **Queue
 position** if Taube recorded one. After admission,
-they show the run's **Started** time and the time it **Waited** for a slot.
+they show the run's **Started** time and the time it **Waited** for a slot. A session stopped before admission shows its queue wait and finish time. Its start and run duration stay blank.
 
 The **Model** field uses `reportedModel` if Taube recorded one. Otherwise, it uses
 the model that the adapter confirmed. If those values differ, the details also

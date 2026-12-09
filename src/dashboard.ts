@@ -114,7 +114,7 @@ export type MonitorSession = Session & {
   contextWindow?: ContextWindow;
   startedAt?: string;
   queuedAt?: string;
-  runStartedAt?: string;
+  runStartedAt?: string | null;
   timing?: { slotWaitMs?: number };
   queue?: { position: number };
   finishedAt?: string;
@@ -834,7 +834,10 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 7 ? "Started" : "Start",
-        value: (s) => (s.status === "queued" ? "" : time(runStart(s))),
+        value: (s) =>
+          s.status === "queued" || s.runStartedAt === null
+            ? ""
+            : time(runStart(s)),
       };
     case "finished":
       return {
@@ -1396,13 +1399,17 @@ function queueDetailFields(
       ["Waiting", elapsed(session, now)],
       ["Queue position", session.queue?.position],
     ] as const;
+  const waitEnd =
+    session.runStartedAt === null ? session.finishedAt : session.runStartedAt;
   const sinceQueued =
-    session.runStartedAt && session.queuedAt
-      ? Date.parse(session.runStartedAt) - Date.parse(session.queuedAt)
+    waitEnd && session.queuedAt
+      ? Date.parse(waitEnd) - Date.parse(session.queuedAt)
       : undefined;
   const waited =
     queued || session.timing?.slotWaitMs
-      ? (session.timing?.slotWaitMs ?? sinceQueued)
+      ? session.runStartedAt === null
+        ? (sinceQueued ?? session.timing?.slotWaitMs)
+        : (session.timing?.slotWaitMs ?? sinceQueued)
       : undefined;
   return [
     ["Queued", queued],
@@ -1438,7 +1445,9 @@ function detailRunFields(
     ["Interrupts", interruptSummary(session), "redirected"],
     [
       "Duration",
-      session.status === "queued" ? undefined : elapsed(session, now),
+      session.status === "queued"
+        ? undefined
+        : elapsed(session, now) || undefined,
     ],
     ...queueDetailFields(session, now, time),
     ["Started", time(runStart(session))],
