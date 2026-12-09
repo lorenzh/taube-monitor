@@ -14,6 +14,8 @@ With [Taube](https://github.com/lorenzh/taube), your coding agent hands tasks to
 
 ![Taube Monitor tour: session list, group comparison, session details and search](docs/monitor-demo.gif)
 
+**Website:** [taube.losoft.dev](https://taube.losoft.dev) has the manual, use cases and best practices.
+
 **Jump to:** [Quick start](#quick-start) · [Tour](#tour) · [Keys](#keys-and-settings) · [All features](#all-features) · [Documentation](#documentation)
 
 <a name="try-it"></a>
@@ -121,6 +123,8 @@ Use F2 to change the keyboard preset (default, vim or emacs), mouse control, the
 Redirecting stdin or stdout with no arguments selects [report mode](docs/reports.md).
 
 ## Documentation
+
+Read the manual online at [taube.losoft.dev/monitor](https://taube.losoft.dev/monitor/), together with use cases and best practices for Taube and Taube Monitor.
 
 | Guide | What it covers |
 | --- | --- |
