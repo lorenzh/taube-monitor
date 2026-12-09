@@ -30,8 +30,8 @@ reads Taube's session records from disk.
 
 | Module | Owns |
 | --- | --- |
-| `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. Its session type is derived from `@losoft/taube/contract`, with string values widened for other Taube versions. |
-| `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also links runs of one conversation and holds the sample transcripts of the demo. |
+| `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. Its session type is derived from `@losoft/taube-next/contract`, with string values widened for other Taube versions. |
+| `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube-next/contract`, and the readers for one session and for the members of a group. It also links runs of one conversation and holds the sample transcripts of the demo. |
 | `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
 | `src/taube-home.ts` | The Taube home directory, the environment for Taube child processes and the check that the Taube build supports a custom home. |
 

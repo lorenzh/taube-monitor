@@ -1,7 +1,7 @@
 import type {
   SessionRecord,
   SessionEvent as WatchEvent,
-} from "@losoft/taube/contract";
+} from "@losoft/taube-next/contract";
 
 export const statuses = [
   "running",

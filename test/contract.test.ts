@@ -3,7 +3,7 @@ import {
   contractVersion,
   type SessionRecord,
   type TurnsSnapshot,
-} from "@losoft/taube/contract";
+} from "@losoft/taube-next/contract";
 import type { Session } from "../src/events.ts";
 import type { Turn, TurnEvent } from "../src/turns.ts";
 

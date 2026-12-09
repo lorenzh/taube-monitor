@@ -3,7 +3,7 @@ import type {
   TurnEvent as WireEvent,
   InterruptedBy as WireInterruptedBy,
   Turn as WireTurn,
-} from "@losoft/taube/contract";
+} from "@losoft/taube-next/contract";
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject, type Loose, type Session, statuses } from "./events.ts";
 import type { MemberReader } from "./group-page.ts";

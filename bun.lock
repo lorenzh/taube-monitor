@@ -9,6 +9,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "2.6.9",
+        "@losoft/taube-next": "npm:@losoft/taube@next",
         "@types/bun": "1.4.2",
         "typescript": "6.0.3",
       },
@@ -40,6 +41,8 @@
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.9", "", { "os": "win32", "cpu": "x64" }, "sha512-mwarNc4GEg5JknsRaJDyJDFr4kICD7snsGM8yYFOoIHimSU1ekWNbcZ44QDa6/30fUZC9077wbBpXE8fp03aug=="],
 
     "@losoft/taube": ["@losoft/taube@0.7.0", "", { "dependencies": { "@agentclientprotocol/sdk": "1.9.0" }, "bin": { "taube": "dist/cli.js", "taube-test-acp": "dist/taube-test-acp.js" } }, "sha512-yAHXBz/alDFcKxfi1sVfHY1+p0LvkmT9ntlsFye/ZeKWrRAn3pkb6aYAi2kNOYTtoq4M7qQtP0NgCt9rY0A2iA=="],
+
+    "@losoft/taube-next": ["@losoft/taube@0.6.1-next.196", "", { "dependencies": { "@agentclientprotocol/sdk": "1.9.0" }, "bin": { "taube": "dist/cli.js", "taube-test-acp": "dist/taube-test-acp.js" } }, "sha512-FwMDvcUmjbavE19yyWOmf37a9IW/yO5tw4bspXBtie+uDaFVChfYT6bx7OpwHHdA+lQiX8gjcpp3NvbvbeAARw=="],
 
     "@types/bun": ["@types/bun@1.4.2", "", { "dependencies": { "bun-types": "1.4.2" } }, "sha512-GimotNn7+ZV0uVArItBbriZsR1oNf0+WTzPkdcFrzShI7k2norL0uzEaJT8T33dWr7O/c9ZDuAFQrctKCi72oQ=="],
 

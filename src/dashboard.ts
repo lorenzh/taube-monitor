@@ -5,7 +5,7 @@ import type {
   SessionRecord,
   WorktreeChanges as WireWorktreeChanges,
   Worktree,
-} from "@losoft/taube/contract";
+} from "@losoft/taube-next/contract";
 import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
