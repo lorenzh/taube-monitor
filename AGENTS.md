@@ -27,7 +27,7 @@ Run `bun run check`, `bun test` and `bun run demo` before proposing a change.
 
 ## Key Conventions
 - Write TypeScript: CLI in `src/` with tests in `test/`; Claude Code plugin hooks in `plugins/taube-monitor/hooks/` with tests beside them.
-- Keep compatible with the Taube session watch and turn streams.
+- Follow the [Taube compatibility policy](docs/development/README.md#taube-compatibility-policy) for watch and turn stream changes.
 - Use synthetic sessions in fixtures, examples and previews; never real exports or transcripts.
 - Verify terminal layout changes in a real TTY at narrow and wide sizes.
 - Do not edit versions, plugin versions or `CHANGELOG.md`; the release workflow owns them.
