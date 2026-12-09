@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@losoft/taube-next": "npm:@losoft/taube@next",
     "@types/bun": "1.4.2",
     "typescript": "6.0.3"
   },

@@ -1,5 +1,11 @@
+import type {
+  TurnMessage,
+  TurnEvent as WireEvent,
+  InterruptedBy as WireInterruptedBy,
+  Turn as WireTurn,
+} from "@losoft/taube-next/contract";
 import type { MonitorSession } from "./dashboard.ts";
-import { isObject, type Session, statuses } from "./events.ts";
+import { isObject, type Loose, type Session, statuses } from "./events.ts";
 import type { MemberReader } from "./group-page.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
@@ -14,30 +20,36 @@ export function scopeArgs(scope: WatchScope) {
     : [`--${scope.kind}`];
 }
 
-type Change = { from: string | null; to: string | null };
+type Kind<Type extends WireEvent["type"]> = Extract<WireEvent, { type: Type }>;
+// The fields of a turn event that the monitor checks and shows. The fields
+// of a permission that it does not require are absent from older journals.
 export type TurnEvent =
-  | { type: "text"; at: string; text: string }
-  | { type: "selection"; at: string; model?: Change; effort?: Change }
-  | {
-      type: "permission";
-      at: string;
-      requestId: string;
-      description: string;
-      outcome: string;
-      decidedBy?: string | null;
-      decidedAt?: string | null;
-      expiresAt?: string | null;
-      optionKind?: string | null;
-    }
-  | {
-      type: "tool";
-      toolCallId: string;
-      kind: string;
-      title: string;
-      status: string;
-      startedAt: string;
-      finishedAt: string | null;
-    };
+  | Kind<"text">
+  | Kind<"selection">
+  | Loose<
+      Pick<
+        Kind<"permission">,
+        "type" | "at" | "requestId" | "description" | "outcome"
+      > &
+        Partial<
+          Pick<
+            Kind<"permission">,
+            "decidedBy" | "decidedAt" | "expiresAt" | "optionKind"
+          >
+        >
+    >
+  | Loose<
+      Pick<
+        Kind<"tool">,
+        | "type"
+        | "toolCallId"
+        | "kind"
+        | "title"
+        | "status"
+        | "startedAt"
+        | "finishedAt"
+      >
+    >;
 type RunHistory = {
   id: string;
   status: string;
@@ -46,39 +58,31 @@ type RunHistory = {
   runEvents?: TurnEvent[];
 };
 // Who cancelled a turn with `sessions send --interrupt` (Taube 0.7.0).
-export type InterruptedBy = {
-  messageId: string;
-  dispatcher?: string | null;
-  caller?: { host: string; conversationId: string };
-  at: string;
-  outcome: "redirected" | "forced_stop";
-};
-type Delivery = {
-  // Why Taube discarded the message, such as interrupt or forced_stop.
+export type InterruptedBy = Omit<WireInterruptedBy, "dispatcher"> &
+  Partial<Pick<WireInterruptedBy, "dispatcher">>;
+// `reason` says why Taube discarded the message, such as interrupt or
+// forced_stop. `runId` is the run the monitor read the message from.
+type Delivery = Omit<TurnMessage, "reason"> & {
   reason?: string;
   runId?: string;
-  queuedAt?: string;
-  prompt?: string;
-  messageId: string;
-  status: "queued" | "delivered" | "discarded" | "unknown";
-  turnNumber: number | null;
 };
 
-export type Turn = {
-  runId?: string;
-  messageId?: string;
-  number: number;
-  startedAt: string;
-  finishedAt: string | null;
-  status: Session["status"];
-  stopReason: string | null;
-  interruptedBy?: InterruptedBy;
-  prompt: string;
-  response: string;
-  events?: TurnEvent[];
-  omittedEvents?: number;
-  firstOutputAt?: string | null;
-};
+export type Turn = Pick<
+  WireTurn,
+  | "messageId"
+  | "number"
+  | "startedAt"
+  | "finishedAt"
+  | "stopReason"
+  | "prompt"
+  | "response"
+> &
+  Partial<Pick<WireTurn, "omittedEvents" | "firstOutputAt">> & {
+    runId?: string;
+    status: Session["status"];
+    interruptedBy?: InterruptedBy;
+    events?: TurnEvent[];
+  };
 
 export type Transcript = { sessionId: string } & (
   | {

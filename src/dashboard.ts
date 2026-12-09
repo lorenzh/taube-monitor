@@ -1,4 +1,11 @@
 import { posix, win32 } from "node:path";
+import type {
+  ContextWindow,
+  Group,
+  SessionRecord,
+  WorktreeChanges as WireWorktreeChanges,
+  Worktree,
+} from "@losoft/taube-next/contract";
 import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
@@ -76,34 +83,9 @@ export {
   worktreeRows,
 } from "./session-presentation.ts";
 
-export type WorktreeChanges = {
-  exists: boolean;
-  merged: boolean | null;
-  commits: number | null;
-  files: number | null;
-  added: number | null;
-  removed: number | null;
-  uncommitted: number | null;
-};
+export type WorktreeChanges = WireWorktreeChanges;
 
-type Worktree = {
-  path: string;
-  branch: string;
-  base: string;
-  baseRef: string | null;
-  dirtyAtStart: boolean;
-  rootSessionId: string;
-  changesSeq: number;
-  changes: WorktreeChanges | null;
-  changesError?: string;
-};
-
-export type GroupMembership = {
-  id: string;
-  label: string;
-  index: number;
-  size: number;
-};
+export type GroupMembership = Group;
 
 export type MonitorSession = Session & {
   acpSessionId?: string;
@@ -122,14 +104,14 @@ export type MonitorSession = Session & {
     | { host?: undefined; conversationId?: undefined; source: "unknown" };
   cwd?: string;
   worktree?: Worktree;
-  sessionMode?: { requested: string | null; applied: string | null };
+  sessionMode?: SessionRecord["sessionMode"];
   // The effective Taube permission mode of this run, such as caller or deny.
   permissionMode?: string;
   // Taube marks a live caller-mode run while a permission request waits.
-  permissionPending?: true;
+  permissionPending?: SessionRecord["permissionPending"];
   // Turns of this run that an interrupt cancelled. Absent when none.
   interrupted?: { outcome?: string }[];
-  contextWindow?: { used: number; size: number };
+  contextWindow?: ContextWindow;
   startedAt?: string;
   queuedAt?: string;
   runStartedAt?: string;

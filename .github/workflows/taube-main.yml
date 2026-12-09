@@ -1,0 +1,37 @@
+name: Taube main
+
+# Reports whether the monitor still works with the unreleased Taube. It is a
+# separate workflow so that its result does not enter the CI guard.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Check and test against Taube main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: monitor
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lorenzh/taube
+          ref: main
+          path: taube
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Run the monitor checks against Taube main
+        run: |
+          git -C taube log -1 --format='Taube main: %H %s'
+          # Run contributor code without runner credentials, command files or cache access.
+          docker run --rm -v "$PWD/monitor:/project" -v "$PWD/taube:/taube" \
+            -v "$(command -v bun):/usr/local/bin/bun:ro" -w /project \
+            node:24-bookworm sh .github/scripts/taube-main.sh /taube
