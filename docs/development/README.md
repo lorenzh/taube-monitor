@@ -122,6 +122,32 @@ for delays, streamed chunks, errors and permission requests.
   without that field. Older Taube versions do not send it.
 - A change to the watch or turn parsing tests invalid input too.
 
+### Taube compatibility policy
+
+Each stable monitor release supports the Taube version selected at pack time
+and later patches in that minor line. The pack job reads npm's stable
+`latest` tag and writes `~X.Y.Z` into the package it ships. Its smoke test
+installs the tarball, checks the resolved Taube version and runs a report.
+Monitor builds published under `next` keep the `next` dependency.
+
+When a user has `taube` on `PATH`, apply the
+[feature requirements](../troubleshooting.md#which-taube-version-each-feature-needs).
+Where the table gives a command or protocol, check that capability and its
+output. Keep supported features available on older CLIs and make unavailable
+actions clear. Local monitoring continues if host discovery is unavailable
+or a remote host speaks an incompatible protocol. Raising a feature minimum
+requires an explicit change to the table and a release note.
+
+Record the required Taube milestone in the monitor milestone description.
+For Monitor 0.10.0 the pairing is “Remote hosts; needs Taube 0.7.0”.
+This milestone can ship independently of Taube 0.8.0. When a future feature
+requires new stream output, land the change in Taube first. Refresh the
+monitor lockfile from a published nightly containing the new contract types
+and test older records with the new fields absent. Publish the required
+stable Taube before releasing the monitor. Run the blocking checks below
+and verify the packed monitor with the stable dependency. The pack step
+updates the shipped range automatically.
+
 ### Check against Taube main
 
 On `main`, the monitor depends on `@losoft/taube` at its `next` tag, Taube's
@@ -132,7 +158,8 @@ on `PATH`. The lockfile pins one nightly build. Move it to the newest one with
 stable Taube in the published package; see the
 [release guide](releasing.md#taube-dependency).
 
-The **Taube main** workflow runs `bun run check`
+Blocking CI uses the frozen lockfile for checks, tests and the demo.
+The separate **Taube main** workflow runs `bun run check`
 and `bun test` with a Taube built from its `main` branch on every pull request.
 It reports whether the monitor still works with the unreleased Taube. Its
 result does not enter `CI guard` and does not block a merge.

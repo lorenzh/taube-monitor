@@ -80,3 +80,4 @@ The monitor uses the `taube` on your PATH, or else the included Taube CLI.
 | Reading journals that Taube 0.7.0 wrote | 0.7.0 or later |
 | [Transcripts](reading-sessions.md#read-a-transcript) | A Taube CLI with `taube sessions turns`. No version is stated |
 | [Stop a run](acting-on-sessions.md#stop-a-run) | A Taube CLI with `taube sessions stop`. No version is stated |
+| Remote hosts | A CLI with `taube hosts --json` discovery and named-host routing, and a remote host compatible with protocol 1 |
