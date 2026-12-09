@@ -82,4 +82,4 @@ The slash command and hint carry no prompts or answers into the Claude
 conversation. The plugin runs Taube locally. It checks the CLI version before
 reading a custom Taube home.
 
-See [development checks](development.md#claude-code-plugin-checks) for plugin changes.
+See [development checks](development/README.md#claude-code-plugin-checks) for plugin changes.
