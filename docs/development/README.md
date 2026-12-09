@@ -122,6 +122,28 @@ for delays, streamed chunks, errors and permission requests.
   without that field. Older Taube versions do not send it.
 - A change to the watch or turn parsing tests invalid input too.
 
+### Check against Taube main
+
+The types of the session streams come from `@losoft/taube/contract`, the
+package that the lockfile pins. The **Taube main** workflow runs `bun run check`
+and `bun test` with a Taube built from its `main` branch on every pull request.
+It reports whether the monitor still works with the unreleased Taube. Its
+result does not enter `CI guard` and does not block a merge.
+
+Run the same check with a Taube checkout:
+
+```sh
+sh .github/scripts/taube-main.sh /path/to/taube
+```
+
+The script builds and packs the checkout and installs the package into
+`node_modules` without changing `package.json` or the lockfile. Afterwards,
+`bun install --frozen-lockfile` restores the locked release.
+
+A failure means that a stream type changed in Taube. Adapt the monitor in the
+pull request that raises the `@losoft/taube` dependency, and keep older Taube
+CLIs working: the `taube` on `PATH` need not be the version of the dependency.
+
 ### Test terminal output
 
 Most tests need no terminal. They call the render function with a size and

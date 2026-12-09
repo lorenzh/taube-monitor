@@ -1,3 +1,8 @@
+import type {
+  SessionRecord,
+  SessionEvent as WatchEvent,
+} from "@losoft/taube/contract";
+
 export const statuses = [
   "running",
   "completed",
@@ -5,7 +10,20 @@ export const statuses = [
   "interrupted",
 ] as const;
 type Status = (typeof statuses)[number];
-export type Session = { id: string; target: string; status: string };
+
+// The monitor also reads streams of Taube CLIs older and newer than the
+// contract it was built with. Loose keeps the shape of a contract type and
+// widens its string values, so that an unknown value is displayed, not
+// rejected. The `type` tag stays narrow so that unions still discriminate.
+export type Loose<T> = T extends string
+  ? string
+  : T extends readonly (infer Item)[]
+    ? Loose<Item>[]
+    : T extends object
+      ? { [Key in keyof T]: Key extends "type" ? T[Key] : Loose<T[Key]> }
+      : T;
+
+export type Session = Loose<Pick<SessionRecord, "id" | "target" | "status">>;
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -27,9 +45,13 @@ function sessionFrom(value: Record<string, unknown>): Session {
   return { id, target, status };
 }
 
-type SessionEvent<T> =
-  | { type: "snapshot"; sessions: T[] }
-  | { type: "status"; session: T };
+// A line of `sessions watch` after each record was projected to T.
+type Projected<Event, T> = Event extends { sessions: unknown }
+  ? Omit<Event, "sessions"> & { sessions: T[] }
+  : Event extends { session: unknown }
+    ? Omit<Event, "session"> & { session: T }
+    : never;
+type SessionEvent<T> = Projected<WatchEvent, T>;
 
 export function applyEvent<T extends Session>(
   sessions: Map<string, T>,
