@@ -63,26 +63,21 @@ old automatic version bump.
 
 ### Taube dependency
 
-The monitor runs the stable `@losoft/taube` dependency when no `taube` is on
-`PATH`. The release PR keeps that dependency current: on each refresh the
-workflow reads the `latest` tag of `@losoft/taube` on npm. When it is newer
-than the `~X.Y.Z` range on `main`, the release commit raises the range to it
-and updates `bun.lock` with `bun install --lockfile-only --ignore-scripts`.
-The range never moves back, and a prerelease never enters it.
+`main` depends on `"@losoft/taube": "next"`, the nightly build of Taube. Users
+never get it: when a stable release is published, the pack job runs
+`.github/scripts/taube-dependency.ts`, which reads the `latest` tag of
+`@losoft/taube` on npm and replaces `next` with `~X.Y.Z` in the packed
+`package.json`. The commit on `main` keeps `next`, so nothing has to be reset
+after a release. The smoke test installs the packed monitor with npm and
+checks that it resolved that Taube release. A build published to the
+monitor's `next` tag keeps the dependency on `next`.
 
-CI checks the release commit with `release-pr.ts verify`. It accepts a raised
-range only together with a lockfile that differs from `main` in the
-`@losoft/taube` entry and the packages that a Taube package depends on. The
-CI run on the release PR then installs from that lockfile, so `bun run check`
-and `bun test` run against the new Taube release. A release that needs an
-unreleased Taube fails there: publish Taube first, then refresh the release
-PR by running **Release** from `main`.
-
-The stream types come from the dev dependency `@losoft/taube-next`, which is
-`@losoft/taube` at its `next` tag. The release leaves it alone. Move it with
-`bun update @losoft/taube-next` in a normal PR, after Taube publishes a
-nightly build that the monitor needs. To publish one early, run **Release**
-in the Taube repository with `publish_next` selected.
+CI on the release PR runs against the nightly build in the lockfile, not the
+stable Taube that the release will pin. Before merging, make sure that the
+latest Taube release has what the release needs: when the monitor relies on
+an unreleased Taube change, release Taube first. To get a newer nightly build
+into the lockfile, run **Release** in the Taube repository with `publish_next`
+selected, then `bun update @losoft/taube` in a normal PR.
 
 ## Publishing
 

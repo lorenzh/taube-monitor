@@ -1,11 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  appendFileSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,14 +9,6 @@ import {
 } from "../../scripts/version";
 import { notes, rolloutBase } from "./github-release";
 import { publishedNextHead } from "./publish-npm";
-import {
-  latestTaube,
-  lockfile,
-  releaseTaube,
-  setTaubeVersion,
-  taubeVersion,
-  verifyLock,
-} from "./taube-dependency";
 
 const branch = "release/next";
 const changelog = "CHANGELOG.md";
@@ -69,20 +55,12 @@ function isBump(value: string): value is ReleaseKind {
   return value === "patch" || value === "minor" || value === "major";
 }
 
-const manifest = "package.json";
 const manifests = [
-  manifest,
+  "package.json",
   "plugins/taube-monitor/.claude-plugin/plugin.json",
 ];
 
-// `taube` is the stable Taube version the release depends on. The lockfile
-// that belongs to a new version comes from Bun and is checked by verifyLock.
-function releaseFiles(
-  snapshot: string,
-  previous: string,
-  bump: ReleaseKind,
-  taube?: string,
-) {
+function releaseFiles(snapshot: string, previous: string, bump: ReleaseKind) {
   if (
     !shaPattern.test(snapshot) ||
     !shaPattern.test(previous) ||
@@ -104,8 +82,6 @@ function releaseFiles(
       prepareVersionUpdate(read(snapshot, path), version).updated,
     ]),
   );
-  if (taube !== undefined && taube !== taubeVersion(read(snapshot, manifest)))
-    files.set(manifest, setTaubeVersion(files.get(manifest) as string, taube));
   files.set(
     changelog,
     `${heading}## ${version}\n\n<!-- release-pr ${bump} ${snapshot} ${previous} -->\n\n${changes || "No changes yet."}\n\n${old.slice(heading.length)}`,
@@ -122,25 +98,11 @@ export function verifyRelease(snapshot: string, head: string) {
   ) {
     throw new Error("The release must be based on the current main commit");
   }
-  // A release may raise the Taube dependency, and nothing else about it.
-  const taube = taubeVersion(read(head, manifest));
-  const raised = taube !== taubeVersion(read(snapshot, manifest));
-  if (
-    raised &&
-    releaseTaube(taubeVersion(read(snapshot, manifest)), taube as string) !==
-      taube
-  )
-    throw new Error("The release must not lower the Taube dependency");
   const { version, changes, files } = releaseFiles(
     snapshot,
     state.previous,
     state.bump,
-    taube,
   );
-  if (raised) {
-    verifyLock(read(snapshot, lockfile), read(head, lockfile), taube as string);
-    files.set(lockfile, read(head, lockfile));
-  }
   const changedPaths = git(
     "diff",
     "--name-only",
@@ -217,44 +179,7 @@ interface PullRequest {
   head: { sha: string; repo: { full_name: string } };
 }
 
-// The Taube version on main and the one the release depends on.
-async function taubeRelease(snapshot: string) {
-  const locked = taubeVersion(read(snapshot, manifest));
-  if (locked === undefined) return { locked, taube: locked };
-  return { locked, taube: releaseTaube(locked, await latestTaube()) };
-}
-
-// Whether the release head is the generated release of this snapshot.
-function upToDate(
-  head: string,
-  snapshot: string,
-  files: Map<string, string>,
-  raised: boolean,
-) {
-  return (
-    git("rev-parse", `${head}^`).trim() === snapshot &&
-    [...files].every(
-      ([file, source]) =>
-        git("ls-tree", head, "--", file) && read(head, file) === source,
-    ) &&
-    git("diff", "--name-only", snapshot, head, "--", lockfile).trim() ===
-      (raised ? lockfile : "")
-  );
-}
-
-// Resolves the new Taube release in the lockfile of the working tree,
-// without running package scripts.
-function writeLock(snapshot: string, taube: string | undefined) {
-  if (taube === undefined) throw new Error("Expected a Taube version");
-  execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
-    stdio: ["ignore", "inherit", "inherit"],
-  });
-  const source = readFileSync(lockfile, "utf8");
-  verifyLock(read(snapshot, lockfile), source, taube);
-  return source;
-}
-
-async function syncRelease(requested: string) {
+function syncRelease(requested: string) {
   const override = requested === "" ? undefined : requested;
   if (override !== undefined && !isBump(override))
     throw new Error("Expected patch, minor, or major");
@@ -308,13 +233,7 @@ async function syncRelease(requested: string) {
   const bump =
     override ??
     (pending && pending.version !== current?.version ? pending.bump : "patch");
-  const { locked, taube } = await taubeRelease(snapshot);
-  const { version, changes, files } = releaseFiles(
-    snapshot,
-    previous,
-    bump,
-    taube,
-  );
+  const { version, changes, files } = releaseFiles(snapshot, previous, bump);
   if (
     publications.some((r) => r.tag_name === `v${version}`) ||
     git("tag", "--list", `v${version}`).trim()
@@ -322,10 +241,16 @@ async function syncRelease(requested: string) {
     throw new Error(`Tag v${version} already exists`);
   }
   let head = line;
-  if (!(head && upToDate(head, snapshot, files, taube !== locked))) {
+  if (
+    !head ||
+    git("rev-parse", `${head}^`).trim() !== snapshot ||
+    [...files].some(
+      ([file, source]) =>
+        !git("ls-tree", head, "--", file) || read(head, file) !== source,
+    )
+  ) {
     git("switch", "--detach", snapshot);
     for (const [file, source] of files) writeFileSync(file, source);
-    if (taube !== locked) files.set(lockfile, writeLock(snapshot, taube));
     git("add", "--", ...files.keys());
     git(
       "-c",
@@ -449,7 +374,7 @@ function classify(head: string) {
 
 if (import.meta.main) {
   const [mode, base, head, kind] = process.argv.slice(2);
-  if (mode === "sync") await syncRelease(base ?? "");
+  if (mode === "sync") syncRelease(base ?? "");
   else if (mode === "verify") verifyChange(base, head, kind === "release");
   else if (mode === "classify") classify(base);
   else if (mode === "classify-next") await classifyNext(base);

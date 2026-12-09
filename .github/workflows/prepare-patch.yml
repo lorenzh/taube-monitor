@@ -84,6 +84,9 @@ jobs:
               '.version = $v | .gitHead = $sha' package.json > "$RUNNER_TEMP/package.json"
             mv "$RUNNER_TEMP/package.json" package.json
             VERSION=$PRERELEASE
+          else
+            # Pin the latest stable Taube in place of the nightly build.
+            TAUBE=$(bun .github/scripts/taube-dependency.ts package.json)
           fi
           [[ "$(jq -er .version package.json)" == "$VERSION" ]]
           out="$RUNNER_TEMP/release"
@@ -95,6 +98,9 @@ jobs:
           npm install --prefix "$smoke" --ignore-scripts --no-audit --no-fund "$archive"
           bin="$smoke/node_modules/.bin/taube-monitor"
           [[ "$("$bin" --version)" == "$(jq -er .version package.json)" ]]
+          if [[ -z "$PRERELEASE" ]]; then
+            [[ "$(jq -er .version "$smoke/node_modules/@losoft/taube/package.json")" == "$TAUBE" ]]
+          fi
           "$bin" report --json examples/watch.ndjson | jq -e '.total == 3'
           echo "integrity=sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4

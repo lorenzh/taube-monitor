@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import {
   chmod,
+  cp,
   mkdir,
   mkdtemp,
   open,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version as taubeVersion } from "@losoft/taube/package.json";
+import { pinTaube } from "../.github/scripts/taube-dependency";
 import { version } from "../package.json";
 
 const root = join(import.meta.dir, "..");
@@ -485,8 +487,22 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       }
       return readFile(log, "utf8");
     };
+    // Pack the monitor as a stable release does: with the Taube dependency
+    // pinned to a release instead of the nightly build on main.
+    const releasedTaube = taubeVersion.split("-")[0];
+    const stage = join(dir, "stage");
+    await cp(join(root, "src"), join(stage, "src"), { recursive: true });
+    for (const file of ["LICENSE", "README.md"])
+      await cp(join(root, file), join(stage, file));
+    await writeFile(
+      join(stage, "package.json"),
+      pinTaube(
+        await readFile(join(root, "package.json"), "utf8"),
+        releasedTaube,
+      ),
+    );
     const [pack] = JSON.parse(
-      await npm(["pack", "--json", "--pack-destination", dir], root),
+      await npm(["pack", "--json", "--pack-destination", dir], stage),
     );
     const files: string[] = pack.files.map(
       ({ path }: { path: string }) => path,
@@ -506,7 +522,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       join(fixture, "package.json"),
       JSON.stringify({
         name: "@losoft/taube",
-        version: taubeVersion,
+        version: releasedTaube,
         bin: { taube: "fixture.cjs" },
       }),
     );
@@ -515,7 +531,7 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
       `#!/usr/bin/env node
 const { writeSync } = require("node:fs");
 if (process.argv[2] === "--version") {
-  writeSync(1, ${JSON.stringify(taubeVersion)});
+  writeSync(1, ${JSON.stringify(releasedTaube)});
 } else if (process.argv.slice(2).join(" ") === "sessions watch --all") {
   writeSync(1, JSON.stringify({ type: "snapshot", sessions: [] }) + "\\n");
   setInterval(() => {}, 1000);
