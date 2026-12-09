@@ -20,7 +20,9 @@ Run `bun run check`, `bun test` and `bun run demo` before proposing a change.
 |------|------|
 | Contributing, PR rules | `CONTRIBUTING.md` |
 | Usage, settings, plugin | `README.md` |
-| Release, title check, publishing | `docs/releasing.md` |
+| Development guide, live Taube runs, testing, conventions | `docs/development/README.md` |
+| Modules, data flow, design folders | `docs/development/architecture.md` |
+| Release, title check, publishing | `docs/development/releasing.md` |
 | Security policy | `SECURITY.md` |
 
 ## Key Conventions

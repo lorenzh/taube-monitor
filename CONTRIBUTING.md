@@ -9,7 +9,10 @@ Report suspected vulnerabilities through the [Security Policy](SECURITY.md).
 
 Use TypeScript and Bun. See `packageManager` in [package.json](package.json) for
 the Bun version. Keep changes compatible with Taube's session watch and turn
-streams.
+streams. The [architecture overview](docs/development/architecture.md) shows
+which module owns what. The [development guide](docs/development/README.md)
+explains how to run the monitor against live Taube sessions, what to test and
+which conventions apply.
 
 From the repository root, run these commands before opening a pull request.
 
@@ -24,12 +27,15 @@ Biome limits cognitive complexity to 15 per function. If a function exceeds the
 limit, split it into smaller functions. Keep the rule free of suppressions.
 
 For terminal layout changes, check the monitor in a real TTY at narrow and wide
-sizes. Run `bun src/cli.ts --demo` for the interactive demo. For Claude Code plugin
-changes, see the [plugin checks](docs/development.md#claude-code-plugin-checks).
+sizes. Run `bun src/cli.ts --demo` for the interactive demo. See
+[the sizes and views to check](docs/development/README.md#check-a-layout-change-in-a-terminal).
+For Claude Code plugin changes, see the
+[plugin checks](docs/development/README.md#claude-code-plugin-checks).
 
 Use synthetic Taube sessions in fixtures, screenshots, and examples. Keep real
 session exports, transcripts, credentials, and personal data out of public
-issues and pull requests.
+issues and pull requests. See
+[how to record a synthetic fixture](docs/development/README.md#synthetic-fixtures).
 
 ## Open a pull request
 
@@ -44,6 +50,6 @@ colon and give a short description. Use `!` for a breaking change. GitHub
 uses the pull request title as the squash commit subject.
 
 Leave the package version, Claude plugin version, and changelog to the
-[release workflow](docs/releasing.md#release-pull-request). Check that `CI guard` and
+[release workflow](docs/development/releasing.md#release-pull-request). Check that `CI guard` and
 `Conventional PR title` pass on the current pull request head. Recheck after
 a title change or a new commit.

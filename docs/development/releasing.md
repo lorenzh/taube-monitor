@@ -1,3 +1,10 @@
+---
+title: Releasing
+description: Maintainer procedures for the pull request title check, the release pull request and publishing.
+tags: [development, release]
+keywords: [squash merge, PR title, release PR, changelog, npm, publishing, next]
+---
+
 # Releasing Taube Monitor
 
 Maintainer procedures for the title check, release PR and publishing.

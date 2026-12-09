@@ -1,0 +1,195 @@
+---
+title: Architecture
+description: How the monitor's modules are grouped, how data flows from Taube to the screen, what the Claude Code plugin does and what the design folders are for.
+tags: [development, architecture, design]
+keywords: [modules, data flow, sessions watch, sessions turns, taube binary, plugin hooks, design folders, mockups]
+---
+
+# Architecture
+
+Use this page to find the module for a change. The
+[development guide](README.md) explains how to run and test one.
+
+The package ships the TypeScript sources in `src/` and runs them with Bun.
+`package.json` publishes `src/*.ts` only, so `src/` stays one flat directory.
+The Claude Code plugin in `plugins/taube-monitor/` is separate code. It
+imports nothing from `src/`.
+
+## Modules by concern
+
+The monitor gets session data only from the `taube` command line. No module
+reads Taube's session records from disk.
+
+### Entry point and reports
+
+| Module | Owns |
+| --- | --- |
+| `src/cli.ts` | Argument parsing, the help text, the choice between monitor mode and report mode, and the Markdown and JSON report. |
+
+### Reading the Taube streams
+
+| Module | Owns |
+| --- | --- |
+| `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
+| `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types, and the readers for one session and for the members of a group. It also links runs of one conversation and holds the sample transcripts of the demo. |
+| `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
+| `src/taube-home.ts` | The Taube home directory, the environment for Taube child processes and the check that the Taube build supports a custom home. |
+
+### Session state
+
+| Module | Owns |
+| --- | --- |
+| `src/monitor.ts` | The monitor run. It projects a watch record into a `MonitorSession`, keeps the session map, starts and stops the watch process, routes keys and the mouse, schedules redraws and restores the terminal. It also holds the sample events of the demo. |
+
+View state such as the selection, filters, folds and scroll offsets lives in
+the dashboard object of `src/dashboard.ts`.
+
+### Rendering
+
+| Module | Owns |
+| --- | --- |
+| `src/dashboard.ts` | The session list, session details and the view state. `createDashboard` returns `render`, `key` and `mouse`. `render` returns one frame as a string. It also defines `MonitorSession` and groups sessions into list entries. |
+| `src/group-page.ts` | The group details page with its overview and compare views. |
+| `src/timeline.ts` | The timeline of a transcript: messages, tool groups, permission blocks and their layout. |
+| `src/session-presentation.ts` | Text for one session: durations, queue cells, worktree labels and detail rows. |
+| `src/interrupt-display.ts` | Marks and lines for turns that an interrupt cancelled. |
+| `src/json-presentation.ts` | Formatting of JSON answers and JSON code fences. |
+| `src/timestamp-display.ts` | Date and time formats. |
+| `src/terminal-chrome.ts` | Shared terminal text helpers: tones, cleaning of control characters, clipping, padding, wrapping, rules and the frame. |
+| `src/themes.ts` | The built-in themes, theme files in Taube home and the renderer that maps tones to colours on the finished frame. |
+| `src/dialog.ts` | Dialog placement, the overlay on a frame, the stop and interrupt confirmations and the read-only permission dialog. |
+| `src/keyboard-help.ts` | Key labels and the shortcut help dialog. |
+
+### Input
+
+| Module | Owns |
+| --- | --- |
+| `src/monitor-input.ts` | Decoding of stdin bytes into key events and mouse events. |
+| `src/reply-input.ts` | The multi-line draft of the reply input. |
+
+`monitorKey` in `src/monitor.ts` turns a key event into an action through the
+active bindings.
+
+### Actions that call the Taube CLI
+
+| Module | Owns | Taube command |
+| --- | --- | --- |
+| `src/session-reply.ts` | The reply flow: whether a reply can start, the request, the receipt and the state of the open input. | `taube dispatch --session ID --detach` |
+| `src/session-interrupt.ts` | "Interrupt and send": who the monitor is, whether it may interrupt, the request and the confirmations. | `taube sessions send ID --interrupt`, `taube surfaces --caller` |
+| `src/session-stop.ts` | The stop request for a run or a group and its confirmation. | `taube sessions stop ID` |
+
+The demo passes no request function to these modules, so it starts no Taube
+command.
+
+### Settings
+
+| Module | Owns |
+| --- | --- |
+| `src/monitor-config.ts` | Keyboard presets, bindings, column names, and reading and saving `monitor/config.json` in Taube home. |
+| `src/settings-editor.ts` | The F2 settings dialog. |
+
+## Data flow
+
+1. `src/cli.ts` selects monitor mode and calls `runMonitor` in
+   `src/monitor.ts`.
+2. `runMonitor` starts `taube sessions watch` with `--all`, `--mine` or
+   `--dispatcher ID` as a child process.
+3. `readEvents` in `src/events.ts` parses each stdout line. A `snapshot`
+   replaces the session map. A `status` event adds or updates one session.
+   The monitor skips other event types. Report mode rejects them.
+4. `projectSession` in `src/monitor.ts` copies the fields the monitor shows
+   from each record and strips terminal control characters from them.
+5. Each event schedules a redraw. A timer schedules one every second.
+6. A redraw calls `dashboard.render` with the sessions, the terminal size and
+   the open transcript. The settings editor and the confirmations are laid
+   over the frame. The theme renderer colours it, and the monitor writes it to
+   stdout.
+7. When session details are open, `createTurnReader` in `src/turns.ts` starts
+   `taube sessions turns ID` for each run of the conversation. The last run
+   gets `--watch`. Each stdout line is a full snapshot of the turns. A new
+   snapshot replaces the transcript and schedules a redraw.
+8. Group details use one turn reader per shown member (`createGroupReaders`).
+9. Keys and mouse reports arrive through `src/monitor-input.ts`. The settings
+   editor, the reply input or the dashboard handles them, in that order.
+
+When the watch ends or sends an invalid line, the header shows it and the
+actions that need a current status are disabled.
+
+With `--demo`, `sampleEvents` in `src/monitor.ts` and `sampleTranscript` in
+`src/turns.ts` replace both Taube streams.
+
+## How the monitor finds Taube
+
+`taubeCommand` in `src/taube-cli.ts` builds every Taube command line.
+
+1. It resolves the `@losoft/taube` dependency of the monitor package.
+2. It looks for `taube` in each `PATH` directory in order. It skips an entry
+   that is the dependency's own CLI, so an `npx` shim does not win over the
+   user's Taube.
+3. If `PATH` has another `taube`, the monitor runs that one.
+4. Otherwise it runs the dependency's CLI with `node`.
+5. If the dependency is not installed, it uses `taube` from `PATH`.
+
+`taubeCliEnv` in `src/taube-home.ts` sets `LOSOFT_TAUBE_HOME` for every child
+process. With a home other than `~/.taube`, the monitor starts only when
+`taube --version` reports 0.1.9 or later, or `taube --print-home` prints the
+configured path. See [Taube home](../terminal-monitor.md#taube-home).
+
+## Claude Code plugin
+
+`.claude-plugin/marketplace.json` lists one plugin, `plugins/taube-monitor/`.
+The plugin has hooks and no skills. `hooks/hooks.json` names one function-hook
+module.
+
+| File | Owns |
+| --- | --- |
+| `plugins/taube-monitor/hooks/register.tsx` | The hooks, the refresh timer and the pane. |
+| `plugins/taube-monitor/hooks/reader.ts` | One-shot reads of `taube sessions list` and `taube sessions turns`, scoped to the Claude conversation. |
+| `types/claude-code.d.ts` | The part of the host API that the plugin uses, declared for the TypeScript check. |
+
+`register.tsx` registers these hooks.
+
+| Hook | What it does |
+| --- | --- |
+| `session.start` | Registers the `/taube-sessions` command and starts the refresh timer in an interactive terminal or on the desktop. |
+| `session.attach`, `session.detach` | Start the timer when a desktop surface attaches and stop it when no terminal or desktop surface is left. |
+| `session.load` | Clears the pane and reads again for the loaded conversation. |
+| `session.end` | Clears the pane after a clear or a resume and waits for the next conversation. Any other reason stops the timer. |
+| `command.run` | Opens the pane for `/taube-sessions`. |
+| `ui.close` | Returns the pane to the session list. |
+| `ui.render` for `PromptHint` | Adds the running and total counts to the prompt hint. |
+| `ui.render` for `Pane` | Draws the session list, one session and its turn previews. |
+
+The reader runs `taube` from the `PATH` of the Claude process. It does not use
+the monitor's `src/taube-cli.ts` and has no bundled fallback. The
+[plugin guide](../claude-code-plugin.md) describes the behaviour for users.
+
+`bun test` covers `reader.ts` through `test/plugin-reader.test.ts` and
+`test/pane-reader.test.ts`. `register.test.tsx` runs in Claude Code's own test
+runtime. See the [plugin checks](README.md#claude-code-plugin-checks).
+
+## Design folders
+
+`design/` holds one folder per planned feature:
+[caller questions](design/caller-questions/README.md),
+[groups](design/groups/README.md),
+[workflows](design/workflows/README.md) and
+[worktrees](design/worktrees/README.md).
+
+A design folder contains:
+
+- a `README.md` that lists the screens with their issues and maps glyphs to
+  colour roles;
+- for each screen a `.txt` file with the exact characters. It is the reference
+  for layout, column widths and glyphs;
+- for each screen a `.png` file with the same screen in colour.
+
+All data in a design folder is synthetic.
+
+The folders were added before the features. Feature issues such as #58, #68
+and #89 link to their screens at a fixed commit. The repository has no written rule for when a
+change needs a design folder. So far each folder covers a new page or new
+screen elements that several issues share.
+
+The screens are mockups. They are not output of the monitor, and the
+repository contains no script that produces the `.txt` or `.png` files.
