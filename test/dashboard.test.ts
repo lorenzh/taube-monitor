@@ -193,6 +193,47 @@ test("starts elapsed time at admission and keeps legacy start and finish times",
   expect(row(done)).toMatch(/17s/);
 });
 
+test("projects and renders run timing for interrupted sessions", () => {
+  const base = {
+    ...queued,
+    status: "interrupted",
+    finishedAt: new Date(now).toISOString(),
+  };
+  const admission = new Date(now - 25000).toISOString();
+  for (const [fields, start, duration] of [
+    [{ runStartedAt: null }, undefined, undefined],
+    [{ runStartedAt: admission }, admission, "25s"],
+    [{}, base.startedAt, "2m 5s"],
+  ] as const) {
+    const session = projectSession(
+      { id: base.id, target: base.target, status: base.status },
+      { ...base, ...fields },
+    );
+    expect(session.runStartedAt).toBe(
+      "runStartedAt" in fields ? fields.runStartedAt : undefined,
+    );
+    const ui = createDashboard({
+      dateTimeFormat: "en-US",
+      columns: ["alias", "started", "duration"],
+    });
+    const draw = () =>
+      Bun.stripANSI(ui.render([session], "Offline", 230, 30, now));
+    const row = selectedRow(draw());
+    ui.key("right");
+    const detail = draw();
+    if (start && duration) {
+      expect(row).toContain(local(start));
+      expect(row).toContain(duration);
+      expect(detail).toContain("Started");
+      expect(detail).toContain(`Duration ${duration}`);
+    } else {
+      expect(row.trimEnd()).toMatch(/oldest +│$/);
+      expect(detail).not.toMatch(/Started|Duration/);
+      expect(detail).toContain("Waited 2m 5s");
+    }
+  }
+});
+
 test("details use live wait, recorded slot wait and admission time, in that order", () => {
   const ui = screen();
   const runStartedAt = new Date(now - 25_000).toISOString();

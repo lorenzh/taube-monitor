@@ -11,13 +11,14 @@ export function duration(ms: number) {
 }
 
 export function runStart(session: MonitorSession) {
-  if (session.status === "queued") return;
+  if (session.status === "queued" || session.runStartedAt === null) return;
   return session.runStartedAt ?? session.startedAt;
 }
 
 export function elapsed(session: MonitorSession, now: number) {
   if (session.status === "queued")
     return duration(now - Date.parse(session.queuedAt ?? ""));
+  if (session.runStartedAt === null) return "";
   const end =
     session.status === "running" ? now : Date.parse(session.finishedAt ?? "");
   return duration(end - Date.parse(runStart(session) ?? ""));
