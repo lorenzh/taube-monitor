@@ -61,6 +61,29 @@ settings. Use squash merges and keep `release/next` reserved for the workflow.
 When deploying this workflow, update any open PR branches that still carry an
 old automatic version bump.
 
+### Taube dependency
+
+The monitor runs the stable `@losoft/taube` dependency when no `taube` is on
+`PATH`. The release PR keeps that dependency current: on each refresh the
+workflow reads the `latest` tag of `@losoft/taube` on npm. When it is newer
+than the `~X.Y.Z` range on `main`, the release commit raises the range to it
+and updates `bun.lock` with `bun install --lockfile-only --ignore-scripts`.
+The range never moves back, and a prerelease never enters it.
+
+CI checks the release commit with `release-pr.ts verify`. It accepts a raised
+range only together with a lockfile that differs from `main` in the
+`@losoft/taube` entry and the packages that a Taube package depends on. The
+CI run on the release PR then installs from that lockfile, so `bun run check`
+and `bun test` run against the new Taube release. A release that needs an
+unreleased Taube fails there: publish Taube first, then refresh the release
+PR by running **Release** from `main`.
+
+The stream types come from the dev dependency `@losoft/taube-next`, which is
+`@losoft/taube` at its `next` tag. The release leaves it alone. Move it with
+`bun update @losoft/taube-next` in a normal PR, after Taube publishes a
+nightly build that the monitor needs. To publish one early, run **Release**
+in the Taube repository with `publish_next` selected.
+
 ## Publishing
 
 Before merging the release PR, check that the documentation describes every

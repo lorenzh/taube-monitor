@@ -129,7 +129,9 @@ build. The dev dependency `@losoft/taube-next` is the package `@losoft/taube`
 at its `next` tag, and the source imports `@losoft/taube-next/contract` for
 types only. The monitor at run time uses the stable `@losoft/taube` dependency
 or the `taube` on `PATH`. The lockfile pins one nightly build. Move it to the
-newest one with `bun update @losoft/taube-next`.
+newest one with `bun update @losoft/taube-next`. The release workflow raises
+the stable dependency; see the
+[release guide](releasing.md#taube-dependency).
 
 The **Taube main** workflow runs `bun run check`
 and `bun test` with a Taube built from its `main` branch on every pull request.
