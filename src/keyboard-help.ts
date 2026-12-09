@@ -107,6 +107,8 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       [["F3"], "Stop the selected live run, or the group in its details"],
       ["quit", "Quit from the dashboard or details"],
       [["Ctrl+C"], "Quit anytime"],
+      ["hostFilter", "Cycle configured host"],
+      ["hostOverview", "Show host overview"],
     ],
   ],
 ];

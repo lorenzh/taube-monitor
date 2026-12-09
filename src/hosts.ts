@@ -1,0 +1,267 @@
+import type { MonitorSession } from "./dashboard.ts";
+import { applyEvent, InvalidEventError, isObject } from "./events.ts";
+import { safeArgument } from "./taube-cli.ts";
+import { clean, clip, wrapText } from "./terminal-chrome.ts";
+
+export function hostArgs(host?: string) {
+  return host && host !== "local" ? ["--host", host] : [];
+}
+
+export function matchesHost(tag: unknown, host = "local") {
+  return (tag === undefined ? "local" : tag) === host;
+}
+
+export function scopedId(host: string, id: string) {
+  return JSON.stringify([host, id]);
+}
+
+export function scopeSession(host: string, session: MonitorSession) {
+  return {
+    ...session,
+    host,
+    rawId: session.id,
+    id: scopedId(host, session.id),
+    resumedFromSessionId:
+      session.resumedFromSessionId &&
+      scopedId(host, session.resumedFromSessionId),
+  };
+}
+
+export type Host = {
+  name: string;
+  description?: string;
+  labels?: string[];
+  reachable?: boolean;
+  compatible?: boolean | null;
+  used?: number;
+  free?: number | null;
+  load?: number;
+  memory?: number;
+};
+
+function number(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function parseHost(value: unknown): Host {
+  if (
+    !isObject(value) ||
+    typeof value.name !== "string" ||
+    !safeArgument(value.name) ||
+    value.name === "auto"
+  )
+    throw new Error("Invalid configured host");
+  if (
+    typeof value.reachable !== "boolean" ||
+    !(value.compatible === null || typeof value.compatible === "boolean")
+  )
+    throw new Error("Invalid host status");
+  const status = isObject(value.status) ? value.status : {};
+  const slots = isObject(status.slots) ? status.slots : {};
+  return {
+    name: value.name,
+    description:
+      typeof value.description === "string"
+        ? clean(value.description)
+        : undefined,
+    labels: Array.isArray(value.labels)
+      ? value.labels
+          .filter((s): s is string => typeof s === "string")
+          .map(clean)
+      : [],
+    reachable: value.reachable,
+    compatible: value.compatible,
+    used: number(slots.used),
+    free: slots.free === null ? null : number(slots.free),
+    load: number(status.loadPerCore),
+    memory: number(status.freeMemoryBytes),
+  };
+}
+
+export function parseHosts(output: string) {
+  const value: unknown = JSON.parse(output);
+  if (
+    !isObject(value) ||
+    value.schemaVersion !== 1 ||
+    typeof value.checkedAt !== "string" ||
+    !Array.isArray(value.hosts)
+  )
+    throw new Error("Invalid host discovery");
+  const hosts = value.hosts.map(parseHost);
+  const names = new Set(hosts.map((h) => h.name));
+  if (!names.has("local") || names.size !== hosts.length)
+    throw new Error("Invalid host list");
+  return hosts;
+}
+
+export type HostView = Host & { fresh: boolean };
+
+function stateLabel(
+  value: boolean | null | undefined,
+  yes: string,
+  no: string,
+  unknown: string,
+) {
+  if (value == null) return unknown;
+  return value ? yes : no;
+}
+
+export function overviewLines(hosts: HostView[], width: number) {
+  return hosts.flatMap((h) => {
+    const reachable = stateLabel(
+      h.reachable,
+      "reachable",
+      "unreachable",
+      "reachability unknown",
+    );
+    const compatible = stateLabel(
+      h.compatible,
+      "compatible",
+      "incompatible",
+      "compatibility unknown",
+    );
+    const free = h.free === null ? "unbounded" : (h.free ?? "unknown");
+    return [
+      `${h.name} · ${reachable} · ${compatible} · watch ${h.fresh ? "fresh" : "stale"}`,
+      [h.description, h.labels?.join(", ")].filter(Boolean).join(" · "),
+      `Slots used ${h.used ?? "unknown"} · free ${free} · load/core ${h.load ?? "unknown"} · free memory (bytes) ${h.memory ?? "unknown"}`,
+    ]
+      .filter(Boolean)
+      .flatMap((line) => wrapText(line, width).map((s) => clip(s, width)));
+  });
+}
+
+type Event = Parameters<typeof applyEvent<MonitorSession>>[1];
+type Source = {
+  host: Host;
+  rows: Map<string, MonitorSession>;
+  fresh: boolean;
+  controller?: AbortController;
+  snapshotGeneration?: symbol;
+  problem?: string;
+};
+
+export function reconnectWait(failures: number) {
+  return Math.min(30, 2 ** failures) * 1000;
+}
+
+export function createHostSources(
+  watch: (name: string, signal: AbortSignal) => AsyncIterable<Event>,
+  changed: () => void,
+  wait: (ms: number, signal: AbortSignal) => Promise<void>,
+) {
+  const sources = new Map<string, Source>();
+  const jobs = new Set<Promise<void>>();
+  async function consume(s: Source, signal: AbortSignal) {
+    for await (const event of watch(s.host.name, signal)) {
+      if (signal.aborted) return;
+      if (event.type === "snapshot") {
+        if (!s.fresh) s.snapshotGeneration = Symbol();
+        s.fresh = true;
+        s.problem = undefined;
+      }
+      if (s.fresh) applyEvent(s.rows, event);
+      changed();
+    }
+  }
+
+  async function watchUntilEnd(s: Source, signal: AbortSignal) {
+    try {
+      await consume(s, signal);
+      return "Taube watch ended";
+    } catch (error) {
+      return error instanceof InvalidEventError
+        ? `Taube watch stopped (invalid event on line ${error.lineNumber})`
+        : "Unable to read Taube watch";
+    }
+  }
+
+  async function follow(s: Source, signal: AbortSignal) {
+    let failures = 0;
+    while (!signal.aborted) {
+      const problem = await watchUntilEnd(s, signal);
+      if (s.fresh) failures = 0;
+      if (signal.aborted) return;
+      s.fresh = false;
+      s.problem = problem;
+      changed();
+      try {
+        await wait(reconnectWait(failures++), signal);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  function update(host: Host) {
+    const s: Source = sources.get(host.name) ?? {
+      host,
+      rows: new Map(),
+      fresh: false,
+    };
+    sources.set(host.name, s);
+    s.host = host;
+    if (host.reachable === false || host.compatible === false) {
+      s.controller?.abort();
+      s.controller = undefined;
+      s.fresh = false;
+    } else if (!s.controller) {
+      s.controller = new AbortController();
+      const job = follow(s, s.controller.signal);
+      jobs.add(job);
+      void job.finally(() => jobs.delete(job));
+    }
+  }
+  return {
+    reconcile(hosts: Host[]) {
+      const names = new Set(hosts.map((h) => h.name));
+      for (const [name, s] of sources)
+        if (!names.has(name)) {
+          s.controller?.abort();
+          sources.delete(name);
+        }
+      hosts.forEach(update);
+      changed();
+    },
+    rows: () => [...sources.values()].flatMap((s) => [...s.rows.values()]),
+    views: () =>
+      [...sources.values()].map((s) => ({ ...s.host, fresh: s.fresh })),
+    fresh: (host = "local") => sources.get(host)?.fresh === true,
+    generation: (host = "local") => sources.get(host)?.snapshotGeneration,
+    localProblem: () => sources.get("local")?.problem,
+    async close() {
+      for (const s of sources.values()) s.controller?.abort();
+      await Promise.all(jobs);
+    },
+  };
+}
+
+export function createHostDiscovery(
+  probe: (signal: AbortSignal) => Promise<Host[]>,
+  reconcile: (hosts: Host[]) => void,
+  signal: AbortSignal,
+) {
+  let pending: Promise<void> | undefined;
+  function refresh() {
+    pending ??= probe(signal)
+      .then((hosts) => {
+        if (!signal.aborted) reconcile(hosts);
+      })
+      .catch(() => {}) // Probe failure keeps the last complete configuration.
+      .finally(() => {
+        pending = undefined;
+      });
+    return pending;
+  }
+  void refresh();
+  const timer = setInterval(refresh, 15_000);
+  return {
+    refresh,
+    async close() {
+      clearInterval(timer);
+      await pending;
+    },
+  };
+}

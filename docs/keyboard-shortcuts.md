@@ -19,6 +19,8 @@ These keys apply to the default preset.
 | Click a group | Fold or unfold it |
 | t | Switch group details between Overview and Compare |
 | w | Switch the list view: all rows, only groups or only single sessions |
+| Alt+h | Cycle configured hosts in the session list (`hostFilter`) |
+| Alt+o | Toggle the host overview (`hostOverview`). Use ↑ / ↓ to scroll |
 | f / h / d / a | Cycle status, harness, dispatcher or caller filters in the list |
 | / | Search IDs, alias, caller, dispatcher, harness, worktree name or branch, group name or member label |
 | c | Clear the filters and the view in the list |

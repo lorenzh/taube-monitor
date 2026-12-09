@@ -34,9 +34,9 @@ If `taube` is on your PATH, the monitor uses it, also when it is older than the 
 
 | Message | Cause | Remedy |
 | --- | --- | --- |
-| `No active sessions` and `No finished sessions` | No Taube session matches the scope yet. `--mine` shows only sessions owned by the calling dispatcher, and `--dispatcher ID` shows one dispatcher | Start `taube-monitor` with no scope flag to show all local dispatchers. Check that `LOSOFT_TAUBE_HOME` names the [Taube home](settings.md#taube-home) that your agents use |
+| `No active sessions` and `No finished sessions` | No Taube session matches the scope yet. `--mine` shows only sessions owned by the calling dispatcher, and `--dispatcher ID` shows one dispatcher | Start `taube-monitor` with no scope flag to show all dispatchers across the configured hosts. Check that `LOSOFT_TAUBE_HOME` names the [Taube home](settings.md#taube-home) that your agents use |
 | `No matching sessions` | A search, a filter or the view hides all sessions of the section | Press `c` in the list to clear the filters and the view |
-| `Taube watch ended` | The Taube watch process exited. The list no longer updates, and replies are refused with `Sending unavailable · the Taube watch ended, so the run status may be out of date` | Quit and start the monitor again |
+| `Taube watch ended` | The source watch exited. Its last rows stay visible and its mutations are disabled until a fresh snapshot arrives | The monitor reconnects automatically. Open the host overview with Alt+o to check reachability, compatibility and watch freshness |
 | `Monitor requires a terminal on stdin and stdout.` | A monitor flag such as `--mine`, `--dispatcher` or `--demo` was used while stdin or stdout was redirected | Run the monitor in a terminal. With redirected streams, use [report mode](reports.md) |
 
 ## Colours, symbols and mouse
