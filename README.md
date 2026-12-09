@@ -133,7 +133,7 @@ Redirecting stdin or stdout with no arguments selects [report mode](docs/reports
 | <a name="export-a-report"></a>[Export a report](docs/reports.md) | Record watch events and make a summary |
 | [Troubleshooting](docs/troubleshooting.md) | Messages with cause and remedy, and the Taube version each feature needs |
 
-For contributors: [Development](docs/development/README.md) (run the demos and tests) and [Releasing](docs/development/releasing.md) (release PRs and publishing).
+For contributors: [Development](docs/development/README.md) (run the demos and tests), [Architecture](docs/development/architecture.md) (modules and data flow) and [Releasing](docs/development/releasing.md) (release PRs and publishing).
 
 ## Project status
 
