@@ -16,7 +16,7 @@ You can also install it globally to run `taube-monitor` directly.
 npm install --global @losoft/taube-monitor
 ```
 
-With no arguments, the monitor shows all local dispatchers when both stdin and
+With no arguments, the monitor shows dispatchers across local and configured remote hosts when both stdin and
 stdout are terminals. If either stream is redirected, it reads stdin and prints
 a [report](reports.md) at end of input. The legacy `--monitor` flag also
 starts the live monitor in a terminal. Use `--mine` for sessions

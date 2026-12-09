@@ -200,7 +200,7 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).not.toContain("requires taube on PATH");
     expect(help.stdout).not.toContain("LOSOFT_TABE_HOME");
     expect(help.stdout).toContain(
-      "session, alias, project, harness, status, model, effort, progress, dispatcher, caller, started, finished, duration, directory",
+      "session, host, alias, project, harness, status, model, effort, progress, dispatcher, caller, started, finished, duration, directory",
     );
     expect(run(["report", flag]).code).toBe(0);
     expect(run(["--monitor", flag]).code).toBe(0);
@@ -286,7 +286,14 @@ async function expectScopedReads(
           canonical: home,
         },
       ];
-  expect(calls).toEqual([...probes, ...reads]);
+  // Discovery and the local watch start independently.
+  expect(calls.filter((call) => call.args[0] === "hosts")).toEqual(
+    blocked ? [] : [{ args: ["hosts", "--json"], canonical: home }],
+  );
+  expect(calls.filter((call) => call.args[0] !== "hosts")).toEqual([
+    ...probes,
+    ...reads,
+  ]);
 }
 
 test.skipIf(process.platform === "win32")(
@@ -299,7 +306,7 @@ test.skipIf(process.platform === "win32")(
       await writeFile(
         watcher,
         `#!/usr/bin/env bun
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const { LOSOFT_TAUBE_HOME: canonical, LOSOFT_TABE_HOME: legacy } = process.env;
 appendFileSync(${JSON.stringify(invocation)}, JSON.stringify({ args, canonical, legacy }) + "\\n");
@@ -314,6 +321,8 @@ if (args[0] === "--print-home") {
   process.exit(0);
 }
 if (args[1] === "turns") {
+  // Keep the fixture open until the independent discovery child logs its argv.
+  while (!readFileSync(${JSON.stringify(invocation)}, "utf8").includes('"hosts"')) await Bun.sleep(5);
   console.log(JSON.stringify({sessionId: args[2], available: true, turns: []}));
 } else {
   console.log(JSON.stringify({type: "snapshot", sessions: []}));

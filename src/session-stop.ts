@@ -4,6 +4,7 @@ import {
   type MonitorSession,
 } from "./dashboard.ts";
 import { isObject } from "./events.ts";
+import { matchesHost } from "./hosts.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
@@ -21,12 +22,13 @@ const messages = {
 };
 
 function stoppable(session: MonitorSession | undefined) {
+  const id = session?.rawId ?? session?.id ?? "";
   return (
     (session?.status === "running" || session?.status === "queued") &&
-    session.id.length > 0 &&
-    !session.id.startsWith("-") &&
-    session.id.trim() === session.id &&
-    clean(session.id) === session.id
+    id.length > 0 &&
+    !id.startsWith("-") &&
+    id.trim() === id &&
+    clean(id) === id
   );
 }
 
@@ -100,6 +102,7 @@ export async function requestSessionStop(
       const receipt: unknown = JSON.parse(output ?? "");
       if (
         isObject(receipt) &&
+        matchesHost(receipt.host, scope.host) &&
         receipt.sessionId === sessionId &&
         receipt.status === "stopping"
       )
@@ -139,8 +142,12 @@ export async function stopGroup(
       .map(async (s) => {
         if (!stoppable(s) || !s.dispatcher) return `${s.id} · invalid run`;
         const result = await request(
-          { kind: "dispatcher", id: s.dispatcher },
-          s.id,
+          {
+            kind: "dispatcher",
+            id: s.dispatcher,
+            ...(s.host && { host: s.host }),
+          },
+          s.rawId ?? s.id,
         );
         return result === "accepted"
           ? undefined
@@ -159,10 +166,16 @@ export function createSessionStop(
   let confirmation: string | undefined;
   let shown = false;
   let notice: string | undefined;
-  let supported = true;
+  const unsupportedHosts = new Set<string>();
 
   function canStop(run: MonitorSession | undefined) {
-    if (!request || !supported || !run || !stoppable(run)) return false;
+    if (
+      !request ||
+      !run ||
+      unsupportedHosts.has(run.host ?? "local") ||
+      !stoppable(run)
+    )
+      return false;
     const state = requests.get(run.id);
     return state !== "sending" && state !== "accepted";
   }
@@ -200,14 +213,13 @@ export function createSessionStop(
       validate();
       if (!request || !shown || confirmation === undefined) return;
       const id = confirmation;
+      const host = selected()?.host ?? "local";
       cancel();
       requests.set(id, "sending");
       void request(id).then((result) => {
         requests.set(id, result);
         if (result === "unsupported") {
-          supported = false;
-          notice = messages.unsupported;
-          cancel();
+          unsupportedHosts.add(host);
         }
         redraw();
       });

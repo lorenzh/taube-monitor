@@ -40,7 +40,11 @@ Install [Taube in your agent](https://github.com/lorenzh/taube#install-in-your-a
 npx @losoft/taube-monitor
 ```
 
-The monitor shows all local Taube sessions. Use `--mine` to show only sessions from the calling dispatcher (the identity that owns the runs), or `--dispatcher ID` for one dispatcher. An empty list means that no Taube session matches the scope yet.
+The monitor starts the local watch immediately and adds a watch for each configured remote Taube host. Use `--mine` to show only sessions from the calling dispatcher (the identity that owns the runs), or `--dispatcher ID` for one dispatcher. An empty list means that no Taube session matches the scope yet.
+
+With remote hosts configured, the automatic layout shows a **Host** column. Press **Alt+h** to cycle the host filter and **Alt+o** for the host overview. The overview shows reachability, protocol compatibility, watch freshness, description, labels, used and free slots, load per core and free memory in bytes. An unlimited slot pool shows **unbounded**. Missing telemetry shows **unknown**.
+
+The monitor refreshes `taube hosts --json` every 15 seconds. If discovery fails, it keeps the last host list. When a watch disconnects, its rows remain visible and mutations wait for a fresh snapshot. Other hosts continue updating. Details, replies, interrupts and stops use the selected session’s host and dispatcher scope.
 
 To run `taube-monitor` directly, install it globally.
 

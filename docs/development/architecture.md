@@ -30,6 +30,7 @@ reads Taube's session records from disk.
 
 | Module | Owns |
 | --- | --- |
+| `src/hosts.ts` | Host discovery, source identity, snapshots, reconnects and host telemetry. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. Its session type is derived from `@losoft/taube/contract`, with string values widened for other Taube versions. |
 | `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also links runs of one conversation and holds the sample transcripts of the demo. |
 | `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
@@ -93,9 +94,9 @@ command.
 1. `src/cli.ts` selects monitor mode and calls `runMonitor` in
    `src/monitor.ts`.
 2. `runMonitor` starts `taube sessions watch` with `--all`, `--mine` or
-   `--dispatcher ID` as a child process.
+   `--dispatcher ID` locally and for each configured remote host.
 3. `readEvents` in `src/events.ts` parses each stdout line. A `snapshot`
-   replaces the session map. A `status` event adds or updates one session.
+   replaces that host’s session map. A `status` event adds or updates one session.
    The monitor skips other event types. Report mode rejects them.
 4. `projectSession` in `src/monitor.ts` copies the fields the monitor shows
    from each record and strips terminal control characters from them.

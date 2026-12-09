@@ -1,6 +1,7 @@
 import type { Key } from "node:readline";
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject } from "./events.ts";
+import { hostArgs, matchesHost, scopedId } from "./hosts.ts";
 import { createReplyInput, draftRows } from "./reply-input.ts";
 import {
   type ActorState,
@@ -59,7 +60,10 @@ export function replyAvailability(
     return { reason: "Reply unavailable · no ACP ID recorded" };
   if (!session.dispatcher)
     return { reason: "Reply unavailable · no dispatcher recorded" };
-  if (!safeArgument(session.id) || !safeArgument(session.dispatcher))
+  if (
+    !safeArgument(session.rawId ?? session.id) ||
+    !safeArgument(session.dispatcher)
+  )
     return { reason: "Reply unavailable · invalid session record" };
   // A new run would inherit caller mode with the monitor as its caller.
   // Taube rejects a changed mode for a running session.
@@ -72,24 +76,33 @@ export function replyArgs(session: MonitorSession, deny: boolean) {
   return [
     "dispatch",
     "--session",
-    session.id,
+    session.rawId ?? session.id,
     "--dispatcher",
     session.dispatcher ?? "",
     "--detach",
     "--output",
     "json",
+    ...hostArgs(session.host),
     ...(deny ? ["--permission-mode", "deny"] : []),
   ];
 }
 
-export function parseReceipt(output: string): ReplyReceipt | undefined {
+export function parseReceipt(
+  output: string,
+  host?: string,
+): ReplyReceipt | undefined {
   let value: unknown;
   try {
     value = JSON.parse(output);
   } catch {
     return;
   }
-  if (!isObject(value) || typeof value.sessionId !== "string") return;
+  if (
+    !isObject(value) ||
+    !matchesHost(value.host, host) ||
+    typeof value.sessionId !== "string"
+  )
+    return;
   const { sessionId, status, messageId } = value;
   if (!sessionId) return;
   if (status === "registered") return { status, sessionId };
@@ -127,7 +140,7 @@ export async function requestReply(
   const { exit, stdout, stderr } = run;
   if (exit !== 0) return { error: replyError(stdout, stderr, exit) };
   return (
-    parseReceipt(stdout) ?? {
+    parseReceipt(stdout, session.host) ?? {
       error: "Taube returned an invalid reply receipt.",
     }
   );
@@ -302,19 +315,23 @@ export function createSessionReply(options: {
       error = result.error;
       return;
     }
+    const id =
+      session.rawId && session.host
+        ? scopedId(session.host, result.sessionId)
+        : result.sessionId;
     const messageId = result.status === "queued" ? result.messageId : undefined;
     // Without a message ID, the turn stream alone shows the delivery. A
     // reply is never matched by its text.
     if (result.status === "registered" || messageId)
       replies.push({
-        sessionIds: [session.id, result.sessionId],
-        sessionId: result.sessionId,
+        sessionIds: [session.id, id],
+        sessionId: id,
         messageId,
         prompt,
         queuedAt: new Date().toISOString(),
       });
     notice = {
-      sessionIds: [session.id, result.sessionId],
+      sessionIds: [session.id, id],
       text: receiptNotice(result),
     };
     close();
@@ -340,11 +357,15 @@ export function createSessionReply(options: {
       error = forcedStopNotice;
       return;
     }
-    const sessionIds = [plan.sessionId, result.sessionId];
+    const id =
+      plan.rawId && plan.host
+        ? scopedId(plan.host, result.sessionId)
+        : result.sessionId;
+    const sessionIds = [plan.sessionId, id];
     if (result.status === "queued")
       replies.push({
         sessionIds,
-        sessionId: result.sessionId,
+        sessionId: id,
         messageId: result.messageId,
         prompt,
         queuedAt: new Date().toISOString(),
@@ -523,7 +544,10 @@ export function createSessionReply(options: {
       const session = options.selected();
       if (view.kind === "ready")
         replies = replies.filter(
-          (reply) => !settled(reply, view, options.find),
+          (reply) =>
+            !session ||
+            !sameConversation(session, reply.sessionIds) ||
+            !settled(reply, view, options.find),
         );
       const shown = session
         ? replies.filter((reply) => sameConversation(session, reply.sessionIds))

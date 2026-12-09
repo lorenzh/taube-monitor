@@ -1,6 +1,5 @@
 import { constants } from "node:os";
 import type { Key } from "node:readline";
-import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import type { MonitorSession, WorktreeChanges } from "./dashboard.ts";
 import {
@@ -10,13 +9,14 @@ import {
   overlayDialog,
   stopConfirmation,
 } from "./dialog.ts";
+import { applyEvent, isObject, readEvents, type Session } from "./events.ts";
 import {
-  applyEvent,
-  InvalidEventError,
-  isObject,
-  readEvents,
-  type Session,
-} from "./events.ts";
+  createHostDiscovery,
+  createHostSources,
+  matchesHost,
+  parseHosts,
+  scopeSession,
+} from "./hosts.ts";
 import {
   defaultBindings,
   keyId,
@@ -655,8 +655,37 @@ export async function runMonitor(
   let entered = false;
   let source = "Connecting to Taube";
   let watchFailed = false;
-  let child: ReturnType<typeof spawnWatch> | undefined;
-  let stream: Readable | undefined;
+  let discovery: ReturnType<typeof createHostDiscovery> | undefined;
+  const live = createHostSources(
+    (host, signal) => watchSource(scope as WatchScope, env, host, signal),
+    () => {
+      const rows = live.rows();
+      sessions.clear();
+      for (const row of rows) sessions.set(row.id, row);
+      snapshot = rows;
+      const problem = live.localProblem();
+      watchFailed = !!problem;
+      const hosts = live.views();
+      if (scope.kind !== "demo") {
+        const staleNames = hosts
+          .filter((h) => !h.fresh && h.name !== "local")
+          .map((h) => h.name);
+        source =
+          problem ??
+          (live.fresh() ? liveLabels[scope.kind] : "Connecting to Taube");
+        if (staleNames.length) source += ` · Stale: ${staleNames.join(", ")}`;
+      }
+      dashboard.setHosts(hosts);
+      sessionStop.validate();
+      redraw();
+    },
+    (ms, signal) => delay(ms, undefined, { signal }),
+  );
+  function stale(run?: MonitorSession) {
+    return (
+      abort.signal.aborted || (scope.kind !== "demo" && !live.fresh(run?.host))
+    );
+  }
   let drawPending: ReturnType<typeof setImmediate> | undefined;
   let exitStatus = 0;
   let failure: string | undefined;
@@ -666,14 +695,27 @@ export async function runMonitor(
   async function requestStop(id: string) {
     const group = dashboard.inspectedGroup();
     if (scope.kind === "demo") return "failed" as const;
-    if (!group || group.key !== id) return requestSessionStop(scope, id, env);
+    if (!group || group.key !== id) {
+      const run = sessions.get(id);
+      if (!run || stale(run)) return "failed" as const;
+      return requestSessionStop(
+        { ...scope, host: run.host },
+        run.rawId ?? run.id,
+        env,
+      );
+    }
     try {
       const dispatcher = group.summary.dispatcher;
       if (!dispatcher) return "failed" as const;
+      const generation = live.generation(group.summary.host);
       const message = await stopGroup(
         id,
-        () => freshGroupSnapshot(dispatcher, env),
-        (owner, run) => requestSessionStop(owner, run, env),
+        () => freshGroupSnapshot(dispatcher, env, group.summary.host),
+        (owner, run) =>
+          stale(group.summary) ||
+          generation !== live.generation(group.summary.host)
+            ? Promise.resolve("failed")
+            : requestSessionStop(owner, run, env),
       );
       return { message };
     } catch {
@@ -682,12 +724,15 @@ export async function runMonitor(
   }
   const sessionStop = createSessionStop(
     () => {
-      if (watchFailed || dashboard.isHelping() || dashboard.isSearching())
-        return;
+      if (dashboard.isHelping() || dashboard.isSearching()) return;
       const group = dashboard.inspectedGroup();
-      if (group) return groupStopReason(group) ? undefined : group.summary;
+      if (group)
+        return stale(group.summary) || groupStopReason(group)
+          ? undefined
+          : group.summary;
       snapshot ??= [...sessions.values()];
-      return latestStopRun(dashboard.selectedSessionId(), snapshot);
+      const selected = latestStopRun(dashboard.selectedSessionId(), snapshot);
+      return stale(selected) ? undefined : selected;
     },
     scope.kind === "demo" ? undefined : requestStop,
     redraw,
@@ -703,7 +748,7 @@ export async function runMonitor(
       latestReplyRun(dashboard.inspectedSession(), currentSnapshot()),
     find: (id) => sessions.get(id),
     request: replyRequest(scope, env),
-    stale: () => (watchFailed ? staleWatch : undefined),
+    stale: () => (stale(dashboard.inspectedSession()) ? staleWatch : undefined),
     // Read on each use: Taube may still be identifying the monitor.
     get actor() {
       return actor();
@@ -713,11 +758,11 @@ export async function runMonitor(
   });
   const stopControls = {
     canStop: (run: MonitorSession | undefined) =>
-      !watchFailed && !groupDisabled(run) && sessionStop.canStop(run),
+      !stale(run) && !groupDisabled(run) && sessionStop.canStop(run),
     message: (run: MonitorSession | undefined) =>
       reply.message(run) || groupDisabled(run) || sessionStop.message(run),
     canInterrupt: (run: MonitorSession | undefined) =>
-      !watchFailed && !("reason" in interruptAvailability(run, actor())),
+      !stale(run) && !("reason" in interruptAvailability(run, actor())),
   };
   function groupDisabled(run?: MonitorSession) {
     const group = dashboard.inspectedGroup();
@@ -728,7 +773,8 @@ export async function runMonitor(
   function syncInspector() {
     const id = dashboard.inspectedSessionId();
     snapshot ??= [...sessions.values()];
-    turns.inspect(id === undefined ? undefined : sessions.get(id), snapshot);
+    const run = id === undefined ? undefined : sessions.get(id);
+    turns.inspect(stale(run) ? undefined : run, snapshot);
   }
 
   // Draw the open interrupt confirmation over the frame.
@@ -764,7 +810,10 @@ export async function runMonitor(
           groupReaders.views(),
           reply.isOpen ? reply : undefined,
         );
-        void groupReaders.sync(dashboard.groupReaders(), snapshot);
+        void groupReaders.sync(
+          dashboard.groupReaders().filter(({ session }) => !stale(session)),
+          snapshot,
+        );
         if (editor) {
           editorBounds = dialogBounds(stdout.columns, stdout.rows, 68, 15);
           const dialog = editor.render(editorBounds.width, editorBounds.height);
@@ -778,7 +827,9 @@ export async function runMonitor(
             frame,
             stdout.columns,
             stdout.rows,
-            dashboard.inspectedGroup()?.name ?? sessionStop.confirmation,
+            dashboard.inspectedGroup()?.name ??
+              sessions.get(sessionStop.confirmation)?.rawId ??
+              sessionStop.confirmation,
             !!dashboard.inspectedGroup(),
           );
           frame = dialog.frame;
@@ -997,44 +1048,25 @@ export async function runMonitor(
     stop();
   }
 
-  function watchEnded() {
-    source = "Taube watch ended";
-    watchFailed = true;
-  }
-
-  function updateSessions(
-    event: Parameters<typeof applyEvent<MonitorSession>>[1],
-    liveLabel: string | undefined,
-  ) {
-    applyEvent(sessions, event);
-    snapshot = undefined;
-    sessionStop.validate();
-    if (liveLabel && !watchFailed) source = liveLabel;
-    redraw();
-  }
-
-  async function consume(input: AsyncIterable<Uint8Array>, liveLabel?: string) {
+  async function playDemo() {
     try {
-      for await (const event of readEvents(input, projectSession, {
-        unknownTypes: "skip",
-      })) {
-        if (abort.signal.aborted) return;
-        updateSessions(event, liveLabel);
+      for await (const event of readEvents(
+        sampleEvents(abort.signal),
+        projectSession,
+        { unknownTypes: "skip" },
+      )) {
+        applyEvent(sessions, event);
+        snapshot = undefined;
+        redraw();
       }
-      if (abort.signal.aborted) return;
-      if (liveLabel) watchEnded();
-      else source = "Offline · playback finished";
-    } catch (error) {
-      if (abort.signal.aborted) return;
-      source =
-        error instanceof InvalidEventError
-          ? `Taube watch stopped (invalid event on line ${error.lineNumber})`
-          : "Unable to read Taube watch";
-      watchFailed = true;
-      child?.kill();
+      source = "Offline · playback finished";
+      redraw();
+    } catch {
+      if (!abort.signal.aborted) {
+        failure = "Unable to read sample sessions.";
+        stop();
+      }
     }
-    sessionStop.validate();
-    redraw();
   }
 
   function onResize() {
@@ -1046,26 +1078,16 @@ export async function runMonitor(
   function startSource() {
     if (scope.kind === "demo") {
       source = "Offline · sample sessions";
-      void consume(sampleEvents(abort.signal));
+      dashboard.setHosts([{ name: "local", fresh: true }]);
+      void playDemo();
       return;
     }
-    try {
-      child = spawnWatch(scope, env);
-      // Bun's subprocess stream type omits its Bun-specific helper methods.
-      stream = Readable.fromWeb(
-        child.stdout as unknown as Parameters<typeof Readable.fromWeb>[0],
-      );
-      void child.exited.then(() => {
-        if (abort.signal.aborted || watchFailed) return;
-        watchEnded();
-        sessionStop.validate();
-        redraw();
-      });
-      void consume(stream, liveLabels[scope.kind]);
-    } catch {
-      failure = "Unable to start Taube watch. Check that taube is installed.";
-      stop();
-    }
+    live.reconcile([{ name: "local" }]);
+    discovery = createHostDiscovery(
+      (signal) => discoverHosts(env, signal),
+      live.reconcile,
+      abort.signal,
+    );
   }
 
   function enterTerminal() {
@@ -1118,11 +1140,7 @@ export async function runMonitor(
     } finally {
       leaveTerminal();
       await Promise.all([turnsClosed, groupReaders.sync([], []), settingsIO]);
-      if (child) {
-        stream?.destroy();
-        if (child.exitCode === null && child.signalCode === null)
-          await stopWatcher(child);
-      }
+      await Promise.all([live.close(), discovery?.close()]);
       for (const signal of signals) process.off(signal, onSignal);
       stdin.off("error", onTerminalError);
       stdout.off("error", onTerminalError);
@@ -1182,16 +1200,68 @@ function spawnWatch(scope: WatchScope, env: ReturnType<typeof taubeCliEnv>) {
   });
 }
 
+async function discoverHosts(
+  env: ReturnType<typeof taubeCliEnv>,
+  signal: AbortSignal,
+) {
+  const child = Bun.spawn(taubeCommand(["hosts", "--json"], env), {
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    signal,
+    timeout: 10000,
+    killSignal: "SIGKILL",
+  });
+  const [output, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    child.exited,
+  ]);
+  if (code !== 0) throw new Error("Host discovery failed");
+  return parseHosts(output);
+}
+
+export async function* sourceEvents(
+  input: AsyncIterable<Uint8Array>,
+  host: string,
+) {
+  yield* readEvents(
+    input,
+    (session, record) => {
+      if (!matchesHost(record.host, host))
+        throw new Error("Conflicting session host");
+      return scopeSession(host, projectSession(session, record));
+    },
+    { host, unknownTypes: "skip" },
+  );
+}
+
+async function* watchSource(
+  scope: WatchScope,
+  env: ReturnType<typeof taubeCliEnv>,
+  host: string,
+  signal: AbortSignal,
+) {
+  const watcher = spawnWatch({ ...scope, host }, env);
+  const kill = () => watcher.kill("SIGKILL");
+  signal.addEventListener("abort", kill, { once: true });
+  try {
+    yield* sourceEvents(watcher.stdout, host);
+  } finally {
+    signal.removeEventListener("abort", kill);
+    await stopWatcher(watcher);
+  }
+}
+
 async function freshGroupSnapshot(
   dispatcher: string,
   env: ReturnType<typeof taubeCliEnv>,
+  host = "local",
 ) {
-  const watcher = spawnWatch({ kind: "dispatcher", id: dispatcher }, env);
+  const watcher = spawnWatch({ kind: "dispatcher", id: dispatcher, host }, env);
   const timeout = setTimeout(() => watcher.kill("SIGKILL"), 10000);
   try {
-    for await (const event of readEvents(watcher.stdout, projectSession, {
-      unknownTypes: "skip",
-    })) {
+    for await (const event of sourceEvents(watcher.stdout, host)) {
       if (event.type === "snapshot") return event.sessions;
     }
     throw new Error("Missing session snapshot");

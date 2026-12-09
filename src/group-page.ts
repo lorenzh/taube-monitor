@@ -36,7 +36,7 @@ const marks: Record<string, string> = {
   interrupted: "–",
   queued: queuedMark,
 };
-const label = (s: MonitorSession) => clean(s.group?.label ?? s.id);
+const label = (s: MonitorSession) => clean(s.group?.label ?? s.rawId ?? s.id);
 const model = (s: MonitorSession) => clean(s.confirmedModel ?? "—");
 const mark = (s: MonitorSession) => marks[s.status] ?? "?";
 const status = (s: MonitorSession) => `${mark(s)} ${clean(s.status)}`;
@@ -151,7 +151,7 @@ function preview(s: MonitorSession, views: Views, width: number) {
   const lines = [
     sectionRule(label(s), "", width),
     pair(
-      `Session ${s.acpSessionId ?? s.id} · confirmed ${model(s)}`,
+      `Session ${s.acpSessionId ?? s.rawId ?? s.id} · confirmed ${model(s)}`,
       `Now  ${s.status === "running" ? (data.now ?? "—") : "—"}`,
     ),
     pair(location, `Last ${firstLine(data.answer)}`),

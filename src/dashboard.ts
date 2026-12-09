@@ -9,6 +9,7 @@ import type {
 import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, type Session, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
+import { type HostView, overviewLines } from "./hosts.ts";
 import { interruptMark, interruptSummary } from "./interrupt-display.ts";
 import { formatJson, formatJsonFences } from "./json-presentation.ts";
 import {
@@ -88,6 +89,8 @@ export type WorktreeChanges = WireWorktreeChanges;
 export type GroupMembership = Group;
 
 export type MonitorSession = Session & {
+  // Live watches use (host, rawId) as id; CLI commands and details use rawId.
+  rawId?: string;
   acpSessionId?: string;
   resumedFromSessionId?: string;
   conversationRunIds?: string[];
@@ -514,7 +517,7 @@ function nameText(
     return `${fold} ${marks.group} ${clean(row.group?.name ?? "")}`;
   }
   if (row?.kind === "member")
-    return `    ${clean(session.group?.label ?? session.id)}`;
+    return `    ${clean(session.group?.label ?? session.rawId ?? session.id)}`;
   const id = clean(session.acpSessionId ?? "—");
   const alias = withAlias && clean(session.requestId ?? "");
   const available = cells - 2; // Single-row indentation.
@@ -567,7 +570,7 @@ function matchesSearch(session: MonitorSession, needle: string) {
   if (!needle) return true;
   const tree = session.worktree;
   return [
-    session.id,
+    session.rawId ?? session.id,
     ...(session.conversationRunIds ?? []),
     session.acpSessionId,
     session.requestId,
@@ -587,6 +590,7 @@ function matchesSearch(session: MonitorSession, needle: string) {
 }
 
 const minimumWidths = {
+  host: 7,
   started: 7,
   finished: 8,
   duration: 8,
@@ -657,12 +661,14 @@ function groupedPriority(width: number): ColumnSize[] {
   ];
 }
 
-type ListFeatures = { worktrees: boolean; groups: boolean };
+type ListFeatures = { hosts?: boolean; worktrees: boolean; groups: boolean };
 
 function automaticPriority(width: number, features: ListFeatures) {
-  return features.groups
+  const sizes = features.groups
     ? groupedPriority(width)
     : defaultPriority(width, features.worktrees);
+  if (features.hosts) sizes.splice(1, 0, ["host", 7]);
+  return sizes;
 }
 
 function reserveColumnSpace(
@@ -830,6 +836,12 @@ function sessionColumn(
     return widthOf(full) <= cells ? full : timestamps.display(stamp);
   };
   switch (name) {
+    case "host":
+      return {
+        ...column,
+        title: "Host",
+        value: (s) => clean(s.host ?? "local"),
+      };
     case "started":
       return {
         ...column,
@@ -1545,7 +1557,8 @@ function detailMetadata(
 ) {
   const identity = [
     ["ACP session", session.acpSessionId ?? "—", "title"],
-    ["Taube ID", session.id],
+    ["Taube ID", session.rawId ?? session.id],
+    ["Host", session.host],
     ["Alias", session.requestId],
     ["Group", membershipText(session)],
   ] as const;
@@ -1865,6 +1878,10 @@ export function createDashboard(
   let dateColumns:
     | { sessions: ListRow[]; day: number; show: boolean }
     | undefined;
+  let hosts: HostView[] = [];
+  let overview = false;
+  let hostScroll = 0;
+  let host: string | undefined;
   let statusIndex = 0;
   let viewIndex = 0;
   // Fold choices by group key. Without a choice, active groups stay open.
@@ -1941,6 +1958,7 @@ export function createDashboard(
   // list filter, so it can differ from the selected row.
   let steppedMember: string | undefined;
   function currentSession() {
+    if (overview) return;
     if (groupPage) return details ? groupPage.session() : undefined;
     const stepped = details ? memberById(steppedMember) : undefined;
     if (stepped) return stepped;
@@ -2055,6 +2073,7 @@ export function createDashboard(
       statusIndex ||
         viewIndex ||
         query ||
+        host !== undefined ||
         harness !== undefined ||
         dispatcher !== undefined ||
         caller !== undefined,
@@ -2069,6 +2088,7 @@ export function createDashboard(
         (status === "worktree"
           ? s.worktree !== undefined
           : s.status === status)) &&
+      (host === undefined || (s.host ?? "local") === host) &&
       (harness === undefined || s.target === harness) &&
       (dispatcher === undefined || s.dispatcher === dispatcher) &&
       (caller === undefined || callerName(s) === caller) &&
@@ -2329,6 +2349,7 @@ export function createDashboard(
     switch (key) {
       case "c":
         statusIndex = 0;
+        host = undefined;
         harness = undefined;
         dispatcher = undefined;
         caller = undefined;
@@ -2341,6 +2362,13 @@ export function createDashboard(
       case "f":
         statusIndex = (statusIndex + 1) % statusFilters.length;
         break;
+      case "hostFilter": {
+        const names = hosts.length
+          ? hosts.map((h) => h.name)
+          : [...new Set(ordered.map((s) => s.host ?? "local"))];
+        host = names[names.indexOf(host ?? "") + 1];
+        break;
+      }
       case "h":
         harness = cycle((s) => s.target, harness);
         break;
@@ -2405,6 +2433,19 @@ export function createDashboard(
     return true;
   }
 
+  function hostKey(key: string) {
+    if (key === "hostOverview") {
+      overview = !overview;
+      hostScroll = 0;
+      return true;
+    }
+    if (!overview) return false;
+    if (key === "escape" || key === "left") overview = false;
+    if (key === "up") hostScroll--;
+    if (key === "down") hostScroll++;
+    return true;
+  }
+
   function key(key: string) {
     if (overlayKey(key)) return;
     if (beforeSearch) return searchKey(key, beforeSearch);
@@ -2412,7 +2453,7 @@ export function createDashboard(
       help = createKeyboardHelp();
       return;
     }
-    if (groupKeypress(key)) return;
+    if (hostKey(key) || groupKeypress(key)) return;
     if (verticalKey(key) || jumpKey(key) || detailKey(key) || foldKey(key))
       return;
     viewKey(key);
@@ -2510,7 +2551,7 @@ export function createDashboard(
   }
 
   function mouse(event: MonitorMouseEvent) {
-    if (options.mouseEnabled === false) return;
+    if (options.mouseEnabled === false || overview) return;
     if (permission) return permissionMouse(event);
     if (help) {
       if (help.mouse(event)) help = undefined;
@@ -2533,6 +2574,9 @@ export function createDashboard(
         .sort(sessionOrder);
       features = {
         worktrees: ordered.some((session) => session.worktree !== undefined),
+        hosts:
+          hosts.some((h) => h.name !== "local") ||
+          ordered.some((s) => s.host && s.host !== "local"),
         groups: entries.some((entry) => entry.kind === "group"),
       };
       if (groupPage) {
@@ -2587,6 +2631,7 @@ export function createDashboard(
 
   function filterEntries() {
     const entries: [string, string][] = [];
+    if (host !== undefined) entries.push(["Host", clean(host)]);
     if (statusIndex) entries.push(["Status", statusFilters[statusIndex]]);
     if (harness !== undefined) entries.push(["Harness", harness]);
     if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
@@ -3016,6 +3061,22 @@ export function createDashboard(
     return lines.map((line) => pad(line, width)).join("\n");
   }
 
+  function hostFrame(width: number, height: number) {
+    const lines = overviewLines(hosts, width);
+    const capacity = Math.max(0, height - 2);
+    hostScroll = Math.max(0, Math.min(hostScroll, lines.length - capacity));
+    const visible = [
+      "Host overview",
+      ...lines.slice(hostScroll, hostScroll + capacity),
+    ];
+    while (visible.length < height - 1) visible.push("");
+    visible.push("↑↓ Scroll   Esc Back");
+    return visible
+      .slice(0, height)
+      .map((line) => pad(clip(line, width), width))
+      .join("\n");
+  }
+
   let groupViews: ReadonlyMap<string, Transcript> = new Map();
   function render(
     sessions: MonitorSession[],
@@ -3045,14 +3106,16 @@ export function createDashboard(
         pad(searchPrompt(query, width, guide.primary("search")), width),
         "title",
       );
-    const background = drawBackground(
-      dashboardFrame(width, height),
-      source,
-      now,
-      transcript,
-      stopControls,
-      reply,
-    );
+    const background = overview
+      ? hostFrame(width, height)
+      : drawBackground(
+          dashboardFrame(width, height),
+          source,
+          now,
+          transcript,
+          stopControls,
+          reply,
+        );
     if (showHelp && permission) {
       const dialog = permissionDialog(
         background,
@@ -3074,6 +3137,11 @@ export function createDashboard(
 
   return {
     render,
+    setHosts(next: HostView[]) {
+      hosts = next;
+      if (host && !next.some((h) => h.name === host)) host = undefined;
+      previousSnapshot = undefined;
+    },
     configure,
     key,
     mouse,
@@ -3084,7 +3152,7 @@ export function createDashboard(
     inspectedSessionId,
     inspectedSession: () =>
       details && !beforeSearch ? currentSession() : undefined,
-    inspectedGroup: () => (details ? undefined : groupPage?.group),
-    groupReaders: () => (details ? [] : (groupPage?.readers ?? [])),
+    inspectedGroup: () => (details || overview ? undefined : groupPage?.group),
+    groupReaders: () => (details || overview ? [] : (groupPage?.readers ?? [])),
   };
 }

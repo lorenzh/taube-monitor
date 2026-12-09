@@ -3,6 +3,7 @@
 import type { Key } from "node:readline";
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject } from "./events.ts";
+import { hostArgs, matchesHost } from "./hosts.ts";
 import { runWithPrompt, safeArgument } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { oneLine } from "./terminal-chrome.ts";
@@ -78,6 +79,8 @@ export function createInterruptActor(
 }
 
 export type InterruptPlan = {
+  host?: string;
+  rawId?: string;
   sessionId: string;
   // The recorded owner, or null when Taube recorded none.
   owner: string | null;
@@ -97,7 +100,7 @@ function recordProblem(session: MonitorSession) {
     return "Interrupt unavailable · unknown status";
   if (!session.acpSessionId)
     return "Interrupt unavailable · no ACP ID recorded";
-  if (!safeArgument(session.id))
+  if (!safeArgument(session.rawId ?? session.id))
     return "Interrupt unavailable · invalid session record";
 }
 
@@ -115,6 +118,8 @@ export function interruptAvailability(
   const owner = session.dispatcher ?? null;
   return {
     sessionId: session.id,
+    ...(session.host && { host: session.host }),
+    ...(session.rawId && { rawId: session.rawId }),
     owner,
     force: owner === null || owner !== actor.dispatcher,
   };
@@ -130,10 +135,12 @@ export function interruptArgs(scope: WatchScope, plan: InterruptPlan) {
   return [
     "sessions",
     "send",
-    plan.sessionId,
+    plan.rawId ?? plan.sessionId,
     "--interrupt",
     // A run without an owner is in no dispatcher scope.
-    ...(plan.owner === null ? ["--all"] : scopeArgs(scope)),
+    ...(plan.owner === null
+      ? ["--all", ...hostArgs(plan.host)]
+      : scopeArgs({ ...scope, host: plan.host })),
     ...(plan.force ? ["--force"] : []),
   ];
 }
@@ -178,10 +185,14 @@ export function parseInterrupt(
   stdout: string,
   stderr: string,
   exit: number,
+  host?: string,
 ): InterruptResult {
   try {
     const value: unknown = JSON.parse(stdout.trim());
-    const result = isObject(value) ? receipt(value) : undefined;
+    const result =
+      isObject(value) && matchesHost(value.host, host)
+        ? receipt(value)
+        : undefined;
     if (result) return result;
   } catch {}
   if (/unknown option '--interrupt'/i.test(stderr))
@@ -215,7 +226,7 @@ export async function requestInterrupt(
     60_000,
   );
   if (!run) return { error: "Unable to start Taube." };
-  return parseInterrupt(run.stdout, run.stderr, run.exit);
+  return parseInterrupt(run.stdout, run.stderr, run.exit, plan.host);
 }
 
 type Step = "cancel" | "force";
@@ -225,7 +236,7 @@ function dialogText(plan: InterruptPlan, step: Step) {
     return {
       title: "Interrupt running turn?",
       lines: [
-        plan.sessionId,
+        plan.rawId ?? plan.sessionId,
         "The running turn will be cancelled. Your message runs next.",
         ...(plan.force ? [ownershipText(plan)] : []),
       ],
@@ -234,7 +245,7 @@ function dialogText(plan: InterruptPlan, step: Step) {
   return {
     title: "Interrupt with --force?",
     lines: [
-      plan.sessionId,
+      plan.rawId ?? plan.sessionId,
       ownershipText(plan),
       plan.owner === null
         ? "Taube recorded no owner for this run."

@@ -7,17 +7,21 @@ import type {
 import type { MonitorSession } from "./dashboard.ts";
 import { isObject, type Loose, type Session, statuses } from "./events.ts";
 import type { MemberReader } from "./group-page.ts";
+import { hostArgs, matchesHost } from "./hosts.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
-export type WatchScope =
+export type WatchScope = (
   | { kind: "all" | "mine" }
-  | { kind: "dispatcher"; id: string };
+  | { kind: "dispatcher"; id: string }
+) & { host?: string };
 
 export function scopeArgs(scope: WatchScope) {
-  return scope.kind === "dispatcher"
-    ? ["--dispatcher", scope.id]
-    : [`--${scope.kind}`];
+  const args =
+    scope.kind === "dispatcher"
+      ? ["--dispatcher", scope.id]
+      : [`--${scope.kind}`];
+  return [...args, ...hostArgs(scope.host)];
 }
 
 type Kind<Type extends WireEvent["type"]> = Extract<WireEvent, { type: Type }>;
@@ -224,10 +228,15 @@ function isDelivery(value: unknown): value is Delivery {
   );
 }
 
-function parseSnapshot(line: string, sessionId: string): Transcript {
+function parseSnapshot(
+  line: string,
+  sessionId: string,
+  host?: string,
+): Transcript {
   const value: unknown = JSON.parse(line);
   if (
     !isObject(value) ||
+    !matchesHost(value.host, host) ||
     value.sessionId !== sessionId ||
     typeof value.available !== "boolean" ||
     !normalizeEvents(value, "runEvents") ||
@@ -331,6 +340,7 @@ async function predatesTimeline(spawn: typeof spawnTurns, signal: AbortSignal) {
 }
 
 async function readSnapshots(
+  host: string | undefined,
   stdout: ReadableStream<Uint8Array<ArrayBuffer>>,
   sessionId: string,
   signal: AbortSignal,
@@ -346,7 +356,7 @@ async function readSnapshots(
         oldCli = true;
         break;
       }
-      publish(parseSnapshot(line, sessionId));
+      publish(parseSnapshot(line, sessionId, host));
       received = true;
     }
   } catch {
@@ -382,6 +392,7 @@ async function watchTurns(
   signal.addEventListener("abort", stop, { once: true });
   const diagnostic = outputPrefix(child.stderr).catch(() => "");
   const { received, invalid, oldCli } = await readSnapshots(
+    scope.host,
     child.stdout,
     sessionId,
     signal,
@@ -760,6 +771,9 @@ export function createTurnReader(
       return;
     }
     const sessionId = session.id;
+    const records = new Map(
+      (sessions ?? [session]).map((run) => [run.id, run]),
+    );
     const current = new AbortController();
     controller = current;
     view = { sessionId, kind: "loading" };
@@ -786,10 +800,10 @@ export function createTurnReader(
         if (current.signal.aborted) return;
         try {
           await watchTurns(
-            scope,
-            id,
+            { ...scope, host: session.host },
+            records.get(id)?.rawId ?? id,
             current.signal,
-            publish,
+            (snapshot) => publish({ ...snapshot, sessionId: id }),
             spawn,
             live && index === next.ids.length - 1,
           );
