@@ -18,7 +18,7 @@
   "bin": {
     "taube-monitor": "src/cli.ts"
   },
-  "files": ["src/*.ts"],
+  "files": ["src/**/*.ts"],
   "packageManager": "bun@1.4.2",
   "scripts": {
     "demo": "bun src/cli.ts report examples/watch.ndjson",

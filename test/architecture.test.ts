@@ -9,8 +9,9 @@ const text = readFileSync(
 );
 
 test("the architecture overview names every file in src", () => {
-  const missing = readdirSync(join(root, "src"))
-    .map((name) => `src/${name}`)
+  const missing = readdirSync(join(root, "src"), { recursive: true })
+    .map((name) => `src/${String(name).split("\\").join("/")}`)
+    .filter((path) => path.endsWith(".ts"))
     .filter((path) => !text.includes(`\`${path}\``));
   expect(missing).toEqual([]);
 });

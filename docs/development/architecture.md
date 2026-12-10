@@ -11,7 +11,9 @@ Use this page to find the module for a change. The
 [development guide](README.md) explains how to run and test one.
 
 The package ships the TypeScript sources in `src/` and runs them with Bun.
-`package.json` publishes `src/*.ts` only, so `src/` stays one flat directory.
+`package.json` publishes `src/**/*.ts`. New modules go into folders of `src/`
+(see [Code structure](code-structure.md)); older modules still sit directly in
+`src/` and move into folders step by step.
 The Claude Code plugin in `plugins/taube-monitor/` is separate code. It
 imports nothing from `src/`.
 
