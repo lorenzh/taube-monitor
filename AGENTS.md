@@ -22,10 +22,12 @@ Run `bun run check`, `bun test` and `bun run demo` before proposing a change.
 | Usage, settings, plugin | `README.md` |
 | Development guide, live Taube runs, testing, conventions | `docs/development/README.md` |
 | Modules, data flow, design folders | `docs/development/architecture.md` |
+| Code structure rules | `docs/development/code-structure.md` |
 | Release, title check, publishing | `docs/development/releasing.md` |
 | Security policy | `SECURITY.md` |
 
 ## Key Conventions
+- Follow `docs/development/code-structure.md`: new modules go into a folder of `src/`, stay small, keep state apart from rendering, reuse `src/shared/`, and carry comments. `bun run check` enforces most of it; never add a file to the legacy exception lists in `biome.json`.
 - Write TypeScript: CLI in `src/` with tests in `test/`; Claude Code plugin hooks in `plugins/taube-monitor/hooks/` with tests beside them.
 - Follow the [Taube compatibility policy](docs/development/README.md#taube-compatibility-policy) for watch and turn stream changes.
 - Use synthetic sessions in fixtures, examples and previews; never real exports or transcripts.

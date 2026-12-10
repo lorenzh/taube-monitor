@@ -299,7 +299,9 @@ Biome and TypeScript check formatting, lint rules and types through
   function; do not suppress the rule. See the
   [contribution guide](../../CONTRIBUTING.md#develop-and-check-your-change).
 - A `biome-ignore` comment names its rule and gives a reason.
-- Keep `src/` flat. The package publishes `src/*.ts` and nothing below it.
+- Follow the [code structure rules](code-structure.md): folders and their
+  imports, module and function size, state apart from rendering, reuse
+  through `src/shared/`, and comments. The package publishes `src/**/*.ts`.
 - Import local modules in `src/` with the `.ts` ending.
 - Add no runtime dependency. `src/` imports only Node built-ins, Bun globals
   and its own modules. `@losoft/taube` is the one dependency, and the monitor

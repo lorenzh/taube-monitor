@@ -1,15 +1,332 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
-  "formatter": { "indentStyle": "space" },
+  "formatter": {
+    "indentStyle": "space"
+  },
   "linter": {
     "enabled": true,
     "rules": {
       "complexity": {
         "noExcessiveCognitiveComplexity": {
           "level": "error",
-          "options": { "maxAllowedComplexity": 15 }
+          "options": {
+            "maxAllowedComplexity": 15
+          }
         }
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "error",
+              "options": {
+                "maxLines": 80,
+                "skipBlankLines": true
+              }
+            },
+            "useMaxParams": {
+              "level": "error",
+              "options": {
+                "max": 4
+              }
+            }
+          },
+          "style": {
+            "noExcessiveLinesPerFile": {
+              "level": "error",
+              "options": {
+                "maxLines": 500,
+                "skipBlankLines": true
+              }
+            },
+            "noNestedTernary": "error",
+            "noParameterAssign": "error"
+          },
+          "suspicious": {
+            "noImportCycles": "error",
+            "noConsole": "error"
+          },
+          "performance": {
+            "noBarrelFile": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/cli.ts", "src/app/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/shared/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "!../*.ts", "../cli.ts"],
+                    "message": "src/shared/ imports only from no other folder, its own folder and the files directly in src/ (docs/development/code-structure.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/state/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**",
+                      "!../shared/**",
+                      "!../*.ts",
+                      "../cli.ts"
+                    ],
+                    "message": "src/state/ imports only from src/shared/, its own folder and the files directly in src/ (docs/development/code-structure.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/taube/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**",
+                      "!../shared/**",
+                      "!../state/**",
+                      "!../*.ts",
+                      "../cli.ts"
+                    ],
+                    "message": "src/taube/ imports only from src/shared/, src/state/, its own folder and the files directly in src/ (docs/development/code-structure.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/view/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**",
+                      "!../shared/**",
+                      "!../state/**",
+                      "!../*.ts",
+                      "../cli.ts"
+                    ],
+                    "message": "src/view/ imports only from src/shared/, src/state/, its own folder and the files directly in src/ (docs/development/code-structure.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/input/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**",
+                      "!../shared/**",
+                      "!../state/**",
+                      "!../*.ts",
+                      "../cli.ts"
+                    ],
+                    "message": "src/input/ imports only from src/shared/, src/state/, its own folder and the files directly in src/ (docs/development/code-structure.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/app/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**",
+                      "!../shared/**",
+                      "!../state/**",
+                      "!../taube/**",
+                      "!../view/**",
+                      "!../input/**",
+                      "!../*.ts",
+                      "../cli.ts"
+                    ],
+                    "message": "src/app/ imports only from src/shared/, src/state/, src/taube/, src/view/, src/input/, its own folder and the files directly in src/ (docs/development/code-structure.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/dashboard.ts",
+        "src/group-page.ts",
+        "src/keyboard-help.ts",
+        "src/monitor.ts",
+        "src/session-reply.ts",
+        "src/settings-editor.ts",
+        "src/timeline.ts",
+        "src/turns.ts"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/dashboard.ts",
+        "src/dialog.ts",
+        "src/group-page.ts",
+        "src/taube-cli.ts",
+        "src/timeline.ts",
+        "src/turns.ts"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useMaxParams": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/dashboard.ts"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noBarrelFile": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/dashboard.ts",
+        "src/group-page.ts",
+        "src/monitor-config.ts",
+        "src/monitor.ts",
+        "src/session-reply.ts",
+        "src/settings-editor.ts",
+        "src/turns.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noExcessiveLinesPerFile": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/cli.ts",
+        "src/dashboard.ts",
+        "src/group-page.ts",
+        "src/timeline.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNestedTernary": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/dashboard.ts",
+        "src/monitor.ts",
+        "src/settings-editor.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noParameterAssign": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/monitor.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    }
+  ],
+  "plugins": [
+    {
+      "path": "./biome-plugins/no-terminal-write.grit",
+      "includes": ["src/**", "!src/cli.ts", "!src/app/**"]
+    }
+  ]
 }
