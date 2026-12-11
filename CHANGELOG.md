@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.9.2
+
+<!-- release-pr patch 8c5a50dbf87460bcdfbd8683700f2fb7ee8f1512 959e0fccf2b94c381373be3aad727dbd53446ea3 -->
+
+## Features
+
+- **monitor** · aggregate sessions across remote hosts (fe158128)
+
+## Bug fixes
+
+- **monitor** · leave run timing blank when stopped before admission (d1da9ec7)
+
+## Documentation
+
+- rework the README with a tour and fresh screenshots \(#113\) (bfc9100b)
+- remove the Claude Code plugin from the README \(#114\) (8238f94e)
+- separate user and development docs, split the monitor guide and add architecture and troubleshooting \(#123\) (9d2e9286)
+- link taube.losoft.dev from the README \(#124\) (455f92ef)
+- **compatibility** · define Taube support and release order \(#129\) (165f74f3)
+- **structure** · drop the comment-every-export rule \(#141\) (c7c9dfb9)
+
+## Refactoring
+
+- take the session stream types from the Taube stream contract \(#125\) (fa636017)
+- **taube** · parse unknown Taube values in one module for both readers \(#146\) (8c5a50db)
+
+## Tests
+
+- **lint** · fail when a Biome exception list grows \(#142\) (6b7fb990)
+
+## Build
+
+- **lint** · enforce the code structure rules with Biome \(#130\) (33022467)
+- **ts** · enable erasableSyntaxOnly and drop the parameter property \(#144\) (a409e274)
+
+## Continuous integration
+
+- depend on Taube next and pin the latest release when publishing \(#126\) (f7eaeb38)
+- **test** · run the plugin hook tests and guard the test root \(#145\) (af0208ed)
+
 ## 0.9.1
 
 <!-- release-pr patch 937d84045af5059569ecc2656598f54c95f3bff9 f437d03a7a21b694b67b7eddeaeb5960ba31c03c -->
