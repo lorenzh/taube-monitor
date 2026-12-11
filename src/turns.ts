@@ -5,9 +5,10 @@ import type {
   Turn as WireTurn,
 } from "@losoft/taube/contract";
 import type { MonitorSession } from "./dashboard.ts";
-import { isObject, type Loose, type Session, statuses } from "./events.ts";
+import type { Loose, Session } from "./events.ts";
 import type { MemberReader } from "./group-page.ts";
 import { hostArgs, matchesHost } from "./hosts.ts";
+import { isObject, isSessionStatus } from "./taube/values.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
@@ -203,7 +204,7 @@ function isTurn(value: unknown, index: number): value is Turn {
     (value.messageId === undefined || typeof value.messageId === "string") &&
     typeof value.startedAt === "string" &&
     (value.finishedAt === null || typeof value.finishedAt === "string") &&
-    statuses.some((status) => value.status === status) &&
+    isSessionStatus(value.status) &&
     (value.stopReason === null || typeof value.stopReason === "string") &&
     typeof value.prompt === "string" &&
     typeof value.response === "string"

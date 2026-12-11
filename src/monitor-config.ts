@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Key } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
-import { isObject } from "./events.ts";
+import { isObject } from "./taube/values.ts";
 import { taubeHome } from "./taube-home.ts";
 import { type DateTimeFormat, dateTimeFormats } from "./timestamp-display.ts";
 

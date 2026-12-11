@@ -3,8 +3,8 @@ import {
   listEntries,
   type MonitorSession,
 } from "./dashboard.ts";
-import { isObject } from "./events.ts";
 import { matchesHost } from "./hosts.ts";
+import { isObject } from "./taube/values.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";

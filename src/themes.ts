@@ -1,7 +1,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { isObject } from "./events.ts";
+import { isObject } from "./taube/values.ts";
 import { taubeHome } from "./taube-home.ts";
 
 export { taubeHome };

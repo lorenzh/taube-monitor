@@ -2,7 +2,11 @@ import type {
   SessionRecord,
   SessionEvent as WatchEvent,
 } from "@losoft/taube/contract";
+import { isObject, parseEventType, parseStatus } from "./taube/values.ts";
 
+// The four statuses that reports count and the dashboard marks. `queued` is
+// left out on purpose: `statuses` feeds src/cli.ts and the dashboard appends
+// `queued` itself. `isSessionStatus` in ./taube/values.ts has all five.
 export const statuses = [
   "running",
   "completed",
@@ -25,10 +29,6 @@ export type Loose<T> = T extends string
 
 export type Session = Loose<Pick<SessionRecord, "id" | "target" | "status">>;
 
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function isIdentifier(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -38,11 +38,20 @@ export function isKnownStatus(value: string): value is Status {
 }
 
 function sessionFrom(value: Record<string, unknown>): Session {
-  const { id, target, status } = value;
-  if (!isIdentifier(id) || !isIdentifier(target) || !isIdentifier(status)) {
+  const { id, target } = value;
+  const status = parseStatus(value.status);
+  if (
+    !isIdentifier(id) ||
+    !isIdentifier(target) ||
+    !isIdentifier(value.status) ||
+    !status
+  )
     throw new Error();
-  }
-  return { id, target, status };
+  return {
+    id,
+    target,
+    status: status.kind === "known" ? status.value : status.raw,
+  };
 }
 
 // A line of `sessions watch` after each record was projected to T.
@@ -118,18 +127,28 @@ export async function* readEvents<T extends Session>(
       throw new Error();
   }
 
+  function parseTyped(
+    value: Record<string, unknown>,
+  ): SessionEvent<T> | undefined {
+    const parsed = parseEventType(value.type);
+    const type = parsed?.kind === "known" ? parsed.value : undefined;
+    if (type === "snapshot") {
+      if (!Array.isArray(value.sessions)) throw new Error();
+      return { type: "snapshot", sessions: value.sessions.map(parseSession) };
+    }
+    if (type === "status")
+      return { type: "status", session: parseSession(value.session) };
+    // An unknown or not yet handled type: the monitor skips it, a report
+    // rejects it by design.
+    if (unknownTypes !== "skip") throw new Error();
+  }
+
   function parseEvent(line: string): SessionEvent<T> | undefined {
     if (!line.trim()) return;
     const value: unknown = JSON.parse(line);
     if (!isObject(value) || !isIdentifier(value.type)) throw new Error();
     checkEnvelope(value);
-    if (value.type === "snapshot") {
-      if (!Array.isArray(value.sessions)) throw new Error();
-      return { type: "snapshot", sessions: value.sessions.map(parseSession) };
-    }
-    if (value.type === "status")
-      return { type: "status", session: parseSession(value.session) };
-    if (unknownTypes !== "skip") throw new Error();
+    return parseTyped(value);
   }
 
   const decoder = new TextDecoder("utf-8", { fatal: true });

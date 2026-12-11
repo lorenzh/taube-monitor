@@ -519,11 +519,10 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
     expect(files).toContain("LICENSE");
     expect(files).toContain("package.json");
     expect(files).toContain("src/cli.ts");
-    expect(files.filter((path) => !/^src\/[^/]+\.ts$/.test(path))).toEqual([
-      "LICENSE",
-      "README.md",
-      "package.json",
-    ]);
+    expect(files).toContain("src/taube/values.ts");
+    expect(
+      files.filter((path) => !/^src\/(?:[^/]+\/)*[^/]+\.ts$/.test(path)),
+    ).toEqual(["LICENSE", "README.md", "package.json"]);
 
     const fixture = join(dir, "taube-fixture");
     await mkdir(fixture);
