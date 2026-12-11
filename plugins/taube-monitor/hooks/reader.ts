@@ -1,5 +1,6 @@
 // A one-shot, scoped reader for hosts that cannot consume the monitor's streams.
 import type { EngineInterface, SessionInfo } from "claude-code";
+import { isObject, isSessionStatus, stringOr } from "./taube-values";
 
 export type Session = {
   id: string;
@@ -10,25 +11,12 @@ export type Session = {
   model: string;
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function text(value: unknown, limit = 100) {
-  if (typeof value !== "string") return "";
-  const clipped = value.slice(0, limit);
+  const raw = stringOr(value, "");
+  const clipped = raw.slice(0, limit);
   return (
     clipped.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, " ").trim() +
-    (value.length > limit ? "…" : "")
-  );
-}
-
-function status(value: unknown): value is string {
-  return (
-    value === "running" ||
-    value === "completed" ||
-    value === "failed" ||
-    value === "interrupted"
+    (raw.length > limit ? "…" : "")
   );
 }
 
@@ -165,14 +153,14 @@ function sessionRow(
   id: string,
   status: string,
 ): Session {
-  const confirmed = record(s.selection) ? s.selection.confirmed : null;
+  const confirmed = isObject(s.selection) ? s.selection.confirmed : null;
   return {
     id,
     alias: text(s.requestId, 60),
     status: text(status),
     target: text(s.target, 40),
     cwd: text(s.cwd),
-    model: record(confirmed) ? text(confirmed.model) : "",
+    model: isObject(confirmed) ? text(confirmed.model) : "",
   };
 }
 
@@ -184,7 +172,7 @@ function summarizeSessions(
   let running = 0;
   const rows: Session[] = [];
   for (const s of sessions) {
-    if (!matches(s) || !validId(s.id) || typeof s.status !== "string") continue;
+    if (!matches(s) || !validId(s.id) || !isSessionStatus(s.status)) continue;
     total++;
     if (s.status === "running") running++;
     if (rows.length >= 32) continue;
@@ -193,18 +181,20 @@ function summarizeSessions(
   return { rows, total, running };
 }
 
+// A turn keeps any string status: an unknown or `queued` one is shown as it
+// is. Dropping it would make readTurns refuse the whole list (#137).
 function turn(value: unknown, number: number) {
   if (
-    !record(value) ||
+    !isObject(value) ||
     value.number !== number ||
-    !status(value.status) ||
+    !isSessionStatus(value.status) ||
     typeof value.prompt !== "string" ||
     typeof value.response !== "string"
   )
     return;
   return {
     number,
-    status: value.status,
+    status: text(value.status),
     prompt: text(value.prompt, 300),
     response: text(value.response, 600),
   };
@@ -219,7 +209,7 @@ function readTurns(raw: ProcessResult, id: string) {
     throw error;
   }
   if (
-    !record(result) ||
+    !isObject(result) ||
     result.sessionId !== id ||
     result.available !== true ||
     !Array.isArray(result.turns)
@@ -298,9 +288,9 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
   }
   function list(result: ProcessResult) {
     const data = parse(result);
-    if (!record(data) || !Array.isArray(data.sessions))
+    if (!isObject(data) || !Array.isArray(data.sessions))
       throw new Error("Invalid sessions");
-    return data.sessions.filter(record);
+    return data.sessions.filter(isObject);
   }
   function legacyMatch(session: Record<string, unknown>) {
     return (
@@ -311,7 +301,7 @@ export async function reader($: ReadHost, platform?: SessionInfo["platform"]) {
     const caller = session.caller;
     return (
       legacyMatch(session) ||
-      (record(caller) &&
+      (isObject(caller) &&
         (caller.source === "detected" || caller.source === "provided") &&
         caller.host === "claude" &&
         caller.conversationId === conversation)

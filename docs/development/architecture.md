@@ -15,7 +15,8 @@ The package ships the TypeScript sources in `src/` and runs them with Bun.
 (see [Code structure](code-structure.md)); older modules still sit directly in
 `src/` and move into folders step by step.
 The Claude Code plugin in `plugins/taube-monitor/` is separate code. It
-imports nothing from `src/`.
+imports nothing from `src/`; its one shared module is a copy (see
+[Claude Code plugin](#claude-code-plugin)).
 
 ## Modules by concern
 
@@ -34,6 +35,7 @@ reads Taube's session records from disk.
 | --- | --- |
 | `src/hosts.ts` | Host discovery, source identity, snapshots, reconnects and host telemetry. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. Its session type is derived from `@losoft/taube/contract`, with string values widened for other Taube versions. |
+| `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
 | `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also links runs of one conversation and holds the sample transcripts of the demo. |
 | `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
 | `src/taube-home.ts` | The Taube home directory, the environment for Taube child processes and the check that the Taube build supports a custom home. |
@@ -148,7 +150,15 @@ module.
 | --- | --- |
 | `plugins/taube-monitor/hooks/register.tsx` | The hooks, the refresh timer and the pane. |
 | `plugins/taube-monitor/hooks/reader.ts` | One-shot reads of `taube sessions list` and `taube sessions turns`, scoped to the Claude conversation. |
+| `plugins/taube-monitor/hooks/taube-values.ts` | A byte-identical copy of `src/taube/values.ts`: the record guard and the parsers for statuses and optional fields that `reader.ts` uses. |
 | `types/claude-code.d.ts` | The part of the host API that the plugin uses, declared for the TypeScript check. |
+
+The plugin installs only its own directory, so `hooks/` cannot import `src/`,
+and the package ships `src/**/*.ts` only. The plugin therefore keeps its own
+copy of `src/taube/values.ts`. `test/taube/values.test.ts` compares both files
+byte for byte and says which one to copy over which.
+`test/taube/readers.test.ts` feeds the same unknown statuses and missing
+optional fields to the monitor's and the plugin's readers.
 
 `register.tsx` registers these hooks.
 

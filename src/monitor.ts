@@ -9,7 +9,7 @@ import {
   overlayDialog,
   stopConfirmation,
 } from "./dialog.ts";
-import { applyEvent, isObject, readEvents, type Session } from "./events.ts";
+import { applyEvent, readEvents, type Session } from "./events.ts";
 import {
   createHostDiscovery,
   createHostSources,
@@ -43,6 +43,7 @@ import {
   stopGroup,
 } from "./session-stop.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
+import { isObject } from "./taube/values.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import {
   cliSupportsCustomHome,

@@ -1,6 +1,5 @@
 import type { Key } from "node:readline";
 import type { MonitorSession } from "./dashboard.ts";
-import { isObject } from "./events.ts";
 import { hostArgs, matchesHost, scopedId } from "./hosts.ts";
 import { createReplyInput, draftRows } from "./reply-input.ts";
 import {
@@ -12,6 +11,7 @@ import {
   interruptAvailability,
   ownershipText,
 } from "./session-interrupt.ts";
+import { isObject } from "./taube/values.ts";
 import { runWithPrompt, safeArgument } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { oneLine, paint, wrapText } from "./terminal-chrome.ts";
