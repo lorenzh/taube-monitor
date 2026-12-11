@@ -92,8 +92,15 @@ before these rules. These lists only shrink:
 - Never add a file to them. New code that breaks a rule is changed, not
   excepted.
 - When a change makes a listed file pass a rule, remove the file from that
-  list in the same pull request. Biome does not report a stale entry, so run
+  list in the same pull request, together with its line in the baseline
+  `test/fixtures/biome-exceptions.txt` (one `rule`, a tab and the file per
+  line, bytewise sorted). Biome does not report a stale entry, so run
   `bun run check` after removing it.
+- `test/biome-exceptions.test.ts` fails when `biome.json` and the baseline
+  differ in either direction, or when a baseline file no longer exists. The
+  by-design exceptions (`src/cli.ts` and `src/app/**` for `noConsole` and
+  the `no-terminal-write` plugin) are listed in the test, not in the
+  baseline.
 - When a feature touches a listed file, do not make it worse. Prefer to move
   the touched part into a module in a folder.
 
