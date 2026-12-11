@@ -74,13 +74,14 @@ new module goes into one of these folders:
 
 ## Comments
 
-Biome has no rule for missing comments, so review checks these.
+Biome has no rule for missing comments, so review checks these. An export
+needs no comment of its own: a name and a signature that say everything
+would only get a comment that restates the code.
 
 - A new module starts with one or two sentences on what it owns.
-- Every exported function, type and constant has a comment directly above
-  it: what it guarantees, or why it exists. One or two lines are enough.
-- Comment what the code cannot say: an order that matters, a terminal quirk,
-  a Taube version it works around, with the issue number.
+- Comment what the code cannot say: a guarantee or constraint the signature
+  does not show, an order that matters, a terminal quirk, a Taube version it
+  works around, with the issue number. One or two lines are enough.
 - Do not restate the code.
 
 ## Existing code
