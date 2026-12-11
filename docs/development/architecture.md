@@ -169,7 +169,8 @@ the monitor's `src/taube-cli.ts` and has no bundled fallback. The
 
 `bun test` covers `reader.ts` through `test/plugin-reader.test.ts` and
 `test/pane-reader.test.ts`. `register.test.tsx` runs in Claude Code's own test
-runtime. See the [plugin checks](README.md#claude-code-plugin-checks).
+runtime, which CI runs through `claude plugin test`; `test/test-roots.test.ts`
+guards the test root. See the [plugin checks](README.md#claude-code-plugin-checks).
 
 ## Design folders
 

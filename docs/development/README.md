@@ -315,7 +315,10 @@ Biome and TypeScript check formatting, lint rules and types through
 - Do not print a caught parser or I/O error. Its message can contain a path
   or session content. `src/cli.ts` prints fixed messages instead.
 - Put monitor tests in `test/`. `bun test` does not run tests in other
-  folders. Tests for the plugin hooks sit beside the hooks.
+  folders, and `test/test-roots.test.ts` fails on a test file outside `test/`
+  unless its allowlist names the file with a reason. The plugin hook tests sit
+  beside the hooks and are on that allowlist, because the CI step
+  `claude plugin test` runs them.
 - Do not change versions or `CHANGELOG.md`. CI rejects such a pull request.
   See the [release guide](releasing.md#release-pull-request).
 
@@ -323,6 +326,8 @@ Biome and TypeScript check formatting, lint rules and types through
 
 Run these checks with a Claude Code installation that supports function-hook
 modules. See [plugin requirements](../claude-code-plugin.md) for details.
+CI runs them with a pinned `@anthropic-ai/claude-code` through `npx`; they need
+no credentials. Keep the manual commands for local runs.
 
 ```sh
 claude plugin validate .claude-plugin/marketplace.json
