@@ -91,8 +91,11 @@ async function* lines(
 
 // Keep parser diagnostics independent of the contents of the stream.
 export class InvalidEventError extends Error {
-  constructor(readonly lineNumber: number) {
+  readonly lineNumber: number;
+
+  constructor(lineNumber: number) {
     super(`Invalid input on line ${lineNumber}.`);
+    this.lineNumber = lineNumber;
   }
 }
 
