@@ -36,6 +36,19 @@ status: a redirected run stays running, and the section totals count runs by
 their final status only. In a narrow status column, the status symbol replaces
 the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `↻`.
 
+### Sessions across hosts
+
+The session list combines the local watch and watches from configured,
+reachable Taube hosts with a compatible protocol. The same dispatcher scope
+applies across the hosts. Use the **Host** column to see where a session runs.
+If you use a custom column list, [add Host in Settings](settings.md#settings-file).
+
+Session and group IDs can repeat across hosts. Session rows stay separate by
+host. Groups and linked runs are also scoped to their dispatcher. If a watch
+disconnects, its last rows stay visible while the other hosts keep updating.
+The host overview shows which watches are stale. See
+[Keyboard shortcuts](keyboard-shortcuts.md).
+
 ### Groups
 
 A group dispatch sends one brief to several targets (`taube dispatch --group`).
@@ -155,8 +168,10 @@ If Taube reports session modes, **Session mode** shows the requested and applied
 values. An unknown value appears as `—`.
 
 For queued sessions, details show **Queued** and **Waiting**, and **Queue
-position** if Taube recorded one. After admission,
-they show the run's **Started** time and the time it **Waited** for a slot. A session stopped before admission shows its queue wait and finish time. Its start and run duration stay blank.
+position** if Taube recorded one. After admission, they show the run's
+**Started** time and the time it **Waited** for a slot. A session stopped before
+admission shows its queue wait and finish time in the details. Its run start and
+duration stay blank in both the list and details.
 
 The **Model** field uses `reportedModel` if Taube recorded one. Otherwise, it uses
 the model that the adapter confirmed. If those values differ, the details also

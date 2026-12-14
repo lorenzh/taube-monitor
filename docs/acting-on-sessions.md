@@ -7,6 +7,12 @@ keywords: [reply, interrupt, interrupt and send, permissions, permission request
 
 # Act on sessions
 
+Reply, **Interrupt and send**, and stop use the selected run's host and
+dispatcher scope. If that host's watch disconnects, its last rows stay visible
+and these actions become available again after a fresh snapshot. Actions on
+hosts with fresh watches can still proceed. Use the
+[host overview](keyboard-shortcuts.md) to check watch freshness.
+
 ## Reply to a session
 
 Press `r` in session details to open the reply input. It replaces the facts

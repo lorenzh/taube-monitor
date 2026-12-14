@@ -40,6 +40,10 @@ reads Taube's session records from disk.
 | `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
 | `src/taube-home.ts` | The Taube home directory, the environment for Taube child processes and the check that the Taube build supports a custom home. |
 
+The contract imports are type-only. Live consumers preserve unfamiliar status
+strings and use defaults for missing optional fields. The live monitor skips
+unrecognized watch event types, while report mode rejects them.
+
 ### Session state
 
 | Module | Owns |

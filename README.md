@@ -113,6 +113,8 @@ Use F2 to change the keyboard preset (default, vim or emacs), mouse control, the
 ## All features
 
 - Find running, queued and finished sessions. Queued rows show `WAIT`, their queue position when Taube reports it, and how long they have been waiting. Search the list or filter by status, agent, dispatcher or caller. Model and effort can appear as list columns (F2 → Columns). [Session list](docs/reading-sessions.md#session-list)
+- Browse local and remote sessions in one list. Groups and linked runs stay scoped to their host and dispatcher. [Read sessions across hosts](docs/reading-sessions.md#sessions-across-hosts)
+- See when a run stopped before it got a slot. Its details show the queue wait and finish time, with the run start and duration left blank. [Session timing](docs/reading-sessions.md#session-details)
 - See which sessions run in a git worktree: `⑂` and the worktree name mark the target directory. The `worktree` step of the status filter (`f`) lists them, and search (`/`) matches the worktree name and branch. Details show the path, branch, changes and worktree state, and `y` copies the path through OSC 52 if your terminal supports it. [Worktrees](docs/reading-sessions.md#session-details)
 - See a group dispatch as one row with its members indented below and their combined progress. Fold or unfold it with ← and →, and press `w` to show all rows, only groups or only single sessions. Search also matches the group name and member labels. [Groups](docs/reading-sessions.md#groups)
 - Open a group to compare its members. **Overview** shows each member's activity and usage; press `t` for **Compare**, the latest answers of the started members. A wide terminal shows them side by side; a narrow one shows one answer with tabs. Enter opens a member, whose details show its group position and the shared brief. ⇧← and ⇧→ step through the members in dispatch order without wrapping, also to members that a filter hides, and `g` (`o` in the vim preset) opens the group again. F3 in group details stops the group's running and queued members after you confirm. [Group details](docs/reading-sessions.md#group-details)
@@ -133,7 +135,7 @@ Read the manual online at [taube.losoft.dev/monitor](https://taube.losoft.dev/mo
 | Guide | What it covers |
 | --- | --- |
 | [Terminal monitor](docs/terminal-monitor.md) | Global install, demo and dispatcher selection |
-| [Read sessions](docs/reading-sessions.md) | Session list, groups, worktrees, details and transcripts |
+| [Read sessions](docs/reading-sessions.md) | Session list, remote hosts, groups, worktrees, details and transcripts |
 | [Act on sessions](docs/acting-on-sessions.md) | Reply, interrupt and send, permission requests and stop |
 | [Keyboard shortcuts](docs/keyboard-shortcuts.md) | Keys of the default preset |
 | [Settings](docs/settings.md) | Taube home (`LOSOFT_TAUBE_HOME`), keyboard presets, mouse, date/time format and columns |
