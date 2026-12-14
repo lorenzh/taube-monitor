@@ -40,7 +40,7 @@ npx --yes github:lorenzh/taube-monitor --demo
 
 | Guide | What it covers |
 | --- | --- |
-| [Read sessions](reading-sessions.md) | Session list, groups, worktrees, session details and transcripts |
+| [Read sessions](reading-sessions.md) | Session list, remote hosts, groups, worktrees, session details and transcripts |
 | [Act on sessions](acting-on-sessions.md) | Reply, interrupt and send, permission requests and stop |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Keys of the default preset |
 | [Settings](settings.md) | Taube home, settings file, keyboard presets, columns and themes |

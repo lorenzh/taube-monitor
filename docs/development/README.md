@@ -139,7 +139,7 @@ or a remote host speaks an incompatible protocol. Raising a feature minimum
 requires an explicit change to the table and a release note.
 
 Record the required Taube milestone in the monitor milestone description.
-For Monitor 0.10.0 the pairing is “Remote hosts; needs Taube 0.7.0”.
+For Monitor 0.10.0 (milestone 4) the pairing is “Remote hosts; needs Taube 0.7.0”.
 This milestone can ship independently of Taube 0.8.0. When a future feature
 requires new stream output, land the change in Taube first. Refresh the
 monitor lockfile from a published nightly containing the new contract types
@@ -151,9 +151,14 @@ updates the shipped range automatically.
 ### Check against Taube main
 
 On `main`, the monitor depends on `@losoft/taube` at its `next` tag, Taube's
-nightly build. The stream types come from its contract,
-`@losoft/taube/contract`, and the monitor runs this build when no `taube` is
-on `PATH`. The lockfile pins one nightly build. Move it to the newest one with
+nightly build. Monitor and Claude Code hook code import the stream contract
+with `import type`. At runtime both read and validate JSON from the selected
+Taube CLI, so an older CLI can still supply compatible records even if its
+package lacks the `@losoft/taube/contract` export. See
+[Reading the Taube streams](architecture.md#reading-the-taube-streams).
+
+The monitor runs the bundled CLI when no `taube` is on `PATH`. The lockfile
+pins one nightly build. Move it to the newest one with
 `bun update @losoft/taube`. A stable release replaces `next` with the latest
 stable Taube in the published package; see the
 [release guide](releasing.md#taube-dependency).
@@ -303,6 +308,8 @@ Biome and TypeScript check formatting, lint rules and types through
   imports, module and function size, state apart from rendering, reuse
   through `src/shared/`, and comments on what the code cannot say. The package publishes `src/**/*.ts`.
 - Import local modules in `src/` with the `.ts` ending.
+- Use TypeScript syntax that can be stripped without generating JavaScript.
+  The TypeScript check enforces `erasableSyntaxOnly`.
 - Add no runtime dependency. `src/` imports only Node built-ins, Bun globals
   and its own modules. `@losoft/taube` is the one dependency, and the monitor
   runs it as a command.

@@ -31,6 +31,11 @@ Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or bl
 
 Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. With groups in the list, the automatic layout shows **Name / member**, **Progress** and **Target cwd** instead. Add `progress` to a saved column list to show it there. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
 
+The automatic layout includes **Host** when remote hosts are configured. In a
+custom layout, enable **Host** under **F2 → Columns** or add `"host"` to
+`columns` in the settings file. **Host** identifies where Taube runs the
+session. **Caller** identifies the agent and conversation that dispatched it.
+
 If there is no config in Taube home, the monitor reads the old `taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME` (normally `~/.config`). Saving in F2 migrates your settings to Taube home.
 
 ## Themes

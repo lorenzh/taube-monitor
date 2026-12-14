@@ -90,12 +90,11 @@ Fix any gap in a normal PR to `main` first. That push refreshes the release PR.
 GitHub holds the `pull_request` workflow runs on the bot-owned release PR
 until a maintainer approves them. Before merging, approve and run the waiting
 **CI** and **Validate pull request title** runs on the PR. Then wait until
-**Build and test** passes on the release commit together with `CI guard` and
-`Conventional PR title`. The CI run that the release workflow dispatches
-reports `CI guard` but does not add **Build and test** to the PR. A merge
-state of `UNSTABLE` with **Build and test** missing means the runs are not
-approved yet; `gh run list --branch release/next` lists them as
-`action_required`.
+the PR-triggered **Check and test** job in **CI** succeeds, and `CI guard`
+and `Conventional PR title` pass for the release head SHA. The CI run
+dispatched by the release workflow can report `CI guard` before the PR-triggered
+job runs. If **Check and test** is missing from the PR, run
+`gh run list --branch release/next` and look for runs marked `action_required`.
 
 Merge the release PR when the notes and required statuses are ready.
 `prepare-patch.yml` packs and smoke-tests the exact release commit, publishes
