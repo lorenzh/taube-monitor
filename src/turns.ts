@@ -86,6 +86,7 @@ export type Turn = Pick<
 > &
   Partial<Pick<WireTurn, "omittedEvents" | "firstOutputAt">> & {
     runId?: string;
+    sourceTurnNumber?: number;
     status: Session["status"];
     interruptedBy?: InterruptedBy;
     events?: TurnEvent[];
@@ -669,8 +670,9 @@ function combinedTranscript(
     for (const turn of snapshot.turns)
       turns.push({
         ...turn,
+        runId: id,
+        sourceTurnNumber: turn.sourceTurnNumber ?? turn.number,
         number: offset + turn.number,
-        ...(ids.length > 1 ? { runId: id } : {}),
       });
     for (const message of snapshot.messages ?? [])
       messages.push({
@@ -778,7 +780,7 @@ export function createTurnReader(
       snapshots.set(snapshot.sessionId, snapshot);
       if (snapshot.sessionId !== next.ids[next.ids.length - 1]) return;
       view =
-        next.ids.length === 1 && !next.incomplete
+        snapshot.kind !== "ready" || (next.ids.length === 1 && !next.incomplete)
           ? snapshot
           : combinedTranscript(
               sessionId,

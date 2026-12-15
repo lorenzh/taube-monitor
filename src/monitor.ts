@@ -1,6 +1,7 @@
 import { constants } from "node:os";
 import type { Key } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import { createSourceSelection } from "./app/source-selection.ts";
 import {
   dialogBounds,
   dialogMouse,
@@ -50,6 +51,7 @@ import type {
 } from "./state/session.ts";
 import { spawnResolvedTaube } from "./taube/process.ts";
 import { resolveTaube } from "./taube/resolve.ts";
+import type { SourceNotice } from "./taube/source-frames.ts";
 import { isObject } from "./taube/values.ts";
 import {
   cliSupportsCustomHome,
@@ -666,32 +668,54 @@ export async function runMonitor(
   let discovery: ReturnType<typeof createHostDiscovery> | undefined;
   const live = createHostSources(
     (host, signal) => watchSource(scope as WatchScope, env, host, signal),
-    () => {
-      const rows = live.rows();
-      sessions.clear();
-      for (const row of rows) sessions.set(row.id, row);
-      snapshot = rows;
-      const problem = live.localProblem();
-      watchFailed = !!problem;
-      const hosts = live.views();
-      if (scope.kind !== "demo") {
-        const staleNames = hosts
-          .filter((h) => !h.fresh && h.name !== "local")
-          .map((h) => h.name);
-        source =
-          problem ??
-          (live.fresh() ? liveLabels[scope.kind] : "Connecting to Taube");
-        if (staleNames.length) source += ` · Stale: ${staleNames.join(", ")}`;
-      }
-      dashboard.setHosts(hosts);
-      sessionStop.validate();
-      redraw();
-    },
+    sourceChanged,
     (ms, signal) => delay(ms, undefined, { signal }),
+    (revision) => {
+      if (!selection.project(revision)) return;
+      dashboard.setSourceStale(revision.host, false);
+      publishSourceRows();
+    },
   );
+  const selection = createSourceSelection(live, live.isCurrentNotice);
+  function sourceChanged(notice: SourceNotice) {
+    if (!selection.accept(notice)) return;
+    if (notice.kind === "reset") {
+      turns.inspect(undefined);
+      dashboard.resetSourceContext();
+    } else dashboard.setSourceStale(notice.host, notice.kind !== "fresh");
+    publishSourceRows();
+  }
+
+  function publishSourceRows() {
+    snapshot = selection.rows();
+    sessions.clear();
+    for (const row of snapshot) sessions.set(row.id, row);
+    updateSourceStatus();
+    dashboard.updateSessions(snapshot);
+    syncInspector();
+    sessionStop.validate();
+    redraw();
+  }
+
+  function updateSourceStatus() {
+    const problem = live.localProblem();
+    watchFailed = !!problem;
+    const hosts = live.views();
+    if (scope.kind !== "demo") {
+      const staleNames = hosts
+        .filter((h) => !h.fresh && h.name !== "local")
+        .map((h) => h.name);
+      source =
+        problem ??
+        (live.fresh() ? liveLabels[scope.kind] : "Connecting to Taube");
+      if (staleNames.length) source += ` · Stale: ${staleNames.join(", ")}`;
+    }
+    dashboard.setHosts(hosts);
+  }
   function stale(run?: MonitorSession) {
     return (
-      abort.signal.aborted || (scope.kind !== "demo" && !live.fresh(run?.host))
+      abort.signal.aborted ||
+      (scope.kind !== "demo" && !selection.frame(run?.host ?? "local"))
     );
   }
   let drawPending: ReturnType<typeof setImmediate> | undefined;
@@ -779,10 +803,12 @@ export async function runMonitor(
       : undefined;
   }
   function syncInspector() {
-    const id = dashboard.inspectedSessionId();
-    snapshot ??= [...sessions.values()];
-    const run = id === undefined ? undefined : sessions.get(id);
-    turns.inspect(stale(run) ? undefined : run, snapshot);
+    const run = dashboard.inspectedSession();
+    const rows =
+      scope.kind === "demo"
+        ? currentSnapshot()
+        : selection.frame(run?.host ?? "local")?.rows;
+    turns.inspect(rows && !abort.signal.aborted ? run : undefined, rows);
   }
 
   // Draw the open interrupt confirmation over the frame.
@@ -805,6 +831,8 @@ export async function runMonitor(
       drawPending = undefined;
       try {
         snapshot ??= [...sessions.values()];
+        dashboard.updateSessions(snapshot);
+        syncInspector();
         reply.validate();
         let frame = dashboard.render(
           snapshot,
@@ -844,7 +872,6 @@ export async function runMonitor(
           sessionStop.setShown(dialog.ready);
         }
         frame = interruptOverlay(frame);
-        syncInspector();
         stdout.write(
           `\x1b[H${drawTheme(frame).replace(/\r?\n/g, "\r\n")}\x1b[J`,
         );
@@ -1093,7 +1120,11 @@ export async function runMonitor(
     live.reconcile([{ name: "local" }]);
     discovery = createHostDiscovery(
       (signal) => discoverHosts(env, signal),
-      live.reconcile,
+      (hosts) => {
+        live.reconcile(hosts);
+        updateSourceStatus();
+        redraw();
+      },
       abort.signal,
     );
   }
