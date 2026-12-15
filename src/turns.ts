@@ -104,6 +104,42 @@ export type TurnsInput = {
   messages?: Delivery[];
 };
 
+export type TurnsDeltaInput = { seq: number; host?: string } & (
+  | ({ type: "snapshot" } & TurnsInput)
+  | {
+      type: "turn";
+      turn: Pick<
+        Turn,
+        "number" | "startedAt" | "prompt" | "messageId" | "status"
+      >;
+    }
+  | {
+      type: "turn_update";
+      turn: number;
+      fields: { firstOutputAt?: string | null; omittedEvents?: number };
+    }
+  | {
+      type: "event";
+      turn: number | null;
+      index: number;
+      event: UnfilteredTurnEvent;
+    }
+  | {
+      type: "text";
+      turn: number;
+      index: number | null;
+      at?: string;
+      append?: string;
+      responseAppend: string;
+    }
+  | ({ type: "turn_end"; turn: number } & Pick<
+      Turn,
+      "status" | "finishedAt" | "stopReason" | "interruptedBy"
+    >)
+  | { type: "message"; message: Delivery }
+  | { type: "session"; available: boolean }
+);
+
 export type Transcript = { sessionId: string } & (
   | {
       kind: "ready";
@@ -202,7 +238,10 @@ function normalizeInterrupt(turn: Record<string, unknown>) {
   const by = turn.interruptedBy;
   if (by === undefined) return true;
   if (!isInterruptedBy(by)) delete turn.interruptedBy;
-  else if (!isInterruptCaller(by.caller)) delete by.caller;
+  else if (!isInterruptCaller(by.caller)) {
+    const { caller: _, ...interruption } = by;
+    turn.interruptedBy = interruption;
+  }
   return true;
 }
 
@@ -245,28 +284,33 @@ function isDelivery(value: unknown): value is Delivery {
 }
 
 function parseSnapshot(
-  value: unknown,
+  input: unknown,
   sessionId: string,
   host?: string,
 ): Transcript {
+  if (!isObject(input)) throw new Error();
+  const value = { ...input };
   if (
-    !isObject(value) ||
     !matchesHost(value.host, host) ||
     value.sessionId !== sessionId ||
     typeof value.available !== "boolean" ||
     !normalizeEvents(value, "runEvents") ||
     !Array.isArray(value.turns) ||
-    !value.turns.every(isTurn) ||
     (value.messages !== undefined &&
       !(Array.isArray(value.messages) && value.messages.every(isDelivery))) ||
     (!value.available && value.turns.length !== 0)
   )
     throw new Error();
+  const turns = value.turns.map((turn: unknown, index) => {
+    const copy = isObject(turn) ? { ...turn } : turn;
+    if (!isTurn(copy, index)) throw new Error();
+    return copy;
+  });
   return value.available
     ? {
         sessionId,
         kind: "ready",
-        turns: value.turns,
+        turns,
         ...(value.runEvents
           ? { runEvents: value.runEvents as TurnEvent[] }
           : {}),
@@ -367,7 +411,10 @@ async function readSnapshots(
 ) {
   let received = false;
   let oldCli = false;
-  const deltas = createTurnDeltaReader(host);
+  const deltas = createTurnDeltaReader(
+    (value) => parseSnapshot(value, sessionId, host),
+    host,
+  );
   try {
     for await (const line of snapshotLines(stdout)) {
       if (signal.aborted) break;
@@ -379,7 +426,7 @@ async function readSnapshots(
       const record: unknown = JSON.parse(line);
       const snapshot = deltas.read(record);
       if (snapshot === undefined) continue;
-      publish(parseSnapshot(snapshot, sessionId, host));
+      publish(snapshot);
       received = true;
     }
   } catch {

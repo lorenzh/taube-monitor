@@ -202,57 +202,171 @@ const lifecycleFixture = {
   ].map((record, seq) => ({ ...record, seq })),
 };
 
+async function readTurnFixture(records: unknown[]) {
+  const data = records.map((record) => JSON.stringify(record)).join("\n");
+  const views: (Transcript | undefined)[] = [];
+  const turnReader = createTurnReader(
+    { kind: "mine" },
+    () => views.push(turnReader.view),
+    () =>
+      Bun.spawn(
+        [
+          process.execPath,
+          "-e",
+          `process.stdout.write(${JSON.stringify(data)})`,
+        ],
+        { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+      ),
+  );
+  try {
+    turnReader.inspect({
+      ...sessionRecord("running"),
+      acpSessionId: "sample-acp",
+    });
+    const end = Date.now() + 3000;
+    while (true) {
+      const view = turnReader.view;
+      if (view?.kind === "ready" && view.turns[0]?.status === "completed")
+        break;
+      if (view?.kind === "error" || Date.now() >= end)
+        throw new Error(`Turns fixture ended in ${view?.kind}`);
+      await Bun.sleep(5);
+    }
+    return views;
+  } finally {
+    await turnReader.close();
+  }
+}
+
 test.each(Object.entries(lifecycleFixture))(
   "turn reader keeps known events after additive lifecycle records in %s",
   async (_format, records) => {
-    const data = records.map((record) => JSON.stringify(record)).join("\n");
-    const views: (Transcript | undefined)[] = [];
-    const turnReader = createTurnReader(
-      { kind: "mine" },
-      () => views.push(turnReader.view),
-      () =>
-        Bun.spawn(
-          [
-            process.execPath,
-            "-e",
-            `process.stdout.write(${JSON.stringify(data)})`,
-          ],
-          { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
-        ),
-    );
-    try {
-      turnReader.inspect({
-        ...sessionRecord("running"),
-        acpSessionId: "sample-acp",
-      });
-      const end = Date.now() + 3000;
-      while (true) {
-        const view = turnReader.view;
-        if (view?.kind === "ready" && view.turns[0]?.status === "completed")
-          break;
-        if (view?.kind === "error" || Date.now() >= end)
-          throw new Error(`Turns fixture ended in ${view?.kind}`);
-        await Bun.sleep(5);
-      }
-      expect(views[0]).toEqual({
-        kind: "ready",
-        sessionId: opening.sessionId,
-        runEvents: [text("Preparing")],
-        turns: [{ ...opening.turns[0], events: [text("Working")] }],
-      });
-      expect(turnReader.view).toEqual({
-        kind: "ready",
-        sessionId: final.sessionId,
-        runEvents: [text("Preparing"), text("Ready")],
-        turns: [
-          { ...final.turns[0], events: [text("Working"), text("Final reply")] },
-        ],
-      });
-    } finally {
-      await turnReader.close();
-    }
+    const views = await readTurnFixture(records);
+    expect(views[0]).toEqual({
+      kind: "ready",
+      sessionId: opening.sessionId,
+      runEvents: [text("Preparing")],
+      turns: [{ ...opening.turns[0], events: [text("Working")] }],
+    });
+    expect(views.at(-1)).toEqual({
+      kind: "ready",
+      sessionId: final.sessionId,
+      runEvents: [text("Preparing"), text("Ready")],
+      turns: [
+        { ...final.turns[0], events: [text("Working"), text("Final reply")] },
+      ],
+    });
   },
 );
+
+test("turn reader recovers from malformed deltas and replaces state on resync", async () => {
+  const message = {
+    messageId: "follow-up",
+    status: "queued",
+    turnNumber: null,
+  };
+  const resync = {
+    ...opening,
+    turns: [{ ...opening.turns[0], response: "Resynced" }],
+  };
+  const records = [
+    { ...opening, type: "snapshot", turns: [], seq: 0 },
+    {
+      type: "turn",
+      turn: {
+        number: 1,
+        startedAt: at,
+        prompt: "Before resync",
+        status: "running",
+      },
+      seq: 1,
+    },
+    {
+      type: "turn_update",
+      turn: 1,
+      fields: { firstOutputAt: at, omittedEvents: 2 },
+      seq: 2,
+    },
+    { type: "message", message, seq: 3 },
+    { type: "message", message: { ...message, status: "discarded" }, seq: 4 },
+    { type: "session", available: true, seq: 5 },
+    {
+      type: "text",
+      turn: 1,
+      index: null,
+      responseAppend: "Unindexed text",
+      seq: 6,
+    },
+    { ...resync, type: "snapshot", seq: 9 },
+    { type: "text", turn: 1, index: null, responseAppend: "Stale", seq: 8 },
+    { type: "session", available: "yes", seq: 10 },
+    {
+      type: "event",
+      turn: 1,
+      index: 200,
+      event: text("Out of range"),
+      seq: 11,
+    },
+    { type: "event", turn: 1, index: 0, event: { type: "text", at }, seq: 12 },
+    {
+      type: "text",
+      turn: 1,
+      index: 200,
+      at,
+      append: "Working",
+      responseAppend: " and working",
+      seq: 13,
+    },
+    {
+      type: "text",
+      turn: 1,
+      index: 2,
+      at,
+      append: "Final reply",
+      responseAppend: "\n\nFinal reply",
+      seq: 14,
+    },
+    {
+      type: "turn_end",
+      turn: 1,
+      status: "completed",
+      finishedAt: at,
+      stopReason: "end_turn",
+      seq: 15,
+    },
+  ];
+  const views = await readTurnFixture(records);
+  expect(views.map((view) => view?.kind)).toEqual(Array(11).fill("ready"));
+  expect(views[1]).toMatchObject({
+    turns: [{ prompt: "Before resync", response: "" }],
+  });
+  expect(views[5]).toMatchObject({
+    messages: [{ ...message, status: "discarded" }],
+    turns: [{ firstOutputAt: at, omittedEvents: 2 }],
+  });
+  expect(views[6]).toMatchObject({ turns: [{ response: "Unindexed text" }] });
+  expect(views[7]).toEqual({
+    kind: "ready",
+    sessionId: resync.sessionId,
+    runEvents: [text("Preparing")],
+    turns: [{ ...resync.turns[0], events: [text("Working")] }],
+  });
+  expect(views.at(-1)).toEqual({
+    kind: "ready",
+    sessionId: resync.sessionId,
+    runEvents: [text("Preparing")],
+    turns: [
+      {
+        ...resync.turns[0],
+        status: "completed",
+        finishedAt: at,
+        stopReason: "end_turn",
+        response: "Resynced and working\n\nFinal reply",
+        events: [text("Working"), text("Final reply")],
+      },
+    ],
+  });
+});
 
 describe("unknown status", () => {
   test.each(statuses)(
