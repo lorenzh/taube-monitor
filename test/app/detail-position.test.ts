@@ -39,10 +39,10 @@ const ready = (
   turns,
 });
 
-function inspector(width = 80) {
+function inspector(width = 80, height = 20) {
   const ui = createDashboard();
   const draw = (rows: MonitorSession[], view?: Transcript) =>
-    Bun.stripANSI(ui.render(rows, "Synthetic", width, 20, 0, view));
+    Bun.stripANSI(ui.render(rows, "Synthetic", width, height, 0, view));
   return { ui, draw };
 }
 
@@ -118,6 +118,48 @@ test("follows a new run and an explicit open uses that session's end", () => {
   expect(draw([otherHost])).toContain("Loading turns");
   expect(draw([otherHost])).not.toContain("Answer line");
 });
+
+test.each(["up", "pageup", "wheelUp"] as const)(
+  "keeps following a short transcript after a no-op %s",
+  (action) => {
+    const { ui, draw } = inspector(80, 30);
+    const rows = [first];
+    const initial = ready(first.id, followUp);
+    draw(rows);
+    ui.key("enter");
+    const frame = draw(rows, initial);
+    expect(frame).toContain("New text");
+    if (action === "wheelUp") ui.mouse({ kind: action, x: 10, y: 8 });
+    else ui.key(action);
+    expect(draw(rows, initial)).toBe(frame);
+    expect(draw(rows, ready(first.id, answer))).toContain("Answer line 60");
+  },
+);
+
+test.each(["escape", "left"])(
+  "%s clears retained details before opening another row on the stale host",
+  (close) => {
+    const { ui, draw } = inspector();
+    const other = { ...first, id: "unrelated", acpSessionId: "unrelated" };
+    const rows = [first, other];
+    draw(rows);
+    ui.key("home");
+    if (ui.selectedSessionId() !== first.id) ui.key("down");
+    ui.key("enter");
+    expect(draw(rows, ready(first.id, answer))).toContain("Answer line 60");
+    ui.setSourceStale("local", true);
+    expect(draw(rows)).toContain("Answer line 60");
+    ui.key(close);
+    expect(ui.inspectedSessionId()).toBeUndefined();
+    ui.key("home");
+    if (ui.selectedSessionId() !== other.id) ui.key("down");
+    ui.key("enter");
+    expect(ui.inspectedSessionId()).toBe(other.id);
+    const reopened = draw(rows);
+    expect(reopened).toContain("Inspected source stale");
+    expect(reopened).not.toContain("Answer line");
+  },
+);
 
 test.each([true, false])(
   "retains through source loss and expires on terminal results (paused %s)",

@@ -1723,9 +1723,10 @@ export function createDashboard(
   }
 
   function scrollDetail(next: number) {
-    if (next === scroll) return;
-    following = next > scroll && next >= detailLimit;
-    scroll = Math.max(0, next);
+    const offset = Math.max(0, Math.min(next, detailLimit));
+    if (offset === scroll) return;
+    following = offset === detailLimit;
+    scroll = offset;
   }
 
   function toggle(item?: TimelineItem) {
