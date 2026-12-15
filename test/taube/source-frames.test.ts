@@ -1,0 +1,43 @@
+import { expect, test } from "bun:test";
+import { createSourceSelection } from "../../src/app/source-selection.ts";
+import { createSourceFrames } from "../../src/taube/source-frames.ts";
+
+test("commits exact frames and ignores superseded projection and context decisions", () => {
+  const store = createSourceFrames();
+  const selection = createSourceSelection(store, store.isCurrentNotice);
+  const home = store.reset();
+  const accept = (revision: ReturnType<typeof store.commit>) =>
+    selection.accept({ kind: "fresh", ...revision });
+  const session = { id: "run-1", target: "test", status: "running" };
+  selection.accept(home);
+  const a = store.commit("local", [session]);
+  const b = store.commit("local", [{ ...session, status: "completed" }]);
+  expect(store.readSource(a)).toBeUndefined();
+  expect(accept(a)).toBe(false);
+  expect(accept(b)).toBe(true);
+  const worker = store.commit("worker", []);
+  expect(accept(worker)).toBe(true);
+  expect(selection.frame("local")?.rows[0].status).toBe("completed");
+  const empty = store.commit("local", []);
+  expect(accept(b)).toBe(false);
+  expect(accept(empty)).toBe(true);
+  expect(selection.frame("local")?.rows).toEqual([]);
+  const stale = store.invalidate("local", "stale");
+  expect(selection.accept(stale)).toBe(true);
+  expect(accept(empty)).toBe(false);
+  expect(selection.frame("local")).toBeUndefined();
+  const replacement = store.commit("local", [session]);
+  expect(accept(replacement)).toBe(true);
+  expect(selection.accept(stale)).toBe(false);
+  const superseded = store.invalidate("local", "stale");
+  const newest = store.commit("local", []);
+  expect(selection.accept(superseded)).toBe(false);
+  expect(accept(newest)).toBe(true);
+  const retired = store.invalidate("local", "retired");
+  expect(selection.accept(retired)).toBe(true);
+  expect(selection.frame("local")).toBeUndefined();
+  expect(selection.accept(store.reset())).toBe(true);
+  expect(selection.accept(store.reset())).toBe(true);
+  expect(selection.accept(home)).toBe(false);
+  expect(accept(replacement)).toBe(false);
+});

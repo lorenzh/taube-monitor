@@ -1,5 +1,10 @@
 import { applyEvent, InvalidEventError } from "./events.ts";
 import type { MonitorSession } from "./state/session.ts";
+import {
+  createSourceFrames,
+  type SourceNotice,
+  type SourceRevision,
+} from "./taube/source-frames.ts";
 import { isObject } from "./taube/values.ts";
 import { safeArgument } from "./taube-cli.ts";
 import { clean, clip, wrapText } from "./terminal-chrome.ts";
@@ -140,7 +145,6 @@ type Source = {
   rows: Map<string, MonitorSession>;
   fresh: boolean;
   controller?: AbortController;
-  snapshotGeneration?: symbol;
   problem?: string;
 };
 
@@ -152,21 +156,26 @@ export class WatchStartError extends Error {}
 
 export function createHostSources(
   watch: (name: string, signal: AbortSignal) => AsyncIterable<Event>,
-  changed: () => void,
+  changed: (notice: SourceNotice) => void,
   wait: (ms: number, signal: AbortSignal) => Promise<void>,
+  projected?: (revision: SourceRevision) => void,
 ) {
+  const frames = createSourceFrames();
   const sources = new Map<string, Source>();
   const jobs = new Set<Promise<void>>();
+  let started = false;
   async function consume(s: Source, signal: AbortSignal) {
     for await (const event of watch(s.host.name, signal)) {
       if (signal.aborted) return;
       if (event.type === "snapshot") {
-        if (!s.fresh) s.snapshotGeneration = Symbol();
         s.fresh = true;
         s.problem = undefined;
       }
-      if (s.fresh) applyEvent(s.rows, event);
-      changed();
+      if (!s.fresh) continue;
+      applyEvent(s.rows, event);
+      const revision = frames.commit(s.host.name, s.rows.values());
+      if (event.type === "snapshot") changed({ kind: "fresh", ...revision });
+      else projected?.(revision);
     }
   }
 
@@ -191,7 +200,7 @@ export function createHostSources(
       if (signal.aborted) return;
       s.fresh = false;
       s.problem = problem;
-      changed();
+      changed(frames.invalidate(s.host.name, "stale"));
       try {
         await wait(reconnectWait(failures++), signal);
       } catch {
@@ -209,9 +218,11 @@ export function createHostSources(
     sources.set(host.name, s);
     s.host = host;
     if (host.reachable === false || host.compatible === false) {
+      const running = s.controller !== undefined;
       s.controller?.abort();
       s.controller = undefined;
       s.fresh = false;
+      if (running) changed(frames.invalidate(host.name, "retired"));
     } else if (!s.controller) {
       s.controller = new AbortController();
       const job = follow(s, s.controller.signal);
@@ -221,23 +232,30 @@ export function createHostSources(
   }
   return {
     reconcile(hosts: Host[]) {
+      if (!started) {
+        started = true;
+        changed({ kind: "reset", contextId: frames.contextId });
+      }
       const names = new Set(hosts.map((h) => h.name));
       for (const [name, s] of sources)
         if (!names.has(name)) {
           s.controller?.abort();
           sources.delete(name);
+          changed(frames.invalidate(name, "retired"));
         }
       hosts.forEach(update);
-      changed();
     },
     rows: () => [...sources.values()].flatMap((s) => [...s.rows.values()]),
     views: () =>
       [...sources.values()].map((s) => ({ ...s.host, fresh: s.fresh })),
     fresh: (host = "local") => sources.get(host)?.fresh === true,
-    generation: (host = "local") => sources.get(host)?.snapshotGeneration,
+    generation: (host = "local") => frames.epochFor(host),
+    readSource: frames.readSource,
+    isCurrentNotice: frames.isCurrentNotice,
     localProblem: () => sources.get("local")?.problem,
     async close() {
       for (const s of sources.values()) s.controller?.abort();
+      frames.reset();
       await Promise.all(jobs);
     },
   };

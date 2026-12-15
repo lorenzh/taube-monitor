@@ -19,6 +19,7 @@ import { parseReceipt, replyArgs } from "../src/session-reply.ts";
 import { createSessionStop, stopGroup } from "../src/session-stop.ts";
 import { listEntries } from "../src/state/session-groups.ts";
 import { groupConversations } from "../src/state/session-lineage.ts";
+import type { SourceNotice } from "../src/taube/source-frames.ts";
 import { createTurnReader } from "../src/turns.ts";
 
 const record = {
@@ -51,6 +52,7 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
     ReadableStreamDefaultController<Uint8Array>
   >();
   const retry: { ms: number; resolve: () => void }[] = [];
+  const notices: SourceNotice[] = [];
   const sources = createHostSources(
     (host, signal) => {
       const stream = new ReadableStream<Uint8Array>({
@@ -69,7 +71,7 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
       });
       return sourceEvents(stream, host);
     },
-    () => {},
+    (notice) => notices.push(notice),
     (ms, signal) =>
       new Promise((resolve) => {
         retry.push({ ms, resolve });
@@ -85,6 +87,10 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
     emit("local", { type: "snapshot", sessions: [record] });
     await tick();
     expect(sources.fresh()).toBe(true);
+    const snapshot = notices.find((notice) => notice.kind === "fresh");
+    expect(snapshot && sources.readSource(snapshot)?.rows[0].rawId).toBe(
+      record.id,
+    );
     sources.reconcile([local, remote]);
     emit("worker", {
       type: "snapshot",
@@ -126,6 +132,7 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
   } finally {
     await sources.close();
   }
+  expect(notices.map((notice) => notice.kind)).toContain("retired");
   expect(Array.from({ length: 7 }, (_, i) => reconnectWait(i))).toEqual([
     1000, 2000, 4000, 8000, 16000, 30000, 30000,
   ]);
@@ -336,12 +343,13 @@ test("combined list, host filter and dedicated overview distinguish null telemet
   );
   // Incompatible and unreachable remotes do not start a watch.
   const calls: string[] = [];
+  const notices: SourceNotice[] = [];
   const inactive = createHostSources(
     async function* (name) {
       calls.push(name);
       yield { type: "snapshot", sessions: [] };
     },
-    () => {},
+    (notice) => notices.push(notice),
     async (_ms, signal) => {
       await new Promise<void>((resolve) =>
         signal.addEventListener("abort", () => resolve(), { once: true }),
@@ -351,6 +359,11 @@ test("combined list, host filter and dedicated overview distinguish null telemet
   inactive.reconcile(hosts);
   await tick();
   expect(calls).toEqual(["local"]);
+  expect(notices.map((notice) => notice.kind)).toEqual([
+    "reset",
+    "fresh",
+    "stale",
+  ]);
   await inactive.close();
   const rows = [
     ...(await records("local", [record])),

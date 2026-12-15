@@ -35,10 +35,11 @@ reads Taube's session records from disk.
 
 | Module | Owns |
 | --- | --- |
-| `src/hosts.ts` | Host discovery, source identity, snapshots, reconnects and host telemetry. |
+| `src/hosts.ts` | Host discovery, scoped IDs, reconnects and host telemetry. The watch aggregate commits rows to the frame store before delivering snapshot notices and delta revisions. |
+| `src/taube/source-frames.ts` | Source lifecycle notices and exact reads of committed rows, scoped by monitoring context, host, source lifetime and snapshot revision. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
-| `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also holds the sample transcripts of the demo. |
+| `src/turns.ts` | The `taube sessions turns` reader, snapshot parser and synthetic demo transcripts. Combined transcripts preserve source-run and run-local turn identity alongside display numbering. |
 | `src/taube-cli.ts` | Argument validation and prompt delivery on stdin. |
 | `src/taube/resolve.ts` | PATH lookup, npm shim handling and immutable launch targets. |
 | `src/taube/process.ts` | Async and sync execution of resolved targets, child streams, cancellation and timeouts. |
@@ -47,6 +48,12 @@ reads Taube's session records from disk.
 The contract imports are type-only. Live consumers preserve unfamiliar status
 strings and use defaults for missing optional fields. The live monitor skips
 unrecognized watch event types, while report mode rejects them.
+
+The detail reader only opens for a selection backed by a current committed
+source frame. A stale or retired watch blocks new reads and leaves the last
+readable details visible. The existing watch path uses host discovery for
+remote hosts and starts locally even when discovery is unavailable. The
+replacement remote transport depends on Taube #261 and its real-sshd checks.
 
 ### Session state
 
@@ -57,6 +64,8 @@ unrecognized watch event types, while report mode rejects them.
 | `src/state/session-groups.ts` | Group identity, member ordering, summary projections, explicit resume trees and list entries. |
 | `src/state/session-lineage.ts` | Linked ACP conversations and the selected run sequence for transcript readers. |
 | `src/monitor.ts` | The monitor run. It projects a watch record into a `MonitorSession`, keeps the session map, starts and stops the watch process, routes keys and the mouse, schedules redraws and restores the terminal. It also holds the sample events of the demo. |
+| `src/app/source-selection.ts` | Revalidates source notifications and delta revisions through exact row reads before selecting runs or admitting transcript reads. |
+| `src/app/detail-position.ts` | Matches detail conversations, limits retained content to the selected path, and restores paused timeline positions. |
 
 View state such as the selection, filters, folds and scroll offsets lives in
 the dashboard object of `src/dashboard.ts`.

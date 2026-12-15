@@ -68,9 +68,10 @@ console.log(JSON.stringify(args[0]==="hosts"
 async function failure() {
   writeFileSync(cli, "#!/nonexistent-monitor-interpreter\n");
   const retry = Promise.withResolvers<void>();
+  const notices: string[] = [];
   const sources = createHostSources(
     (name, signal) => watchSource(scope, env, name, signal),
-    () => {},
+    (notice) => notices.push(notice.kind),
     async () => {
       retry.resolve();
       throw new Error("end test");
@@ -89,6 +90,7 @@ async function failure() {
     await discovery.refresh();
     assert.equal(reconciled, false);
     await retry.promise;
+    assert.deepEqual(notices, ["reset", "stale"]);
     assert.equal(sources.fresh(), false);
     assert.equal(
       sources.localProblem(),

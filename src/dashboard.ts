@@ -1,4 +1,9 @@
 import { posix, win32 } from "node:path";
+import {
+  restoreTimelineRow,
+  retainPath,
+  sameConversation,
+} from "./app/detail-position.ts";
 import { permissionDialog } from "./dialog.ts";
 import { isKnownStatus, statuses } from "./events.ts";
 import { createGroupPage } from "./group-page.ts";
@@ -1558,16 +1563,17 @@ export function createDashboard(
   let jumpHit: { row: number; start: number; end: number } | undefined;
   let backWidth = 0;
   let detailSessionId: string | undefined;
+  let detailSession: MonitorSession | undefined;
+  let retainedView: Transcript | undefined;
+  const staleHosts = new Set<string>();
   const expanded = new Set<string>();
   let focus: string | undefined;
   let metadataRows = 0;
   let items: TimelineItem[] = [];
-  // Whether the last frame showed the final row, and from which offset.
-  // Live text follows only while the reader has not scrolled since.
-  let atEnd = true;
-  let endScroll: number | undefined;
-  // Rows of the reply input in the last frame.
-  let panelSize = 0;
+  // A short replacement can fit on screen while the reader is still paused.
+  let following = true;
+  let detailLimit = 0;
+  let viewportStart = 0;
   // The snapshot drawn last. Only a new snapshot can bring new text.
   let shownView: Transcript | undefined;
   const headerHits = new Map<number, TimelineItem>();
@@ -1589,13 +1595,22 @@ export function createDashboard(
   // The member that list details show after ⇧←/⇧→. It may be hidden by a
   // list filter, so it can differ from the selected row.
   let steppedMember: string | undefined;
+  function sourceStale(session?: MonitorSession) {
+    return session !== undefined && staleHosts.has(session.host ?? "local");
+  }
+
   function currentSession() {
     if (overview) return;
-    if (groupPage) return details ? groupPage.session() : undefined;
+    if (details && sourceStale(detailSession)) return detailSession;
+    if (groupPage) return inspectedGroupMember();
     const stepped = details ? memberById(steppedMember) : undefined;
     if (stepped) return stepped;
     const row = rows[index];
     return row && row.kind !== "group" ? row.session : undefined;
+  }
+
+  function inspectedGroupMember() {
+    if (details) return groupPage?.session();
   }
 
   function groupOf(session: MonitorSession | undefined) {
@@ -1619,16 +1634,42 @@ export function createDashboard(
     return details && !beforeSearch ? currentSession()?.id : undefined;
   }
 
-  function resetDetailSession(sessionId?: string) {
-    detailSessionId = sessionId;
+  function resetDetailSession() {
+    detailSessionId = undefined;
+    detailSession = undefined;
+    retainedView = undefined;
+    permission = undefined;
     scroll = Number.MAX_SAFE_INTEGER;
     expanded.clear();
     focus = undefined;
     items = [];
-    atEnd = true;
-    endScroll = undefined;
+    following = true;
+    detailLimit = 0;
+    viewportStart = 0;
     shownView = undefined;
     cached = undefined;
+  }
+
+  function detailTranscript(session: MonitorSession, incoming?: Transcript) {
+    if (!continuesInspection(session)) resetDetailSession();
+    detailSessionId = session.id;
+    detailSession = session;
+    const path = session.currentPathIds ??
+      session.conversationRunIds ?? [session.id];
+    if (sourceStale(session)) return retainedView;
+    const view = incoming?.sessionId === session.id ? incoming : undefined;
+    if (view && view.kind !== "loading") {
+      retainedView = view;
+      return view;
+    }
+    if (incoming && !view && !path.includes(incoming.sessionId))
+      return undefined;
+    retainedView = retainPath(retainedView, path);
+    return retainedView ?? view;
+  }
+
+  function continuesInspection(session: MonitorSession) {
+    return detailSession && sameConversation(detailSession, session);
   }
 
   function inspectedLayout(
@@ -1636,11 +1677,8 @@ export function createDashboard(
     now: number,
     width: number,
     today: number,
-    transcript?: Transcript,
+    view?: Transcript,
   ) {
-    const sessionId = session.id;
-    if (detailSessionId !== sessionId) resetDetailSession(sessionId);
-    const view = transcript?.sessionId === sessionId ? transcript : undefined;
     const colors = process.env.NO_COLOR === undefined;
     if (
       cached?.width !== width ||
@@ -1680,7 +1718,14 @@ export function createDashboard(
   function reveal(item: TimelineItem) {
     focus = item.key;
     const start = metadataRows + item.start;
-    if (start < scroll || start + 1 >= scroll + detailPageSize) scroll = start;
+    if (start < scroll || start + 1 >= scroll + detailPageSize)
+      scrollDetail(start);
+  }
+
+  function scrollDetail(next: number) {
+    if (next === scroll) return;
+    following = next > scroll && next >= detailLimit;
+    scroll = Math.max(0, next);
   }
 
   function toggle(item?: TimelineItem) {
@@ -1778,6 +1823,28 @@ export function createDashboard(
         return entry.group.key;
   }
 
+  function relatedRow(previous: MonitorSession) {
+    const related = ordered.find((session) =>
+      sameConversation(previous, session),
+    );
+    if (related) {
+      if (related.group) steppedMember = related.id;
+      return rowIndex(related.id);
+    }
+    if (!sourceStale(previous)) {
+      resetDetailSession();
+    }
+    return -1;
+  }
+
+  function resolveDetailRow(found: number) {
+    if (!details || !detailSession || groupPage) return found;
+    const listed = rows[found]?.session;
+    return listed && sameConversation(detailSession, listed)
+      ? found
+      : relatedRow(detailSession);
+  }
+
   function refresh() {
     const matches = sessionFilter();
     const view = viewFilters[viewIndex];
@@ -1788,7 +1855,7 @@ export function createDashboard(
     activeSessions = rows.slice(0, split);
     finishedSessions = rows.slice(split);
     // A member hidden in a folded group passes the selection to its group.
-    let found = rowIndex(selectedId);
+    let found = resolveDetailRow(rowIndex(selectedId));
     if (found < 0) found = rowIndex(ownerKey(selectedId));
     select(found < 0 ? index : found);
     // Details stay open while the inspected session is in the snapshot,
@@ -1905,14 +1972,16 @@ export function createDashboard(
     const distance =
       key === "pageup" || key === "pagedown" ? pageStep(key) : step;
     if (!distance) return false;
-    if (details) scroll = Math.max(0, scroll + distance);
+    if (details) scrollDetail(scroll + distance);
     else select(index + distance);
     return true;
   }
 
   function jumpToBoundary(first: boolean) {
-    if (details) scroll = first ? 0 : Number.MAX_SAFE_INTEGER;
-    else select(first ? 0 : rows.length - 1);
+    if (details) {
+      following = !first;
+      scroll = first ? 0 : Number.MAX_SAFE_INTEGER;
+    } else select(first ? 0 : rows.length - 1);
   }
 
   function jumpKey(key: string) {
@@ -1937,7 +2006,10 @@ export function createDashboard(
     const group = groupOf(current);
     if (current && group) return stepMember(group, current, step);
     for (let next = index + step; next >= 0 && next < rows.length; next += step)
-      if (rows[next].kind !== "group") return select(next);
+      if (rows[next].kind !== "group") {
+        resetDetailSession();
+        return select(next);
+      }
   }
 
   function stepMember(
@@ -1947,6 +2019,7 @@ export function createDashboard(
   ) {
     const next = group.members[group.members.indexOf(current) + step];
     if (!next) return;
+    resetDetailSession();
     steppedMember = next.id;
     // The list keeps its filter. A visible member also becomes the selection.
     const found = rowIndex(next.id);
@@ -2098,8 +2171,10 @@ export function createDashboard(
     }
     if (details && key === "openGroup") return openGroup();
     if (!groupPage) return false;
-    if (key === "previoussession" || key === "nextsession")
+    if (key === "previoussession" || key === "nextsession") {
+      resetDetailSession();
       groupPage.step(key === "nextsession" ? 1 : -1);
+    }
     return key === "/" || key.endsWith("session");
   }
 
@@ -2144,7 +2219,7 @@ export function createDashboard(
       x >= jumpHit.start &&
       x <= jumpHit.end
     ) {
-      scroll = Number.MAX_SAFE_INTEGER;
+      jumpToBoundary(false);
       return;
     }
     if (y === backRow && x >= 1 && x <= backWidth) key("left");
@@ -2171,7 +2246,7 @@ export function createDashboard(
   }
 
   function wheel(up: boolean) {
-    if (details) scroll = Math.max(0, scroll + (up ? -1 : 1));
+    if (details) scrollDetail(scroll + (up ? -1 : 1));
     else key(up ? "up" : "down");
   }
 
@@ -2195,7 +2270,7 @@ export function createDashboard(
     return click(event);
   }
 
-  function prepareFrame(sessions: MonitorSession[]) {
+  function updateSessions(sessions: MonitorSession[]) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
       entries = listEntries(sessions);
@@ -2217,13 +2292,18 @@ export function createDashboard(
           (e) => e.kind === "group" && e.group.key === page.group.key,
         );
         if (entry?.kind === "group") page.update(entry.group);
-        else {
+        else if (!sourceStale(detailSession)) {
           groupPage = undefined;
           details = false;
+          resetDetailSession();
         }
       }
       refresh();
     }
+  }
+
+  function prepareFrame(sessions: MonitorSession[]) {
+    updateSessions(sessions);
     sessionRows.clear();
     headerHits.clear();
     activeRows = 0;
@@ -2345,28 +2425,34 @@ export function createDashboard(
   function positionTranscript(
     nextItems: TimelineItem[],
     prefix: number,
+    start: number,
     transcript?: Transcript,
   ) {
-    // Follow live text while the reader sits at the end. A resize, toggle
-    // or mode change keeps the reader's place instead.
     const fresh = transcript !== shownView;
     shownView = transcript;
-    if (fresh && endScroll === scroll) scroll = Number.MAX_SAFE_INTEGER;
-    else if (items !== nextItems || metadataRows !== prefix) {
-      const top = scroll - metadataRows;
-      const previous = items.find(
-        (item) => item.start <= top && top <= item.end,
+    if (following) scroll = Number.MAX_SAFE_INTEGER;
+    else if (
+      items !== nextItems ||
+      metadataRows !== prefix ||
+      start !== viewportStart
+    ) {
+      const row = restoreTimelineRow(
+        items,
+        nextItems,
+        scroll - metadataRows,
+        fresh,
       );
-      const current =
-        previous && nextItems.find((item) => item.key === previous.key);
-      if (previous && current)
-        scroll =
-          prefix + Math.min(current.end, current.start + top - previous.start);
+      if (row !== undefined)
+        scroll = Math.max(0, prefix + row + start - viewportStart);
+      else if (fresh && !nextItems.length) scroll = prefix;
     }
+    viewportStart = start;
     metadataRows = prefix;
     items = nextItems;
-    if (!items.some((item) => item.key === focus))
+    if (!items.some((item) => item.key === focus)) {
+      permission = undefined;
       focus = items.findLast((item) => item.expandable || item.message)?.key;
+    }
   }
 
   function markFocus(
@@ -2441,11 +2527,10 @@ export function createDashboard(
     const { inside, lines, row } = frame;
     const { jump, jumpKey, arrow } = jumpHint();
     const fits = widthOf(jump) <= inside;
-    // Whether the reader sat at the end before this frame moved anything.
-    const following = endScroll === scroll;
-    const layout = inspectedLayout(selected, now, inside, today, transcript);
+    const view = detailTranscript(selected, transcript);
+    const layout = inspectedLayout(selected, now, inside, today, view);
     const metadata = detailMetadata(selected, inside, now, timestamps, today);
-    positionTranscript(layout.items, metadata.length, transcript);
+    positionTranscript(layout.items, metadata.length, lines.length, view);
     const content = metadata.concat(layout.rows);
     const maxWithoutFooter = Math.max(0, content.length - capacity);
     const bottom = detailBottom(
@@ -2455,25 +2540,17 @@ export function createDashboard(
         (capacity >= 3 &&
           Math.min(scroll, maxWithoutFooter) >= metadata.length),
     );
-    followPanel(bottom.length, reply !== undefined, following);
     const room = capacity - bottom.length;
     const reserve = fits && room > 2;
     detailPageSize = Math.max(1, room - Number(reserve));
-    scroll = Math.min(scroll, Math.max(0, content.length - room));
-    atEnd = scroll + room >= content.length;
-    endScroll = atEnd ? scroll : undefined;
+    detailLimit = Math.max(0, content.length - room);
+    scroll = Math.min(scroll, detailLimit);
+    const atEnd = scroll + room >= content.length;
     const shown = room - Number(reserve && !atEnd);
     const window = content.slice(scroll, scroll + shown);
     markTranscriptRows(frame, window);
     if (shown < room) appendJump(frame, window, jump, jumpKey, arrow);
     lines.push(...window.map(row), ...bottom);
-  }
-
-  // Opening, growing or closing the reply input keeps a reader at the end.
-  function followPanel(rows: number, open: boolean, following: boolean) {
-    const size = open ? rows : 0;
-    if (size !== panelSize && following) scroll = Number.MAX_SAFE_INTEGER;
-    panelSize = size;
   }
 
   // The rows below the timeline: the open reply input, or the facts once
@@ -2608,7 +2685,8 @@ export function createDashboard(
         worktree: selected?.worktree !== undefined,
         backTo: groupPage && clean(groupPage.group.name),
         openGroup: !groupPage && selected?.group !== undefined,
-        reply: !("reason" in replyAvailability(selected)),
+        reply:
+          !sourceStale(selected) && !("reason" in replyAvailability(selected)),
         interrupt: stopControls?.canInterrupt?.(selected) ?? false,
       },
       features.groups || viewIndex ? viewFilters[viewIndex] : undefined,
@@ -2648,7 +2726,7 @@ export function createDashboard(
     const inspecting = details && selected !== undefined;
     const sourceBelow = drawHeading(
       frame,
-      source,
+      detailSource(source, selected),
       inspecting,
       breadcrumbs(selected),
     );
@@ -2691,6 +2769,12 @@ export function createDashboard(
         stopControls,
       );
     return lines.map((line) => pad(line, width)).join("\n");
+  }
+
+  function detailSource(source: string, session?: MonitorSession) {
+    return details && sourceStale(session)
+      ? `Inspected source stale · ${source}`
+      : source;
   }
 
   function hostFrame(width: number, height: number) {
@@ -2769,6 +2853,21 @@ export function createDashboard(
 
   return {
     render,
+    updateSessions,
+    resetSourceContext() {
+      staleHosts.clear();
+      details = false;
+      groupPage = undefined;
+      steppedMember = undefined;
+      beforeSearch = undefined;
+      selectedId = undefined;
+      previousSnapshot = undefined;
+      resetDetailSession();
+    },
+    setSourceStale(host: string, stale: boolean) {
+      if (stale) staleHosts.add(host);
+      else staleHosts.delete(host);
+    },
     setHosts(next: HostView[]) {
       hosts = next;
       if (host && !next.some((h) => h.name === host)) host = undefined;

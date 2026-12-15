@@ -913,8 +913,18 @@ test.each(["claude-acp", "claude"])(
       expect(reader.view).toMatchObject({
         sessionId: resumed.id,
         turns: [
-          { number: 1, prompt: source.id, runId: source.id },
-          { number: 2, prompt: resumed.id, runId: resumed.id },
+          {
+            number: 1,
+            sourceTurnNumber: 1,
+            prompt: source.id,
+            runId: source.id,
+          },
+          {
+            number: 2,
+            sourceTurnNumber: 1,
+            prompt: resumed.id,
+            runId: resumed.id,
+          },
         ],
         messages: [{ turnNumber: 1 }, { turnNumber: 2 }],
       });

@@ -1,0 +1,220 @@
+import { expect, test } from "bun:test";
+import { restoreTimelineRow } from "../../src/app/detail-position.ts";
+import { createDashboard } from "../../src/dashboard.ts";
+import { scopeSession } from "../../src/hosts.ts";
+import type { MonitorSession } from "../../src/state/session.ts";
+import type { Transcript, Turn } from "../../src/turns.ts";
+
+const first: MonitorSession = {
+  id: "run-1",
+  acpSessionId: "example",
+  status: "running",
+  target: "test",
+};
+const next: MonitorSession = {
+  ...first,
+  id: "run-2",
+  resumedFromSessionId: first.id,
+  dispatcherProject: "/synthetic/project",
+  cwd: "/synthetic/project/member",
+};
+const answer: Turn = {
+  number: 1,
+  startedAt: "2026-01-01T10:00:00Z",
+  finishedAt: null,
+  status: "running",
+  stopReason: null,
+  prompt: "Read this",
+  response: Array.from({ length: 60 }, (_, i) => `Answer line ${i + 1}`).join(
+    "\n",
+  ),
+};
+const followUp = { ...answer, prompt: "Follow-up", response: "New text" };
+const ready = (
+  sessionId: string,
+  ...turns: Turn[]
+): Extract<Transcript, { kind: "ready" }> => ({
+  sessionId,
+  kind: "ready",
+  turns,
+});
+
+function inspector(width = 80) {
+  const ui = createDashboard();
+  const draw = (rows: MonitorSession[], view?: Transcript) =>
+    Bun.stripANSI(ui.render(rows, "Synthetic", width, 20, 0, view));
+  return { ui, draw };
+}
+
+function visibleAnswer(frame: string) {
+  const rows = frame.split("\n");
+  const row = rows.findIndex((line) => /Answer line \d+/.test(line));
+  expect(row).toBeGreaterThanOrEqual(0);
+  return { row, line: rows[row].match(/Answer line \d+/)?.[0] };
+}
+
+test.each([
+  [42, undefined],
+  [104, "answer-message"],
+] as const)(
+  "retains the answer line and terminal row at width %i",
+  (width, messageId) => {
+    const { ui, draw } = inspector(width);
+    const earlier = { ...first, id: "run-0", status: "completed" };
+    const inspected = { ...first, resumedFromSessionId: earlier.id };
+    const continued = [earlier, inspected, next];
+    const original = { ...answer, messageId };
+    draw([inspected]);
+    ui.key("enter");
+    expect(draw([inspected], ready(first.id, original))).toContain(
+      "Answer line 60",
+    );
+    ui.key("pageup");
+    const anchor = visibleAnswer(draw([inspected], ready(first.id, original)));
+    expect(visibleAnswer(draw(continued))).toEqual(anchor);
+    expect(
+      visibleAnswer(draw(continued, { sessionId: next.id, kind: "loading" })),
+    ).toEqual(anchor);
+    expect(ui.inspectedSessionId()).toBe(next.id);
+    const combined = {
+      ...ready(
+        next.id,
+        { ...followUp, runId: earlier.id, response: "Earlier answer" },
+        { ...original, runId: first.id, number: 2, sourceTurnNumber: 1 },
+        { ...followUp, runId: next.id, number: 3, sourceTurnNumber: 1 },
+      ),
+      runs: continued,
+    };
+    expect(visibleAnswer(draw(continued, combined))).toEqual(anchor);
+  },
+);
+
+test("follows a new run and an explicit open uses that session's end", () => {
+  const { ui, draw } = inspector();
+  draw([first]);
+  ui.key("enter");
+  draw([first], ready(first.id, answer));
+  expect(draw([first, next])).toContain("Answer line 60");
+  expect(draw([first, next], ready(next.id, followUp))).toContain("New text");
+  expect(
+    draw(
+      [first, next],
+      ready(next.id, { ...followUp, response: "More text arrived" }),
+    ),
+  ).toContain("More text arrived");
+  ui.key("escape");
+  const otherHost = scopeSession("worker", next);
+  draw([otherHost]);
+  ui.key("enter");
+  expect(draw([otherHost], ready(next.id, followUp))).toContain(
+    "Loading turns",
+  );
+  expect(draw([otherHost], ready(otherHost.id, answer))).toContain(
+    "Answer line 60",
+  );
+  ui.resetSourceContext();
+  draw([otherHost]);
+  ui.key("enter");
+  expect(draw([otherHost])).toContain("Loading turns");
+  expect(draw([otherHost])).not.toContain("Answer line");
+});
+
+test.each([true, false])(
+  "retains through source loss and expires on terminal results (paused %s)",
+  (paused) => {
+    const { ui, draw } = inspector();
+    draw([first]);
+    ui.key("enter");
+    draw([first], ready(first.id, answer));
+    if (paused) ui.key("pageup");
+    const view = draw([first], ready(first.id, answer));
+    ui.setSourceStale("local", true);
+    const retired = draw([], ready(first.id, followUp));
+    expect(retired).toContain("stale");
+    expect(retired).not.toContain("New text");
+    expect(visibleAnswer(retired)).toEqual(visibleAnswer(view));
+    ui.setSourceStale("local", false);
+    expect(
+      draw([first, next], { sessionId: next.id, kind: "loading" }),
+    ).toContain("Answer line");
+    const failed = draw([first, next], { sessionId: next.id, kind: "error" });
+    expect(failed).not.toContain("Answer line");
+    expect(
+      draw([first, next], { sessionId: next.id, kind: "loading" }),
+    ).not.toContain("Answer line");
+    expect(
+      draw([first, next], ready(next.id, answer)).includes("Answer line 60"),
+    ).toBe(!paused);
+  },
+);
+
+test("restores deleted anchors using the nearest preceding or following item", () => {
+  const item = (key: string, start: number, end: number) => ({
+    key,
+    start,
+    end,
+    message: false,
+    expandable: false,
+  });
+  const previous = [item("a", 0, 3), item("b", 4, 20), item("c", 21, 28)];
+  expect(
+    restoreTimelineRow(
+      previous,
+      [item("a", 8, 10), item("c", 11, 25)],
+      10,
+      true,
+    ),
+  ).toBe(9);
+  expect(restoreTimelineRow(previous, [item("c", 11, 25)], 10, true)).toBe(17);
+  expect(restoreTimelineRow(previous, [item("d", 3, 10)], 10, true)).toBe(3);
+  expect(restoreTimelineRow(previous, [], 10, true)).toBeUndefined();
+});
+
+test("a queued group continuation retains only the shared branch while loading", () => {
+  const { ui, draw } = inspector();
+  const group = { id: "example-group", label: "member", index: 1, size: 1 };
+  const root = { ...first, group, status: "completed" };
+  const oldBranch = { ...next, group, status: "completed" };
+  const queued = {
+    ...next,
+    id: "queued",
+    group,
+    status: "queued",
+    acpSessionId: undefined,
+  };
+  const shared = {
+    ...followUp,
+    runId: root.id,
+    response: "Shared root answer",
+  };
+  draw([root, oldBranch]);
+  ui.key("enter");
+  ui.key("enter");
+  const initial = {
+    ...ready(oldBranch.id, shared, {
+      ...answer,
+      runId: oldBranch.id,
+      number: 2,
+    }),
+    runs: [root, oldBranch],
+  };
+  expect(draw([root, oldBranch], initial)).toContain("Answer line 60");
+  ui.key("pageup");
+  expect(draw([root, oldBranch], initial)).toContain("Answer line");
+  const loading = draw([root, oldBranch, queued], {
+    sessionId: queued.id,
+    kind: "loading",
+  });
+  expect(ui.inspectedSession()?.currentPathIds).toEqual([root.id, queued.id]);
+  expect(loading).toContain("Shared root answer");
+  expect(loading).not.toContain("Answer line");
+  const empty = draw([root, oldBranch, queued], {
+    ...ready(queued.id),
+    runs: [],
+  });
+  expect(empty).toContain("No turns yet.");
+  expect(empty).not.toContain("Shared root answer");
+  expect(
+    draw([root, oldBranch, queued], ready(queued.id, answer)),
+  ).not.toContain("Answer line 60");
+});

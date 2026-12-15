@@ -14,6 +14,11 @@ import {
 import type { Transcript, Turn, TurnEvent } from "./turns.ts";
 
 type Tool = Extract<TurnEvent, { type: "tool" }>;
+function eventIdentity(event: TurnEvent) {
+  if (event.type === "tool") return event.toolCallId;
+  if (event.type === "permission") return event.requestId;
+  return event.at;
+}
 export type Permission = Extract<TurnEvent, { type: "permission" }>;
 export type TimelineItem = {
   key: string;
@@ -275,9 +280,13 @@ export function timelineLayout(
     finish?: string | null,
     redirected = false,
   ) {
+    const occurrences = new Map<string, number>();
     for (let i = 0; i < list.length; i++) {
       const event = list[i];
-      const key = `${base}/${i}`;
+      const eventKey = JSON.stringify([event.type, eventIdentity(event)]);
+      const occurrence = occurrences.get(eventKey) ?? 0;
+      occurrences.set(eventKey, occurrence + 1);
+      const key = `${base}/${eventKey}/${occurrence}`;
       if (event.type === "tool") {
         const calls = [event];
         while (list[i + 1]?.type === "tool") calls.push(list[++i] as Tool);
@@ -368,7 +377,10 @@ export function timelineLayout(
   }
 
   function turnBlock(runId: string, turn: Turn) {
-    const base = JSON.stringify([runId, turn.messageId ?? turn.number]);
+    const base = JSON.stringify([
+      runId,
+      turn.messageId ?? turn.sourceTurnNumber ?? turn.number,
+    ]);
     const list = turn.events ?? [];
     const early = (event: TurnEvent) =>
       event.type === "selection" &&
