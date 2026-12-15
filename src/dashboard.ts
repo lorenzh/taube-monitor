@@ -1716,8 +1716,11 @@ export function createDashboard(
   function reveal(item: TimelineItem) {
     focus = item.key;
     const start = metadataRows + item.start;
-    if (start < scroll || start + 1 >= scroll + detailPageSize)
-      scrollDetail(start);
+    if (start < scroll || start + 1 >= scroll + detailPageSize) {
+      // The focused block can grow before the next layout clamps the offset.
+      scroll = start;
+      following = false;
+    }
   }
 
   function scrollDetail(next: number) {
@@ -2290,7 +2293,7 @@ export function createDashboard(
         const entry = entries.find(
           (e) => e.kind === "group" && e.group.key === page.group.key,
         );
-        if (entry?.kind === "group") page.update(entry.group);
+        if (entry?.kind === "group") updateGroupPage(page, entry.group);
         else if (!sourceStale(detailSession)) {
           groupPage = undefined;
           details = false;
@@ -2299,6 +2302,19 @@ export function createDashboard(
       }
       refresh();
     }
+  }
+
+  function updateGroupPage(
+    page: ReturnType<typeof createGroupPage>,
+    group: GroupEntry,
+  ) {
+    page.update(group);
+    const previous = details ? detailSession : undefined;
+    if (!previous) return;
+    const continued = group.members.find((member) =>
+      sameConversation(previous, member),
+    );
+    if (continued) page.select(continued.group?.index);
   }
 
   function prepareFrame(sessions: MonitorSession[]) {

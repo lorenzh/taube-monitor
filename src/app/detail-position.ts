@@ -10,8 +10,7 @@ export function sameConversation(
   if (
     (previous.host ?? "local") !== (next.host ?? "local") ||
     previous.dispatcher !== next.dispatcher ||
-    previous.group?.id !== next.group?.id ||
-    previous.group?.index !== next.group?.index
+    previous.group?.id !== next.group?.id
   )
     return false;
   const runs = previous.conversationRunIds ?? [previous.id];

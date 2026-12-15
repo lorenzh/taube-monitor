@@ -144,6 +144,26 @@ test.each(["up", "pageup", "wheelUp"] as const)(
 );
 
 test.each(["escape", "left"])(
+  "%s clears the paused anchor and transcript before reopening the same conversation",
+  (close) => {
+    const { ui, draw } = inspector();
+    const rows = [first];
+    const view = ready(first.id, answer);
+    draw(rows);
+    ui.key("enter");
+    expect(draw(rows, view)).toContain("Answer line 60");
+    ui.key("pageup");
+    expect(draw(rows, view)).not.toContain("Answer line 60");
+    ui.key(close);
+    ui.key("enter");
+    const loading = draw(rows);
+    expect(loading).toContain("Loading turns");
+    expect(loading).not.toContain("Answer line");
+    expect(draw(rows, view)).toContain("Answer line 60");
+  },
+);
+
+test.each(["escape", "left"])(
   "%s clears retained details before opening another row on the stale host",
   (close) => {
     const { ui, draw } = inspector();
@@ -276,6 +296,31 @@ test("a larger viewport does not resume a paused reader who reaches the end", ()
   expect(draw(rows, longer)).toContain("New tail");
 });
 
+test("expanding the last focused block while paused reveals the start of the block", () => {
+  const { ui, draw } = inspector();
+  const rows = [first];
+  const events = Array.from({ length: 45 }, (_, i) => ({
+    type: "tool" as const,
+    toolCallId: `tool-${i}`,
+    title: `Synthetic tool ${i + 1}`,
+    kind: "read",
+    status: "completed",
+    startedAt: answer.startedAt,
+    finishedAt: answer.startedAt,
+  }));
+  const view = ready(first.id, answer, { ...followUp, number: 2, events });
+  draw(rows);
+  ui.key("enter");
+  expect(draw(rows, view)).toContain("▸ 45 tool calls");
+  ui.key("pageup");
+  draw(rows, view);
+  ui.key("p");
+  const expanded = draw(rows, view);
+  expect(expanded).toContain("▾ 45 tool calls");
+  expect(expanded).toContain("Synthetic tool 1");
+  expect(expanded).not.toContain("Synthetic tool 45");
+});
+
 test("a queued group continuation retains only the shared branch while loading", () => {
   const { ui, draw } = inspector();
   const group = { id: "example-group", label: "member", index: 1, size: 1 };
@@ -323,4 +368,39 @@ test("a queued group continuation retains only the shared branch while loading",
   expect(
     draw([root, oldBranch, queued], ready(queued.id, answer)),
   ).not.toContain("Answer line 60");
+});
+
+test("group details follow the inspected lineage when member indices change", () => {
+  const { ui, draw } = inspector();
+  const group = { id: "example-group", label: "member", index: 1, size: 2 };
+  const root = { ...first, group };
+  const sibling = {
+    ...first,
+    id: "unrelated",
+    group: { ...group, index: 2, label: "sibling" },
+  };
+  const continued = { ...next, group: { ...group, index: 2 } };
+  const reordered = { ...sibling, group: { ...sibling.group, index: 1 } };
+  const updated = [root, continued, reordered];
+  draw([root, sibling]);
+  ui.key("enter");
+  ui.key("enter");
+  draw([root, sibling], ready(root.id, answer));
+  ui.key("pageup");
+  const anchor = visibleAnswer(draw([root, sibling], ready(root.id, answer)));
+  const loading = draw(updated, {
+    kind: "loading",
+    sessionId: continued.id,
+  });
+  expect(ui.inspectedSessionId()).toBe(continued.id);
+  expect(visibleAnswer(loading)).toEqual(anchor);
+  const replacement = {
+    ...ready(
+      continued.id,
+      { ...answer, runId: root.id, sourceTurnNumber: 1 },
+      { ...followUp, runId: continued.id, number: 2, sourceTurnNumber: 1 },
+    ),
+    runs: [root, continued],
+  };
+  expect(visibleAnswer(draw(updated, replacement))).toEqual(anchor);
 });
