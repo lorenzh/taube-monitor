@@ -143,13 +143,15 @@ requires an explicit change to the table and a release note.
 
 Record the required Taube milestone in the monitor milestone description.
 For Monitor 0.10.0 (milestone 4) the pairing is “Remote hosts; needs Taube 0.7.0”.
-This milestone can ship independently of Taube 0.8.0. When a future feature
-requires new stream output, land the change in Taube first. Refresh the
-monitor lockfile from a published nightly containing the new contract types
-and test older records with the new fields absent. Publish the required
-stable Taube before releasing the monitor. Run the blocking checks below
-and verify the packed monitor with the stable dependency. The pack step
-updates the shipped range automatically.
+This milestone can ship independently of Taube 0.8.0. For additive stream
+changes, Monitor can first land compatibility checks and reader tests against
+its locked Taube package. Taube then verifies the wire contract and publishes
+the package with the new records. After publication, update Monitor's Taube
+dependency and lockfile, verify integration, and test older records with the
+new fields absent. Track display changes separately. Publish the required
+stable Taube before releasing Monitor. Run the blocking checks below and verify
+the packed monitor with the stable dependency. The pack step updates the
+shipped range automatically.
 
 ### Check against Taube main
 
