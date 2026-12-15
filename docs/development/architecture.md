@@ -39,7 +39,8 @@ reads Taube's session records from disk.
 | `src/taube/source-frames.ts` | Source lifecycle notices and exact reads of committed rows, scoped by monitoring context, host, source lifetime and snapshot revision. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
-| `src/turns.ts` | The `taube sessions turns` reader, snapshot parser and synthetic demo transcripts. Combined transcripts preserve source-run and run-local turn identity alongside display numbering. |
+| `src/turns.ts` | Runs the sessions turns reader, parses snapshots and supplies demo transcripts. Combined transcripts preserve source-run and run-local turn identity alongside display numbering. |
+| `src/taube/turn-deltas.ts` | Reconstructs snapshots from incremental turn records while preserving wire event indices. |
 | `src/taube-cli.ts` | Argument validation and prompt delivery on stdin. |
 | `src/taube/resolve.ts` | PATH lookup, npm shim handling and immutable launch targets. |
 | `src/taube/process.ts` | Async and sync execution of resolved targets, child streams, cancellation and timeouts. |
