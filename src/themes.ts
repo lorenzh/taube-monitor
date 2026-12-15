@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { isObject } from "./taube/values.ts";
 import { taubeHome } from "./taube-home.ts";
 
@@ -83,7 +84,7 @@ async function readTheme(directory: string, file: Dirent, extension: string) {
     const data =
       extension.toLowerCase() === "json"
         ? JSON.parse(source)
-        : Bun.YAML.parse(source);
+        : parseYaml(source, { logLevel: "silent" });
     return customColors(data);
   } catch (error) {
     const reason =

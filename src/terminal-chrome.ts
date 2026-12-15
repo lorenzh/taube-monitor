@@ -1,3 +1,6 @@
+import { stripVTControlCharacters } from "node:util";
+import stringWidth from "string-width";
+
 // Use terminal palette roles so text and focus follow the user's theme.
 const tones = {
   edge: "2",
@@ -27,8 +30,10 @@ export function paint(text: string, tone: Tone) {
     : text;
 }
 
+export const stripAnsi = stripVTControlCharacters;
+
 export function clean(value: string) {
-  return Bun.stripANSI(value).replace(
+  return stripAnsi(value).replace(
     /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu,
     " ",
   );
@@ -37,7 +42,18 @@ export function clean(value: string) {
 export const graphemes = new Intl.Segmenter(undefined, {
   granularity: "grapheme",
 });
-export const widthOf = Bun.stringWidth;
+// A frame measures the same labels and graphemes repeatedly. Bound both
+// the number and size of cached strings so long transcripts bypass the cache.
+const widths = new Map<string, number>();
+export function widthOf(text: string) {
+  if (text.length > 512) return stringWidth(text);
+  const known = widths.get(text);
+  if (known !== undefined) return known;
+  const cells = stringWidth(text);
+  if (widths.size >= 1024) widths.clear();
+  widths.set(text, cells);
+  return cells;
+}
 
 // Clip plain text before adding color. A wide glyph or combining sequence
 // must never be split between the last cell of one row and the next row.

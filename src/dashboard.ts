@@ -20,7 +20,6 @@ import {
 import type { MonitorMouseEvent } from "./monitor-input.ts";
 import {
   asciiLocale,
-  cleanTranscript,
   type DetailField,
   duration,
   elapsed,
@@ -50,6 +49,7 @@ import {
   rule,
   sectionRule,
   selectionMarker,
+  stripAnsi,
   terminalFrame,
   widthOf,
   wrapText,
@@ -65,6 +65,7 @@ import {
   type TimestampDisplay,
 } from "./timestamp-display.ts";
 import type { Transcript } from "./turns.ts";
+import { markdownLines } from "./view/markdown.ts";
 
 // The open reply input of the details view. It replaces the facts footer.
 export type ReplyPanel = {
@@ -792,63 +793,6 @@ function createSection(title: string, empty: string) {
   };
 }
 
-function wrapLine(line: string, width: number) {
-  if (width < 2 || widthOf(line) <= width) return [clip(line, width)];
-  return Bun.wrapAnsi(line, width, { hard: true })
-    .split("\n")
-    .map((part) => clip(part, width));
-}
-
-const markdownStyle =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: Accept only Bun's display styles.
-  /\x1b\[(?:[0-4]|9|2[2349]|[34][0-9]|[34]8;5;[0-9]{1,3})m/g;
-
-function markdownColumns(text: string, width: number) {
-  // Bun can wrap within a grapheme. Let the local wrapper handle those answers.
-  if (!/\P{ASCII}/u.test(text)) return width;
-  for (const { segment } of graphemes.segment(text)) {
-    if (!/^.$/su.test(segment)) return 0;
-  }
-  return width;
-}
-
-function markdownLines(value: string, width: number, colors: boolean) {
-  const text = cleanTranscript(value);
-  let rendered: string;
-  try {
-    rendered = Bun.markdown.ansi(text, {
-      columns: markdownColumns(text, width),
-      colors,
-      hyperlinks: false,
-    });
-  } catch {
-    return transcriptText(text, width);
-  }
-  const visible = colors ? rendered.replace(markdownStyle, "") : rendered;
-  // Bun folds soft line breaks and whitespace in prose. Keep the original
-  // layout when the renderer only changed whitespace.
-  if (
-    visible.includes("\x1b") ||
-    visible.replace(/\s/gu, "") === text.replace(/\s/gu, "")
-  ) {
-    return transcriptText(text, width);
-  }
-  return rendered
-    .replace(/\n$/, "")
-    .split("\n")
-    .flatMap((row) => {
-      // Entities can introduce controls even after the input was sanitized.
-      const line = row
-        .replaceAll("\t", "    ")
-        .replace(/[\p{Zl}\p{Zp}]/gu, " ")
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: All remaining escapes passed the SGR check.
-        .replace(/(?![\x1b\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}]/gu, "");
-      const plain = line.replace(markdownStyle, "");
-      if (widthOf(plain) > width) return transcriptText(plain, width);
-      return line === plain ? [line] : [`${line}\x1b[0m`];
-    });
-}
-
 type TranscriptMode = "Formatted" | "Plain";
 
 function turnText(
@@ -890,7 +834,7 @@ function transcriptLayout(
       session,
     );
   if (view?.kind === "ready") return timeline(view);
-  const status = wrapLine(transcriptStatus[view?.kind ?? "loading"], width);
+  const status = wrapText(transcriptStatus[view?.kind ?? "loading"], width);
   if (!view?.messages?.length)
     return { rows: status, items: [] as TimelineItem[], ticking: false };
   // Sent replies stay visible while the turns cannot be read.
@@ -976,9 +920,9 @@ function factsFooter(session: MonitorSession, width: number) {
     return widthOf(bar) <= width ? bar : full;
   }
   // Keep the percentage visible even when a model name exceeds the viewport.
-  const values = stable.map((field) => Bun.stripANSI(field));
+  const values = stable.map((field) => stripAnsi(field));
   const available = width - widthOf(join(["", "", "", percent]));
-  if (available < values.length) return clip(Bun.stripANSI(percent), width);
+  if (available < values.length) return clip(stripAnsi(percent), width);
   let remaining = available;
   const clipped = values.slice();
   const byWidth = values
@@ -1913,7 +1857,7 @@ export function createDashboard(
           : "";
       // Keep joiners in the edit buffer so Backspace erases a whole emoji.
       // Display and matching both pass through clean().
-      query += Bun.stripANSI(text).replace(
+      query += stripAnsi(text).replace(
         /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu,
         "",
       );
@@ -2440,7 +2384,7 @@ export function createDashboard(
       window[offset] =
         paint("›", "focus") +
         " " +
-        paint(clip(Bun.stripANSI(window[offset]), inside - 2), "edge");
+        paint(clip(stripAnsi(window[offset]), inside - 2), "edge");
   }
 
   function markTranscriptRows({ inside, lines }: Frame, window: string[]) {

@@ -60,6 +60,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      dependency: ${{ steps.pack.outputs.dependency }}
       integrity: ${{ steps.pack.outputs.integrity }}
       version: ${{ needs.classify.outputs.version || needs.classify.outputs.prerelease }}
     steps:
@@ -72,37 +73,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.16.0
-      - name: Build, pack, and test the release tarball
+      - run: bun install --frozen-lockfile
+      - name: Stamp, build and verify the release tarball
         id: pack
         env:
           VERSION: ${{ needs.classify.outputs.version }}
           PRERELEASE: ${{ needs.classify.outputs.prerelease }}
+          EXPECTED_HEAD: ${{ github.sha }}
         run: |
           if [[ -n "$PRERELEASE" ]]; then
-            # Stamp the next build version into the packed manifest only.
-            jq --arg v "$PRERELEASE" --arg sha "$GITHUB_SHA" \
-              '.version = $v | .gitHead = $sha' package.json > "$RUNNER_TEMP/package.json"
-            mv "$RUNNER_TEMP/package.json" package.json
             VERSION=$PRERELEASE
+            dependency=next
           else
-            # Pin the latest stable Taube in place of the nightly build.
+            [[ "$(jq -er .version package.json)" == "$VERSION" ]]
             TAUBE=$(bun .github/scripts/taube-dependency.ts package.json)
+            dependency="~$TAUBE"
           fi
-          [[ "$(jq -er .version package.json)" == "$VERSION" ]]
+          jq --arg v "$VERSION" --arg sha "$GITHUB_SHA" \
+            '.version = $v | .gitHead = $sha' package.json > "$RUNNER_TEMP/package.json"
+          mv "$RUNNER_TEMP/package.json" package.json
+          [[ "$(jq -er '.dependencies["@losoft/taube"]' package.json)" == "$dependency" ]]
+          bun run build
           out="$RUNNER_TEMP/release"
           mkdir "$out"
           npm pack --ignore-scripts --pack-destination "$out"
           archive="$RUNNER_TEMP/taube-monitor.tgz"
           mv "$out"/*.tgz "$archive"
-          smoke="$RUNNER_TEMP/consumer"
-          npm install --prefix "$smoke" --ignore-scripts --no-audit --no-fund "$archive"
-          bin="$smoke/node_modules/.bin/taube-monitor"
-          [[ "$("$bin" --version)" == "$(jq -er .version package.json)" ]]
-          if [[ -z "$PRERELEASE" ]]; then
-            [[ "$(jq -er .version "$smoke/node_modules/@losoft/taube/package.json")" == "$TAUBE" ]]
-          fi
-          "$bin" report --json examples/watch.ndjson | jq -e '.total == 3'
-          echo "integrity=sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" >> "$GITHUB_OUTPUT"
+          integrity=$(node .github/scripts/verify-archive.mjs "$archive" "$VERSION" "$dependency")
+          echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
+          echo "dependency=$dependency" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: taube-monitor-npm-${{ github.sha }}
@@ -110,9 +109,43 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  publish:
+  consumer:
     needs: pack
-    if: needs.pack.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: taube-monitor-npm-${{ github.sha }}
+          path: ${{ runner.temp }}/consumer
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        run: python -m pip install pywinpty==2.0.15
+      - name: Verify the original archive and exercise the installed CLI without Bun
+        timeout-minutes: 8
+        env:
+          INTEGRITY: ${{ needs.pack.outputs.integrity }}
+          EXPECTED_VERSION: ${{ needs.pack.outputs.version }}
+          EXPECTED_HEAD: ${{ github.sha }}
+          DEPENDENCY: ${{ needs.pack.outputs.dependency }}
+        run: python .github/scripts/node-consumer.py
+
+  publish:
+    needs: [pack, consumer]
+    if: needs.pack.result == 'success' && needs.consumer.result == 'success'
     runs-on: ubuntu-latest
     concurrency:
       group: publish-taube-monitor-npm

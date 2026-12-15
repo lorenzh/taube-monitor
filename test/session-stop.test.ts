@@ -227,6 +227,16 @@ switch (process.env.TEST_STOP_CASE) {
           home: env.LOSOFT_TAUBE_HOME,
         });
       }
+      const raw = 'id "quoted" & | %PATH%';
+      expect(await requestSessionStop({ kind: "all" }, raw, env)).toBe(
+        "accepted",
+      );
+      expect((await Bun.file(argsFile).json()).argv).toEqual([
+        "sessions",
+        "stop",
+        raw,
+        "--all",
+      ]);
       for (const [mode, result] of [
         ["wrong-run", "invalid"],
         ["wrong-status", "invalid"],

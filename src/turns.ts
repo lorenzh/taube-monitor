@@ -8,8 +8,9 @@ import type { MemberReader } from "./group-page.ts";
 import { hostArgs, matchesHost } from "./hosts.ts";
 import type { Loose, MonitorSession, Session } from "./state/session.ts";
 import { inspectedRuns } from "./state/session-lineage.ts";
+import { spawnResolvedTaube } from "./taube/process.ts";
+import { resolveTaube } from "./taube/resolve.ts";
 import { isObject, isSessionStatus } from "./taube/values.ts";
-import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
 export type WatchScope = (
@@ -312,12 +313,16 @@ async function outputPrefix(stream: ReadableStream<Uint8Array>) {
 
 function spawnTurns(argv: string[]) {
   const env = taubeCliEnv();
-  return Bun.spawn(taubeCommand(argv, env), {
+  return spawnResolvedTaube(resolveTaube(env), argv, {
     env,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
   });
+}
+
+// Only releases before 0.5.0 (including 0.5.0 prereleases) lack the timeline.
+export function predatesTimelineVersion(version: string) {
+  return /^v?0\.(?:[0-4]\.(?:0|[1-9]\d*)(?:-[\w.-]+)?|5\.0-[\w.-]+)(?:\+[\w.-]+)?$/.test(
+    version,
+  );
 }
 
 async function predatesTimeline(spawn: typeof spawnTurns, signal: AbortSignal) {
@@ -331,7 +336,7 @@ async function predatesTimeline(spawn: typeof spawnTurns, signal: AbortSignal) {
       outputPrefix(child.stderr),
       child.exited,
     ]);
-    return code === 0 && Bun.semver.order(version.trim(), "0.5.0") < 0;
+    return code === 0 && predatesTimelineVersion(version.trim());
   } catch {
     return false;
   } finally {
@@ -400,9 +405,13 @@ async function watchTurns(
     publish,
   );
   if (oldCli || invalid || signal.aborted) stop();
-  const [exit, oldDiagnostic] = await Promise.all([child.exited, diagnostic]);
-  clearTimeout(escalation);
-  signal.removeEventListener("abort", stop);
+  const [exit, oldDiagnostic] = await Promise.all([
+    child.exited,
+    diagnostic,
+  ]).finally(() => {
+    clearTimeout(escalation);
+    signal.removeEventListener("abort", stop);
+  });
   if (signal.aborted || (exit === 0 && received && !invalid)) return;
   let kind: "incompatible" | "unsupported" | "error" =
     !received && (oldCli || unsupported(oldDiagnostic))

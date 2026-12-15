@@ -7,7 +7,7 @@ Report suspected vulnerabilities through the [Security Policy](SECURITY.md).
 
 ## Develop and check your change
 
-Use TypeScript and Bun. See `packageManager` in [package.json](package.json) for
+Use TypeScript, Bun and Node.js 22.13 or newer. See `packageManager` in [package.json](package.json) for
 the Bun version. Follow the [Taube compatibility policy](docs/development/README.md#taube-compatibility-policy)
 when changing how the monitor reads session watch or turn streams. The [architecture overview](docs/development/architecture.md) shows
 which module owns what. The [development guide](docs/development/README.md)

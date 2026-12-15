@@ -13,6 +13,7 @@ release with the [release guide](releasing.md).
 
 ## Monitor checks
 
+Use Node.js 22.13 or newer and the Bun version in `package.json`.
 Install the locked dependencies with `--frozen-lockfile`. Bun’s `--watch` flag
 restarts the command when source files change. The monitor’s `--demo` flag
 uses sample sessions.
@@ -29,6 +30,8 @@ prints a report from sample events.
 bun run check
 bun test
 bun run demo
+bun run build
+node dist/cli.js report --json examples/watch.ndjson
 ```
 
 The monitor needs a terminal on stdin and stdout. Without one, `--demo` prints
@@ -49,7 +52,7 @@ the lookup rules. This command prints the Taube command line that the
 monitor would run.
 
 ```sh
-bun -e 'import { taubeCommand } from "./src/taube-cli.ts"; console.log(taubeCommand(["--version"], process.env))'
+bun -e 'import { resolveTaube } from "./src/taube/resolve.ts"; console.log(resolveTaube(process.env))'
 ```
 
 ### An installed Taube
@@ -225,7 +228,7 @@ Follow the same pattern.
 - Pass a fixed `now` and a fixed date format, so times do not depend on the
   machine.
 - Send keys with `dashboard.key("right")` and draw again to test navigation.
-- Measure width with `Bun.stringWidth`, not with `length`.
+- Measure width with `widthOf` from `src/terminal-chrome.ts`, not with `length`.
 - To test the command line, start `src/cli.ts` as a child process with its own
   `HOME`, `LOSOFT_TAUBE_HOME` and `XDG_CONFIG_HOME`, as `test/cli.test.ts`
   does.
@@ -306,17 +309,16 @@ Biome and TypeScript check formatting, lint rules and types through
 - A `biome-ignore` comment names its rule and gives a reason.
 - Follow the [code structure rules](code-structure.md): folders and their
   imports, module and function size, state apart from rendering, reuse
-  through `src/shared/`, and comments on what the code cannot say. The package publishes `src/**/*.ts`.
+  through `src/shared/`, and comments on what the code cannot say. The package publishes `dist/cli.js`.
 - Import local modules in `src/` with the `.ts` ending.
 - Use TypeScript syntax that can be stripped without generating JavaScript.
   The TypeScript check enforces `erasableSyntaxOnly`.
-- Add no runtime dependency. `src/` imports only Node built-ins, Bun globals
-  and its own modules. `@losoft/taube` is the one dependency, and the monitor
-  runs it as a command.
+- Keep `@losoft/taube` as the sole runtime dependency. Bundle presentation
+  libraries from devDependencies. Keep Bun APIs in tooling and tests.
 - Use named exports. Build stateful parts as `create…` functions that return
   an object. Classes are used for error types only.
-- Run Taube through `taubeCommand` and with the environment from
-  `taubeCliEnv`.
+- Resolve Taube with `resolveTaube(taubeCliEnv())`. Pass the target and the same
+  environment to `spawnResolvedTaube` or `spawnResolvedTaubeSync`.
 - Clean text from Taube records before it reaches the screen
   (`clean` in `src/terminal-chrome.ts`).
 - Do not print a caught parser or I/O error. Its message can contain a path

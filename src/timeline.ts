@@ -3,7 +3,14 @@ import {
   interruptSign,
   redirectLinks,
 } from "./interrupt-display.ts";
-import { clean, clip, paint, widthOf, wrapText } from "./terminal-chrome.ts";
+import {
+  clean,
+  clip,
+  paint,
+  stripAnsi,
+  widthOf,
+  wrapText,
+} from "./terminal-chrome.ts";
 import type { Transcript, Turn, TurnEvent } from "./turns.ts";
 
 type Tool = Extract<TurnEvent, { type: "tool" }>;
@@ -130,9 +137,7 @@ export function timelineLayout(
   let ticking = false;
   function body(text: string, room: number) {
     const lines = renderBody(text, room);
-    const last = lines.findLastIndex(
-      (line) => Bun.stripANSI(line).trim() !== "",
-    );
+    const last = lines.findLastIndex((line) => stripAnsi(line).trim() !== "");
     return lines.slice(0, last + 1);
   }
   function block(
@@ -149,7 +154,7 @@ export function timelineLayout(
     rows.push(
       paint(clip(note ? `${time(at)} · ${note}` : time(at), width), "edge"),
       ...lines.map((line) =>
-        widthOf(line) > width ? clip(Bun.stripANSI(line), width) : line,
+        widthOf(line) > width ? clip(stripAnsi(line), width) : line,
       ),
     );
     items.push({
@@ -167,8 +172,7 @@ export function timelineLayout(
     if (!long || expanded.has(key)) return { long, visible: wrapped };
     const visible = wrapped.slice(0, 3);
     const suffix = ` (+${wrapped.length - 3} lines)`;
-    visible[2] =
-      clip(Bun.stripANSI(visible[2]), room - widthOf(suffix)) + suffix;
+    visible[2] = clip(stripAnsi(visible[2]), room - widthOf(suffix)) + suffix;
     return { long, visible };
   }
   function prompt(

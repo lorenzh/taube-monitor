@@ -16,22 +16,32 @@
     "access": "public"
   },
   "bin": {
-    "taube-monitor": "src/cli.ts"
+    "taube-monitor": "dist/cli.js"
   },
-  "files": ["src/**/*.ts"],
+  "files": [
+    "dist/**"
+  ],
   "packageManager": "bun@1.4.2",
   "scripts": {
     "demo": "bun src/cli.ts report examples/watch.ndjson",
     "monitor": "bun src/cli.ts --monitor",
     "check": "biome check src test plugins/taube-monitor/hooks && tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "build": "bun scripts/build.ts",
+    "prepack": "bun run build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/bun": "1.4.2",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "markdown-it": "14.3.0",
+    "string-width": "8.2.1",
+    "yaml": "2.8.3"
   },
   "dependencies": {
     "@losoft/taube": "next"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

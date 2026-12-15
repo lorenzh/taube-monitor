@@ -16,7 +16,7 @@ Each entry gives the message as the monitor prints it, the cause and the remedy.
 | `Unable to start Taube watch. Check that taube is installed.` | The monitor could not start the Taube CLI. It uses `taube` on your PATH. Otherwise it uses the included Taube CLI, which needs Node.js 22.13 or newer | Install [Taube](https://github.com/lorenzh/taube#install-in-your-agent) so that `taube` is on your PATH, or install Node.js 22.13 or newer |
 | `Unable to start Taube.` | A reply or **Interrupt and send** could not start the Taube CLI | The same as above. The input keeps your text |
 
-The monitor itself needs Bun 1.4.2 or newer with `bun` on your PATH. The demo (`--demo`) needs no Taube setup.
+The published monitor needs Node.js 22.13 or newer on your PATH. The demo (`--demo`) needs no Taube setup.
 
 ## Incompatible Taube version
 

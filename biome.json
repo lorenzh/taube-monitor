@@ -243,7 +243,6 @@
         "src/dashboard.ts",
         "src/dialog.ts",
         "src/group-page.ts",
-        "src/taube-cli.ts",
         "src/timeline.ts",
         "src/turns.ts"
       ],
@@ -298,16 +297,6 @@
         "rules": {
           "style": {
             "noParameterAssign": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["src/monitor.ts"],
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noConsole": "off"
           }
         }
       }

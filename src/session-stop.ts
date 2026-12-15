@@ -2,8 +2,9 @@ import { matchesHost } from "./hosts.ts";
 import type { MonitorSession } from "./state/session.ts";
 import { type GroupEntry, listEntries } from "./state/session-groups.ts";
 import { groupConversations } from "./state/session-lineage.ts";
+import { spawnResolvedTaube } from "./taube/process.ts";
+import { resolveTaube } from "./taube/resolve.ts";
 import { isObject } from "./taube/values.ts";
-import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
 import { scopeArgs, type WatchScope } from "./turns.ts";
@@ -75,15 +76,12 @@ export async function requestSessionStop(
   env = taubeCliEnv(),
 ): Promise<StopResult> {
   try {
-    const child = Bun.spawn(
-      taubeCommand(["sessions", "stop", sessionId, ...scopeArgs(scope)], env),
+    const child = spawnResolvedTaube(
+      resolveTaube(env),
+      ["sessions", "stop", sessionId, ...scopeArgs(scope)],
       {
         env,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
         timeout: 10_000,
-        killSignal: "SIGKILL",
       },
     );
     child.unref();

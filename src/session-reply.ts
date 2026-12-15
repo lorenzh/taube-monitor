@@ -131,12 +131,9 @@ export async function requestReply(
   deny: boolean,
   env = taubeCliEnv(),
 ): Promise<ReplyResult> {
-  const run = await runWithPrompt(
-    replyArgs(session, deny),
-    prompt,
-    env,
-    30_000,
-  );
+  const run = await runWithPrompt(replyArgs(session, deny), prompt, env, {
+    timeout: 30_000,
+  });
   if (!run) return { error: "Unable to start Taube." };
   const { exit, stdout, stderr } = run;
   if (exit !== 0) return { error: replyError(stdout, stderr, exit) };

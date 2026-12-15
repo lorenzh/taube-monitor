@@ -20,6 +20,7 @@ import {
   rule,
   sectionRule,
   selectionMarker,
+  stripAnsi,
   terminalFrame,
   widthOf,
   wrapText,
@@ -561,9 +562,7 @@ export function createGroupPage(initial: GroupEntry) {
     const add = (line: string) =>
       lines.push(
         f.row(
-          widthOf(line) <= f.inside
-            ? line
-            : clip(Bun.stripANSI(line), f.inside),
+          widthOf(line) <= f.inside ? line : clip(stripAnsi(line), f.inside),
         ),
       );
     for (const line of header(

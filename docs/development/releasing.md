@@ -61,6 +61,21 @@ settings. Use squash merges and keep `release/next` reserved for the workflow.
 When deploying this workflow, update any open PR branches that still carry an
 old automatic version bump.
 
+### Packing and verifying the Node CLI
+
+For a local archive, run `bun install --frozen-lockfile` and `npm pack`.
+The `prepack` hook calls `bun run build`. It checks the Node shebang
+and the version embedded in `dist/cli.js` against the current manifest.
+Local archives keep the checkout version and the development dependency.
+
+Only the release job stamps the version and `gitHead`. It installs locked
+build dependencies first, applies the Taube policy below and runs the same
+build before `npm pack --ignore-scripts`. Linux and Windows consumers verify
+the SHA-512 digest of `taube-monitor.tgz` before installing with scripts
+disabled. Both run Node 22.13.0 without Bun, exercise the demo in a PTY or
+ConPTY, and check installed and external Taube selection. Publication waits
+for both and uses the original archive. Normalize only extracted copies.
+
 ### Taube dependency
 
 `main` depends on `"@losoft/taube": "next"`, the nightly build of Taube. Users

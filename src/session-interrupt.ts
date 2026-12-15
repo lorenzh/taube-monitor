@@ -31,13 +31,10 @@ function environmentDispatcher(env: NodeJS.ProcessEnv) {
 // Without a dispatcher, Taube accepts a detected caller as the actor. Ask it,
 // because its detection ignores inherited signals.
 async function detectsCaller(env: NodeJS.ProcessEnv, signal?: AbortSignal) {
-  const run = await runWithPrompt(
-    ["surfaces", "--caller"],
-    "",
-    env,
-    10_000,
+  const run = await runWithPrompt(["surfaces", "--caller"], "", env, {
+    timeout: 10_000,
     signal,
-  );
+  });
   try {
     const value: unknown = JSON.parse(run?.stdout ?? "");
     return (
@@ -219,12 +216,9 @@ export async function requestInterrupt(
   env = taubeCliEnv(),
 ): Promise<InterruptResult> {
   // Longer than Taube's grace period and cleanup together.
-  const run = await runWithPrompt(
-    interruptArgs(scope, plan),
-    prompt,
-    env,
-    60_000,
-  );
+  const run = await runWithPrompt(interruptArgs(scope, plan), prompt, env, {
+    timeout: 60_000,
+  });
   if (!run) return { error: "Unable to start Taube." };
   return parseInterrupt(run.stdout, run.stderr, run.exit, plan.host);
 }
