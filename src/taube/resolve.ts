@@ -10,7 +10,7 @@ import {
   statSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { delimiter, dirname, relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 
 export type ResolvedTaube = Readonly<{
   origin: "external" | "installed";
@@ -21,9 +21,9 @@ export type ResolvedTaube = Readonly<{
   manifestPath?: string;
 }>;
 
-const windows = process.platform === "win32";
+type Lookup = { env: NodeJS.ProcessEnv; windows: boolean };
 
-function variable(env: NodeJS.ProcessEnv, name: string) {
+function variable({ env, windows }: Lookup, name: string) {
   const key = windows
     ? Object.keys(env).find((k) => k.toUpperCase() === name)
     : name;
@@ -39,13 +39,16 @@ function executable(path: string) {
   }
 }
 
-function* candidates(env: NodeJS.ProcessEnv, name: string) {
+function* candidates(lookup: Lookup, name: string) {
+  const { windows } = lookup;
   const extensions = windows
-    ? (variable(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
+    ? (variable(lookup, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
         .split(";")
         .filter(Boolean)
     : [""];
-  for (const dir of (variable(env, "PATH") ?? "").split(delimiter)) {
+  for (const dir of (variable(lookup, "PATH") ?? "").split(
+    windows ? ";" : ":",
+  )) {
     if (!dir) continue;
     for (const ext of extensions) {
       const file = resolve(dir.replace(/^"(.*)"$/, "$1"), name + ext);
@@ -54,9 +57,9 @@ function* candidates(env: NodeJS.ProcessEnv, name: string) {
   }
 }
 
-function nodePath(env: NodeJS.ProcessEnv) {
-  for (const path of candidates(env, "node")) {
-    if (!windows || /\.(exe|com)$/i.test(path)) return path;
+function nodePath(lookup: Lookup) {
+  for (const path of candidates(lookup, "node")) {
+    if (!lookup.windows || /\.(exe|com)$/i.test(path)) return path;
   }
   if (!process.versions.bun) return process.execPath;
   throw new Error("Node.js is required to launch Taube.");
@@ -77,23 +80,58 @@ function installed() {
   return { manifestPath, entryPath };
 }
 
-// Decode the forwarding form instead of sending session data through cmd.exe.
-// npm first tries node.exe beside the shim, then the caller's PATH.
-function nodeShim(launcherPath: string, env: NodeJS.ProcessEnv) {
-  const source = readFileSync(launcherPath, "utf8").trim();
-  const npm =
-    /"_prog=node"/i.test(source) &&
-    /"%_prog%"\s+"%dp0%[\\/]([^"%]+)"\s+%\*$/i.exec(source);
-  const simple =
-    /^(?:@?echo off\s+)?@?"?node(?:\.exe)?"?\s+"%~dp0[\\/]?([^"%]+)"\s+%\*$/i.exec(
-      source,
-    );
-  const match = npm || simple;
-  if (!match) throw new Error("Unsupported Taube batch launcher.");
-  const entryPath = resolve(dirname(launcherPath), match[1]);
+// Never send session arguments through cmd.exe. Only decode direct Node
+// forwarders, and require both sides of an IF EXIST shim to agree.
+export function decodeNodeShim(source: string) {
+  const lines = source
+    .trim()
+    .replaceAll("\\", "/")
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^@/, ""))
+    .filter(Boolean);
+  const last = lines.at(-1) ?? "";
+  const npm = /(?:^|&\s*)"%_prog%"\s+"%dp0%\/([^"%]+)"\s+%\*$/i.exec(last);
+  const assignments = lines.filter((line) => /^set\s+"?_prog=/i.test(line));
+  if (
+    npm &&
+    assignments.length === 2 &&
+    /^set "_prog=%dp0%\/node\.exe"$/i.test(assignments[0]) &&
+    /^set "_prog=node"$/i.test(assignments[1])
+  )
+    return { entry: npm[1], preferLocal: true };
+
+  const program = lines.filter(
+    (line) =>
+      !/^(?:echo off|setlocal|set pathext=%pathext:;\.js;=;%)$/i.test(line),
+  );
+  const forward =
+    /^(?:node(?:\.exe)?|"node(?:\.exe)?")\s+"%~dp0\/?([^"%]+)"\s+%\*$/i;
+  if (program.length === 1) {
+    const simple = forward.exec(program[0]);
+    if (simple) return { entry: simple[1], preferLocal: false };
+  }
+  if (
+    program.length !== 5 ||
+    !/^if exist "%~dp0\/node\.exe"\s*\($/i.test(program[0]) ||
+    !/^\)\s*else\s*\($/i.test(program[2]) ||
+    program[4] !== ")"
+  )
+    return;
+  const local = /^"%~dp0\/node\.exe"\s+"%~dp0\/?([^"%]+)"\s+%\*$/i.exec(
+    program[1],
+  );
+  if (local && local[1] === forward.exec(program[3])?.[1])
+    return { entry: local[1], preferLocal: true };
+}
+
+function nodeShim(launcherPath: string, lookup: Lookup) {
+  const shim = decodeNodeShim(readFileSync(launcherPath, "utf8"));
+  if (!shim) return;
+  const entryPath = resolve(dirname(launcherPath), shim.entry);
   const local = resolve(dirname(launcherPath), "node.exe");
   return {
-    executable: npm && executable(local) ? local : nodePath(env),
+    executable:
+      shim.preferLocal && executable(local) ? local : nodePath(lookup),
     entryPath,
     argvPrefix: [entryPath],
   };
@@ -116,44 +154,57 @@ function nodeShebang(path: string) {
   }
 }
 
-function external(launcherPath: string, env: NodeJS.ProcessEnv): ResolvedTaube {
+function external(
+  launcherPath: string,
+  lookup: Lookup,
+): ResolvedTaube | undefined {
+  const { windows } = lookup;
   const origin = "external";
-  if (windows && /\.(cmd|bat)$/i.test(launcherPath))
-    return { origin, launcherPath, ...nodeShim(launcherPath, env) };
+  if (windows && /\.(cmd|bat)$/i.test(launcherPath)) {
+    const shim = nodeShim(launcherPath, lookup);
+    return shim && { origin, launcherPath, ...shim };
+  }
   if (!windows && nodeShebang(launcherPath)) {
     const entryPath = realpathSync(launcherPath);
     return {
       origin,
       launcherPath,
       entryPath,
-      executable: nodePath(env),
+      executable: nodePath(lookup),
       argvPrefix: [launcherPath],
     };
   }
   return { origin, launcherPath, executable: launcherPath, argvPrefix: [] };
 }
 
-function select(env: NodeJS.ProcessEnv): ResolvedTaube {
+function select(lookup: Lookup): ResolvedTaube {
   const pkg = installed();
-  for (const launcher of candidates(env, "taube")) {
+  for (const launcher of candidates(lookup, "taube")) {
     if (pkg) {
       const shimDir = resolve(dirname(pkg.manifestPath), "../../.bin");
-      if (windows && relative(shimDir, dirname(launcher)) === "") continue;
+      if (lookup.windows && relative(shimDir, dirname(launcher)) === "")
+        continue;
       if (relative(pkg.entryPath, realpathSync(launcher)) === "") continue;
     }
-    return external(launcher, env);
+    const target = external(launcher, lookup);
+    // An opaque batch file is not a viable candidate. Once a target has
+    // been selected, any failure belongs to that launch and is never retried.
+    if (target) return target;
   }
   if (!pkg) throw new Error("Taube CLI not found.");
   return {
     origin: "installed",
-    executable: nodePath(env),
+    executable: nodePath(lookup),
     argvPrefix: [pkg.entryPath],
     ...pkg,
   };
 }
 
-export function resolveTaube(env: NodeJS.ProcessEnv): ResolvedTaube {
-  const target = select(env);
+export function resolveTaube(
+  env: NodeJS.ProcessEnv,
+  platform = process.platform,
+): ResolvedTaube {
+  const target = select({ env, windows: platform === "win32" });
   Object.freeze(target.argvPrefix);
   return Object.freeze(target);
 }

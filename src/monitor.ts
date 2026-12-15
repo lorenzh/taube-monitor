@@ -15,6 +15,7 @@ import {
   matchesHost,
   parseHosts,
   scopeSession,
+  WatchStartError,
 } from "./hosts.ts";
 import {
   defaultBindings,
@@ -1192,19 +1193,27 @@ async function stopWatcher(watcher: ReturnType<typeof spawnWatch>) {
   const escalation = setTimeout(() => watcher.kill("SIGKILL"), 250);
   try {
     await watcher.exited;
+  } catch (cause) {
+    if (watcher.pid !== undefined) throw cause;
+    // Node reports a missing interpreter asynchronously, after spawn returns.
+    throw new WatchStartError("Taube watch failed to launch", { cause });
   } finally {
     clearTimeout(escalation);
   }
 }
 
 function spawnWatch(scope: WatchScope, env: ReturnType<typeof taubeCliEnv>) {
-  return spawnResolvedTaube(resolveTaube(env), watchArgs(scope), {
-    env,
-    stderr: "ignore",
-  });
+  try {
+    return spawnResolvedTaube(resolveTaube(env), watchArgs(scope), {
+      env,
+      stderr: "ignore",
+    });
+  } catch (cause) {
+    throw new WatchStartError("Taube watch failed to launch", { cause });
+  }
 }
 
-async function discoverHosts(
+export async function discoverHosts(
   env: ReturnType<typeof taubeCliEnv>,
   signal: AbortSignal,
 ) {
@@ -1237,7 +1246,7 @@ export async function* sourceEvents(
   );
 }
 
-async function* watchSource(
+export async function* watchSource(
   scope: WatchScope,
   env: ReturnType<typeof taubeCliEnv>,
   host: string,

@@ -25,7 +25,7 @@
   "scripts": {
     "demo": "bun src/cli.ts report examples/watch.ndjson",
     "monitor": "bun src/cli.ts --monitor",
-    "check": "biome check src test plugins/taube-monitor/hooks && tsc --noEmit",
+    "check": "biome check src test plugins/taube-monitor/hooks scripts/build.ts types/markdown-it.d.ts && tsc --noEmit",
     "test": "bun test",
     "build": "bun scripts/build.ts",
     "prepack": "bun run build"

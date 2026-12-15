@@ -4,12 +4,13 @@ declare module "markdown-it" {
     type: string;
     content: string;
     tag: string;
+    level: number;
     info: string;
     children: Token[] | null;
     attrGet(name: string): string | null;
   }
   export default class MarkdownIt {
-    validateLink(url:string):boolean;
+    validateLink(url: string): boolean;
     parse(text: string, env: object): Token[];
   }
 }

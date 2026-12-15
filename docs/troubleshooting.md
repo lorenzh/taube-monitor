@@ -18,6 +18,12 @@ Each entry gives the message as the monitor prints it, the cause and the remedy.
 
 The published monitor needs Node.js 22.13 or newer on your PATH. The demo (`--demo`) needs no Taube setup.
 
+On Windows, the monitor can follow npm and Corepack-style Node shims.
+It skips other batch launchers during lookup and checks the remaining
+PATH entries before using the installed dependency. If the wrong version
+runs, check `where.exe taube` and put a supported shim or native executable
+first. A selected CLI that fails to launch produces a watch startup error.
+
 ## Incompatible Taube version
 
 | Message | Cause | Remedy |

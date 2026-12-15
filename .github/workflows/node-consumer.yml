@@ -1,0 +1,60 @@
+name: Node archive verification
+
+on:
+  workflow_call:
+    inputs:
+      head:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: string
+      integrity:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      dependency:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: Node consumer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/consumer
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        run: python -m pip install pywinpty==2.0.15
+      - name: Verify the original archive and exercise the installed CLI without Bun
+        timeout-minutes: 8
+        env:
+          ARCHIVE_NAME: ${{ inputs.artifact }}
+          INTEGRITY: ${{ inputs.integrity }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_HEAD: ${{ inputs.head }}
+          DEPENDENCY: ${{ inputs.dependency }}
+        run: python -I -X utf8 .github/scripts/node-consumer.py

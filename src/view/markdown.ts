@@ -56,53 +56,114 @@ function codeRows(token: Token, colors: boolean): Span[][] {
 function listPrefix(lists: number[], colors: boolean) {
   const index = lists.length - 1;
   const bullet = colors ? "•" : "*";
-  return (
-    "  ".repeat(lists.length) +
-    (lists[index] < 0 ? bullet : `${lists[index]++}.`) +
-    " "
-  );
+  const label = lists[index] < 0 ? bullet : `${lists[index]++}.`;
+  // Each enclosing list reserves its indentation and marker. A longer
+  // ordered marker grows to the right of that fixed indent.
+  const parents = lists
+    .slice(0, index)
+    .reduce((n, item) => n + (item < 0 ? 4 : 6), 0);
+  const indent = parents + (lists[index] < 0 ? 2 : 3);
+  return `${" ".repeat(indent)}${label} `;
+}
+
+function spanWidth(spans: Span[]) {
+  return widthOf(spans.map((span) => span.text).join(""));
 }
 
 function inlineRows(
   token: Token,
   prefix: string,
-  heading: boolean,
+  heading: string,
   colors: boolean,
 ): Span[][] {
   const row = inline(token.children ?? []);
   const lead = { text: prefix };
   if (!heading) return [[lead, ...row]];
-  const length = widthOf(row.map((span) => span.text).join(""));
-  return [
-    [lead, { text: "", style: "heading_open" }, ...row],
-    [{ text: (colors ? "─" : "-").repeat(length), style: "dim" }],
-  ];
+  const title = [lead, { text: "", style: "heading_open" }, ...row];
+  if (heading !== "h1" && heading !== "h2") return [title];
+  const rules = colors ? ["═", "─"] : ["=", "-"];
+  const rule = rules[heading === "h1" ? 0 : 1];
+  return [title, [{ text: rule.repeat(spanWidth(row)), style: "dim" }]];
 }
 
-function blocks(tokens: Token[], colors: boolean) {
+function tableRows(table: Span[][][], colors: boolean, width: number) {
+  const widths: number[] = [];
+  for (const cells of table)
+    cells.forEach((cell, i) => {
+      widths[i] = Math.max(widths[i] ?? 3, spanWidth(cell));
+    });
+  const bar = colors ? "│" : "|";
+  // A wide cell should not add padding to every row on a narrow terminal.
+  if (widths.reduce((length, w) => length + w + 3, 1) > width) {
+    return table.map((row) =>
+      row.flatMap((cell, i) => (i ? [{ text: ` ${bar} ` }, ...cell] : cell)),
+    );
+  }
+  function border(shape: string) {
+    const [left, cross, right, line] = colors ? shape : "+++-";
+    return [
+      {
+        text: left + widths.map((w) => line.repeat(w + 2)).join(cross) + right,
+        style: "dim",
+      },
+    ];
+  }
+  const rows: Span[][] = [border("┌┬┐─")];
+  const edge = { text: bar, style: "dim" };
+  for (const cells of table) {
+    const row: Span[] = [edge];
+    cells.forEach((cell, i) => {
+      row.push(
+        { text: " " },
+        ...cell,
+        { text: " ".repeat(widths[i] - spanWidth(cell) + 1) },
+        edge,
+      );
+    });
+    rows.push(row);
+    if (rows.length === 2) rows.push(border("├┼┤─"));
+  }
+  rows.push(border("└┴┘─"));
+  return rows;
+}
+
+const spacedBlocks = new Set([
+  "paragraph_open",
+  "heading_open",
+  "blockquote_open",
+  "code_block",
+  "fence",
+  "table_open",
+  "hr",
+]);
+
+function blocks(tokens: Token[], colors: boolean, width: number) {
   const rows: Span[][] = [];
   const lists: number[] = [];
   let prefix = "";
   let quote = "";
-  let heading = false;
-  let cells: Span[] | undefined;
+  let heading = "";
+  let table: Span[][][] | undefined;
+  let previous = "";
   for (const token of tokens) {
+    if (rows.length && token.level === 0 && spacedBlocks.has(token.type))
+      rows.push([]);
+    else if (previous === "paragraph_close" && token.type === "paragraph_open")
+      rows.push([{ text: quote.trimEnd() }]);
     block(token);
+    previous = token.type;
   }
   function appendInline(token: Token) {
-    if (cells) {
-      if (cells.length) cells.push({ text: colors ? " │ " : " | " });
-      else rows.push(cells);
-      cells.push(...inline(token.children ?? []));
-    } else rows.push(...inlineRows(token, quote + prefix, heading, colors));
+    if (table) table.at(-1)?.push(inline(token.children ?? []));
+    else rows.push(...inlineRows(token, quote + prefix, heading, colors));
   }
   function block(token: Token) {
     switch (token.type) {
       case "heading_open":
-        heading = true;
+        heading = token.tag;
         break;
       case "heading_close":
-        heading = false;
+        heading = "";
         break;
       case "blockquote_open":
         quote += colors ? "│ " : "| ";
@@ -123,11 +184,15 @@ function blocks(tokens: Token[], colors: boolean) {
       case "list_item_open":
         prefix = listPrefix(lists, colors);
         break;
-      case "tr_open":
-        cells = [];
+      case "table_open":
+        table = [];
         break;
-      case "tr_close":
-        cells = undefined;
+      case "tr_open":
+        table?.push([]);
+        break;
+      case "table_close":
+        rows.push(...tableRows(table ?? [], colors, width));
+        table = undefined;
         break;
       case "inline":
         appendInline(token);
@@ -138,7 +203,7 @@ function blocks(tokens: Token[], colors: boolean) {
         rows.push(...codeRows(token, colors));
         break;
       case "hr":
-        rows.push([{ text: colors ? "───" : "---" }]);
+        rows.push([{ text: (colors ? "─" : "-").repeat(width), style: "dim" }]);
         break;
     }
   }
@@ -202,7 +267,7 @@ function applyStyles(
 export function markdownLines(value: string, width: number, colors: boolean) {
   const text = cleanTranscript(value);
   try {
-    const rows = blocks(parser.parse(text, {}), colors);
+    const rows = blocks(parser.parse(text, {}), colors, width);
     const visible = rows
       .flat()
       .map((span) => span.text)

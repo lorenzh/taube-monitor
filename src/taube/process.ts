@@ -12,12 +12,16 @@ type Options = {
   stderr?: "ignore" | "pipe";
 };
 
-function completion(child: ChildProcess, signal?: AbortSignal) {
+function completion(child: ChildProcess, { signal, timeout }: Options) {
   const exited = new Promise<number>((resolve, reject) => {
     const cancel = () => child.kill("SIGKILL");
+    // Node's spawn timeout is cleared on exit. A failed launch emits close
+    // without exit, so own the deadline here and clear it in both cases.
+    const timer = timeout ? setTimeout(cancel, timeout) : undefined;
     signal?.addEventListener("abort", cancel, { once: true });
     child.once("error", reject);
     child.once("close", (code, termination) => {
+      clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
       resolve(code ?? (termination ? 128 + constants.signals[termination] : 1));
     });
@@ -44,20 +48,19 @@ export function spawnResolvedTaube(
   args: readonly string[],
   options: Options,
 ) {
-  const { env, timeout, signal, prompt, stderr } = options;
+  const { env, signal, prompt, stderr } = options;
   signal?.throwIfAborted();
   const child = spawn(target.executable, [...target.argvPrefix, ...args], {
     env,
-    timeout,
-    killSignal: "SIGKILL",
     stdio: [prompt === undefined ? "ignore" : "pipe", "pipe", stderr ?? "pipe"],
     windowsHide: true,
   });
-  const exited = completion(child, signal);
+  const exited = completion(child, options);
   // A command may exit before reading the prompt. Its status and stderr win.
   child.stdin?.on("error", () => {});
   child.stdin?.end(prompt);
   return {
+    pid: child.pid,
     stdout: stream(child.stdout),
     stderr: stream(child.stderr),
     exited,

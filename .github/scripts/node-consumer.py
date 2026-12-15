@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import threading
@@ -10,13 +11,22 @@ WINDOWS = os.name == "nt"
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def evidence(message):
+    print(message, flush=True)
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
+            print(f"- {message}", file=summary)
+
+
 def terminal(command, env, expected, columns=120):
     """Wait for a usable frame before typing q. A crash or timeout fails the job."""
     print("Checking", command, expected, flush=True)
     if WINDOWS:
         from winpty import PtyProcess
+        from winpty.enums import Backend
 
-        child = PtyProcess.spawn(command, env=env, dimensions=(32, columns))
+        child = PtyProcess.spawn(command, env=env, dimensions=(32, columns),
+                                 backend=Backend.ConPTY)
         read = lambda: child.read(8192)
         quit_monitor = lambda: child.write("q")
         kill = lambda: child.terminate(force=True)
@@ -41,6 +51,9 @@ def terminal(command, env, expected, columns=120):
             if not chunk:
                 raise RuntimeError("Terminal closed before a usable frame")
             output += chunk
+        assert child.isalive() if WINDOWS else child.poll() is None
+        at = output.index(expected)
+        print("Observed terminal excerpt", json.dumps(output[max(0, at-100):at+100]), flush=True)
         quit_monitor()
         # Drain the terminal so a redraw cannot block shutdown.
         try:
@@ -51,6 +64,8 @@ def terminal(command, env, expected, columns=120):
         child.wait()
         code = child.exitstatus if WINDOWS else child.returncode
         assert code == 0, code
+        evidence(f"{'ConPTY' if WINDOWS else 'PTY'} {columns}x32 observed "
+                 f"`{expected}` in a live frame, sent `q`, exit {code}")
     except Exception:
         print(output[-4000:])
         kill()
@@ -64,6 +79,7 @@ def terminal(command, env, expected, columns=120):
 
 
 def main():
+    assert platform.system() == os.environ["RUNNER_OS"]
     directory = Path(os.environ["RUNNER_TEMP"]) / "consumer"
     os.chdir(directory)
     version = os.environ["EXPECTED_VERSION"]
@@ -72,7 +88,11 @@ def main():
     node = Path(shutil.which("node"))
     npm = shutil.which("npm.cmd" if WINDOWS else "npm")
     npx = node.parent / "node_modules/npm/bin/npx-cli.js" if WINDOWS else Path(shutil.which("npx")).resolve()
-    env = dict(os.environ, npm_config_ignore_scripts="true", LOSOFT_TAUBE_HOME=str(directory / "home"))
+    # Keep runner command files and credentials out of the installed CLI.
+    keys = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP",
+            "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "TERM"}
+    env = {k: v for k, v in os.environ.items() if k.upper() in keys}
+    env.update(npm_config_ignore_scripts="true", LOSOFT_TAUBE_HOME=str(directory / "home"))
     env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
                                   if not shutil.which("bun", path=part))
     assert not shutil.which("bun", path=env["PATH"])
@@ -80,9 +100,18 @@ def main():
     def run(*argv):
         return subprocess.check_output(argv, env=env, encoding="utf8", timeout=120).strip()
 
-    assert run(node, "--version") == "v22.13.0"
+    runtime = run(node, "--version")
+    assert runtime == "v22.13.0"
     archive = "taube-monitor.tgz"
-    run(node, ROOT / ".github/scripts/verify-archive.mjs", archive, version, dependency)
+    head = os.environ["EXPECTED_HEAD"]
+    integrity = os.environ["INTEGRITY"]
+    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, encoding="utf8").strip() == head
+    verified = subprocess.check_output(
+        [node, ROOT / ".github/scripts/verify-archive.mjs", archive, version, dependency],
+        env=dict(env, EXPECTED_HEAD=head, INTEGRITY=integrity), encoding="utf8", timeout=60)
+    assert verified.strip() == integrity
+    evidence(f"{platform.system()} Node {runtime} verified `{os.environ['ARCHIVE_NAME']}` "
+             f"at `{head}` ({version}) with `{integrity}`")
     run(npm, "install", "--prefix", "installed", "--ignore-scripts", "--no-audit", "--no-fund", "./" + archive)
     modules = directory / "installed/node_modules"
     cli = modules / "@losoft/taube-monitor/dist/cli.js"
@@ -91,6 +120,7 @@ def main():
     assert json.loads(run(binary, "report", "--json", ROOT / "examples/watch.ndjson"))["total"] == 3
     result = subprocess.run([node, cli, "--demo"], env=env, capture_output=True, text=True, timeout=10)
     assert result.returncode == 1 and result.stderr.strip() == "Monitor requires a terminal on stdin and stdout."
+    evidence("Installed bin and bundle versions match, JSON report total 3, non-TTY demo rejected")
     taube = modules / "@losoft/taube"
     package = json.loads((taube / "package.json").read_text(encoding="utf8"))
     if dependency != "next":
@@ -98,15 +128,21 @@ def main():
     entry = taube / package["bin"]["taube"]
     assert entry.suffix == ".js" and run(node, entry, "--version") == package["version"]
     print("Installed Taube", package["version"], package["engines"], package["exports"], entry)
+    terminal([str(node), str(cli), "--demo"], env, "review-parser")
     terminal([str(node), str(npx), "--yes", "--package=./"+archive, "--", "taube-monitor", "--demo"],
              env, "review-parser")
     # Start an actual watch in an isolated empty home with only the dependency shim.
-    env["PATH"] = os.pathsep.join(map(str, [modules / ".bin", node.parent]))
-    terminal([str(node), str(cli)], env, "Live · all dispatchers")
-    external(directory, env, node, cli, npm)
+    watch_env = dict(env, PATH=os.pathsep.join(map(str, [modules / ".bin", node.parent])))
+    if WINDOWS:
+        opaque = directory / "unsupported"
+        opaque.mkdir()
+        (opaque / "taube.cmd").write_text("@exit /b 9\n")
+        watch_env["PATH"] = str(opaque) + os.pathsep + watch_env["PATH"]
+    terminal([str(node), str(cli)], watch_env, "Live · all dispatchers")
+    external(directory, watch_env, node, cli, npm, env)
 
 
-def external(directory, env, node, cli, npm):
+def external(directory, env, node, cli, npm, install_env):
     # Generate a real npm .cmd on Windows. The dependency shim stays first.
     fixture = directory / "external cli"
     fixture.mkdir()
@@ -123,10 +159,11 @@ else if (args[1]==="watch") {
 }
 """, encoding="utf8")
     subprocess.run([npm, "install", "--prefix", "extra", "--install-links", "--ignore-scripts",
-                    "--no-audit", "--no-fund", "./external cli"], check=True, timeout=60)
+                    "--no-audit", "--no-fund", "./external cli"], env=install_env, check=True, timeout=60)
     bin_dir = directory / "extra/node_modules/.bin"
     env["PATH"] += os.pathsep + str(bin_dir)
     if WINDOWS:
+        assert (bin_dir / "taube.cmd").is_file()
         env["Path"] = env.pop("PATH")
         env["PATHEXT"] = ".CMD;.EXE"
         # Put a native executable beside the shim so reversing PATHEXT
@@ -147,9 +184,16 @@ import(require("node:url").pathToFileURL(cli));
     terminal([str(node), "launch.cjs", str(cli)], env, "ext-ok")
     assert json.loads(Path("captured.json").read_text()) == ["sessions", "watch", "--dispatcher", literal]
     if WINDOWS:
+        evidence("npm taube.cmd selected ahead of .exe, exact literal dispatcher arguments verified")
+        # The copied node.exe answers --version as Node. Use an isolated
+        # default home so the Taube custom-home probe doesn't reject it.
+        env["USERPROFILE"] = str(directory / "profile")
+        del env["LOSOFT_TAUBE_HOME"]
         env["PATHEXT"] = ".EXE;.CMD"
+        Path("captured.json").unlink()
         terminal([str(node), "launch.cjs", str(cli)], env, "exe-ok")
         assert json.loads(Path("captured.json").read_text())[1:] == ["watch", "--dispatcher", literal]
+        evidence("Reversed PATHEXT selected taube.exe and preserved literal arguments")
 
 
 if __name__ == "__main__":

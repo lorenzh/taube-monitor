@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { columns, markdownCases } from "./fixtures/markdown.ts";
 
 // Build and test tooling may use Bun. All production files and bundled
 // dependencies must be runnable without its globals or modules.
@@ -44,8 +45,7 @@ test("no Bun APIs in production sources or bundled dependencies", () => {
   expect(JSON.parse(output).total).toBe(3);
 });
 
-test("Bun and Node match recorded terminal, theme and version fixtures", async () => {
-  const entry = "test/fixtures/node-runtime.ts";
+async function runFixture(entry: string) {
   const dir = mkdtempSync(join(tmpdir(), "node-render-"));
   try {
     execFileSync(process.execPath, [entry]);
@@ -60,4 +60,29 @@ test("Bun and Node match recorded terminal, theme and version fixtures", async (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test("Bun and Node match recorded terminal, theme and version fixtures", () =>
+  runFixture("test/fixtures/node-runtime.ts"));
+test.skipIf(process.platform === "win32")(
+  "watch and discovery handle real launch errors on Bun and Node",
+  () => runFixture("test/fixtures/monitor-process.ts"),
+);
+
+test("recorded Markdown rows match the legacy renderer with hyperlinks off", () => {
+  for (const { source, plain, color } of markdownCases) {
+    for (const colors of [false, true]) {
+      const raw = Bun.markdown.ansi(source, {
+        columns,
+        colors,
+        hyperlinks: false,
+      });
+      expect(Bun.stripANSI(raw).replace(/\n$/, "").split("\n"), source).toEqual(
+        colors ? (color ?? plain) : plain,
+      );
+    }
+  }
+  expect(
+    Bun.markdown.ansi("`hi`", { columns, colors: true, hyperlinks: false }),
+  ).toContain("\x1b[48;5;236m\x1b[38;5;215mhi");
 });

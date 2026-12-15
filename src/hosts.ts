@@ -148,6 +148,8 @@ export function reconnectWait(failures: number) {
   return Math.min(30, 2 ** failures) * 1000;
 }
 
+export class WatchStartError extends Error {}
+
 export function createHostSources(
   watch: (name: string, signal: AbortSignal) => AsyncIterable<Event>,
   changed: () => void,
@@ -173,6 +175,8 @@ export function createHostSources(
       await consume(s, signal);
       return "Taube watch ended";
     } catch (error) {
+      if (error instanceof WatchStartError)
+        return "Unable to start Taube watch. Check that taube is installed.";
       return error instanceof InvalidEventError
         ? `Taube watch stopped (invalid event on line ${error.lineNumber})`
         : "Unable to read Taube watch";

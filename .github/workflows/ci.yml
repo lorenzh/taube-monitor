@@ -81,6 +81,72 @@ jobs:
               npx -y @anthropic-ai/claude-code@2.1.345 plugin test plugins/taube-monitor
             '
 
+  candidate:
+    name: Pack PR candidate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      ARTIFACT: taube-monitor-pr-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+    outputs:
+      artifact: ${{ steps.pack.outputs.artifact }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Build once at the exact PR head without runner credentials
+        id: pack
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          VERSION=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' package.json)
+          export VERSION
+          out="$RUNNER_TEMP/candidate"
+          mkdir "$out"
+          docker run --rm -v "$PWD:/project" -v "$out:/candidate" \
+            -v "$(command -v bun):/usr/local/bin/bun:ro" -w /project \
+            -e EXPECTED_HEAD -e VERSION node:24-bookworm sh -ec '
+              bun install --frozen-lockfile
+              npm pkg set gitHead="$EXPECTED_HEAD"
+              bun run build
+              npm pack --ignore-scripts --pack-destination /candidate
+              mv /candidate/*.tgz /candidate/taube-monitor.tgz
+              node .github/scripts/verify-archive.mjs /candidate/taube-monitor.tgz "$VERSION" next
+            '
+          archive="$out/taube-monitor.tgz"
+          [[ -f "$archive" && ! -L "$archive" ]]
+          integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
+          echo "Candidate $ARTIFACT at $EXPECTED_HEAD ($VERSION) — $integrity" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/candidate/taube-monitor.tgz
+          if-no-files-found: error
+
+  consumer:
+    name: Verify PR candidate
+    if: github.event_name == 'pull_request'
+    needs: candidate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/node-consumer.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha }}
+      artifact: ${{ needs.candidate.outputs.artifact }}
+      integrity: ${{ needs.candidate.outputs.integrity }}
+      version: ${{ needs.candidate.outputs.version }}
+      dependency: next
+
   report-dispatch:
     name: Report prepared commit
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}

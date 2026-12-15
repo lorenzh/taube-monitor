@@ -150,10 +150,11 @@ With `--demo`, `sampleEvents` in `src/monitor.ts` and `sampleTranscript` in
 
 The target freezes the origin, absolute executable and argument prefix.
 Installed targets also identify the package manifest and JS entry. On
-Windows the lookup honours PATH casing and PATHEXT. For npm Node shims
-and simple Node batch forwarders the target records the launcher and
-entry and invokes Node directly. Unsupported batch programs fail closed
-because a shell could reinterpret literal session data.
+Windows the lookup honours PATH casing and PATHEXT. For npm, two-branch
+Corepack shims and simple Node batch forwarders, the target records the
+launcher and entry and invokes Node directly. Lookup skips unsupported
+batch programs because a shell could reinterpret literal session data.
+Execution never retries a failed launch with a different target.
 
 On Unix the resolver pins Node for a standard `#!/usr/bin/env node`
 launcher. It records both the launcher and its resolved entry. Other

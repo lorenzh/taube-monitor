@@ -29,7 +29,7 @@ try {
   assert.deepEqual(pkg.engines, { node: ">=22.13" });
   assert.deepEqual(pkg.dependencies, { "@losoft/taube": dependency });
   if (process.env.EXPECTED_HEAD)
-    assert.equal(pkg.gitHead, process.env.EXPECTED_HEAD);
+    assert.equal(pkg.gitHead, process.env.EXPECTED_HEAD, "Archive commit mismatch");
   const cli = join(dir, "package/dist/cli.js");
   const source = readFileSync(cli, "utf8");
   assert(source.startsWith("#!/usr/bin/env node\n"));

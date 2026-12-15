@@ -573,8 +573,15 @@ test("local prepack and explicit release builds ship the stamped Node CLI", asyn
     const nightly = await packed(true);
     const preview = verify(nightly.filename, prerelease, "next", {
       EXPECTED_HEAD: head,
+      INTEGRITY: nightly.integrity,
     });
     expect(preview.status, preview.stderr).toBe(0);
+    expect(
+      verify(nightly.filename, prerelease, "next", {
+        EXPECTED_HEAD: "b".repeat(40),
+        INTEGRITY: nightly.integrity,
+      }).stderr,
+    ).toContain("Archive commit mismatch");
     const stamped = "1.2.3";
     expect(verify(local.filename, stamped, "next").stderr).toContain(
       "Unexpected release version",

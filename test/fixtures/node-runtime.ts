@@ -1,14 +1,39 @@
-// Fixed expectations captured from the pre-migration renderer. Run this same
-// fixture as Bun source and as a Node bundle, never one runtime as the oracle.
+// Compare recorded visible output and the selected renderer’s SGR policy
+// independently under Bun and Node.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanTranscript } from "../../src/session-presentation.ts";
-import { clean, clip, widthOf, wrapText } from "../../src/terminal-chrome.ts";
+import {
+  clean,
+  clip,
+  stripAnsi,
+  widthOf,
+  wrapText,
+} from "../../src/terminal-chrome.ts";
 import { loadThemes } from "../../src/themes.ts";
 import { predatesTimelineVersion } from "../../src/turns.ts";
 import { markdownLines } from "../../src/view/markdown.ts";
+import { columns, markdownCases } from "./markdown.ts";
+
+for (const { source, plain, color } of markdownCases) {
+  assert.deepEqual(markdownLines(source, columns, false), plain, source);
+  assert.deepEqual(
+    markdownLines(source, columns, true).map(stripAnsi),
+    color ?? plain,
+    source,
+  );
+}
+const narrowTable = markdownLines(
+  "| Key | Val |\n| --- | --- |\n| a | b |",
+  9,
+  true,
+).map(stripAnsi);
+assert.deepEqual(narrowTable, ["Key │ Val", "a │ b"]);
+assert.deepEqual(markdownLines("`hi`", columns, true), [
+  "\x1b[48;5;236;38;5;215mhi\x1b[39;49m\x1b[0m",
+]);
 
 assert.deepEqual(
   [

@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src", "test", ".github/scripts", "plugins/taube-monitor/hooks", "types"]
+  "include": ["src", "test", "scripts/build.ts", ".github/scripts", "plugins/taube-monitor/hooks", "types"]
 }
