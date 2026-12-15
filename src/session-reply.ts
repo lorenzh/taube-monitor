@@ -288,6 +288,11 @@ export function createSessionReply(options: {
   function open(next: InputMode = "reply") {
     const session = options.selected();
     if (!session || input) return;
+    const stale = options.stale?.();
+    if (stale) {
+      notice = { sessionIds: [session.id], text: stale };
+      return;
+    }
     const availability =
       next === "reply"
         ? replyAvailability(session)

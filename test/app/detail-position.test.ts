@@ -6,6 +6,7 @@ import {
 import { createDashboard } from "../../src/dashboard.ts";
 import { scopeSession } from "../../src/hosts.ts";
 import type { MonitorSession } from "../../src/state/session.ts";
+import { timelineLayout } from "../../src/timeline.ts";
 import type { Transcript, Turn } from "../../src/turns.ts";
 
 const first: MonitorSession = {
@@ -230,6 +231,28 @@ test("filtering a run-less transcript preserves its implicit run and setup", () 
     turns: [answer],
     messages: undefined,
   });
+});
+
+test("the last rendered row of an item stays anchored to that item", () => {
+  const view = ready(first.id, followUp, { ...answer, number: 2 });
+  const layout = timelineLayout(
+    view,
+    80,
+    new Set(),
+    () => "time",
+    (body) => body.split("\n"),
+    0,
+    first,
+  );
+  const item = layout.items[0];
+  const last = item.end - 1;
+  expect(layout.rows[last]).toContain("Follow-up");
+  const moved = layout.items.map((entry) => ({
+    ...entry,
+    start: entry.start + 2,
+    end: entry.end + 2,
+  }));
+  expect(restoreTimelineRow(layout.items, moved, last, true)).toBe(last + 2);
 });
 
 test("a larger viewport does not resume a paused reader who reaches the end", () => {

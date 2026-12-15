@@ -912,7 +912,7 @@ test("the permission dialog shows the recorded description read-only", () => {
 });
 
 test("a stale record keeps the draft and refuses to send, a current one sends", async () => {
-  let stale: string | undefined = "Reply unavailable · watch ended";
+  let stale: string | undefined;
   const calls: [string, boolean][] = [];
   const done = Promise.withResolvers<void>();
   // The last known record says running, so it would omit the deny flag.
@@ -930,6 +930,7 @@ test("a stale record keeps the draft and refuses to send, a current one sends", 
   });
   reply.open();
   typeText(reply, "hello");
+  stale = "Reply unavailable · watch ended";
   reply.key("\r", keyOf("return"));
   expect(calls).toEqual([]);
   expect(reply.isOpen).toBe(true);
@@ -946,7 +947,7 @@ test("a stale record keeps the draft and refuses to send, a current one sends", 
 });
 
 test.skipIf(process.platform === "win32")(
-  "after the watch ends, Enter keeps the draft and runs no dispatch",
+  "after the watch ends, reply and interrupt shortcuts leave the editor closed",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "monitor-reply-ended-"));
     const session = { ...running, permissionMode: "caller" };
@@ -975,10 +976,8 @@ if (argv[0] === "sessions" && argv[1] === "watch") {
       const steps: [string, string][] = [
         ["Taube watch ended", "\x1b[C"],
         ["Inspected source stale", "r"],
-        ["queue follow-up", "hello"],
-        ["hello▏", "\r"],
-        ["the Taube watch ended, so the run status", "!"],
-        ["hello!▏", "\x03"],
+        ["the Taube watch ended, so the run status", "i"],
+        ["the Taube watch ended, so the run status", "q"],
       ];
       const child = Bun.spawn(
         [process.execPath, join(import.meta.dir, "../src/cli.ts")],
@@ -1006,8 +1005,9 @@ if (argv[0] === "sessions" && argv[1] === "watch") {
       );
       const timeout = setTimeout(() => child.kill("SIGKILL"), 4000);
       try {
-        expect(await child.exited, output.slice(-3000)).toBe(130);
+        expect(await child.exited, output.slice(-3000)).toBe(1);
         expect(steps).toEqual([]);
+        expect(output).not.toContain("queue follow-up");
       } finally {
         clearTimeout(timeout);
         child.terminal?.close();

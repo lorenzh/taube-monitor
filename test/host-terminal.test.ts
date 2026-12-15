@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 const fakeCli = `#!${process.execPath}
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 appendFileSync(process.env.TEST_CALLS, JSON.stringify(args)+"\\n");
 const host = args.includes("--host") ? "worker" : undefined;
 const session = {id:"shared",acpSessionId:"acp",target:"test",status:"running",dispatcher:"desk",host,
   group:{id:"review",label:"writer",index:1,size:1}};
+const loss = process.env.TEST_CALLS + ".loss";
+const recovered = process.env.TEST_CALLS + ".recovered";
+async function waitFor(path) {
+  while (!existsSync(path)) await Bun.sleep(10);
+}
 function emit(value) { console.log(JSON.stringify(value)); }
 if (args[0]==="hosts") {
   emit({schemaVersion:1,checkedAt:"2026-01-01T00:00:00Z",hosts:["local","worker"].map(name=>({
@@ -17,8 +23,17 @@ if (args[0]==="hosts") {
     status:{slots:{used:1,free:null},loadPerCore:1,freeMemoryBytes:4000}
   }))});
 } else if (args[1]==="watch") {
-  emit({type:"snapshot",sessions:[session]});
-  await Bun.sleep(20000);
+  if (process.env.TEST_WATCH_LOSS && host && args.includes("--dispatcher") && !existsSync(loss)) {
+    writeFileSync(loss, "");
+    await waitFor(recovered);
+    emit({type:"snapshot",sessions:[session]});
+  } else {
+    const restarted = process.env.TEST_WATCH_LOSS && host && existsSync(loss);
+    if (restarted) session.group.label = "recovered";
+    emit({type:"snapshot",sessions:[session]});
+    if (process.env.TEST_WATCH_LOSS && host && !restarted) await waitFor(loss);
+    else await Bun.sleep(20000);
+  }
 } else if (args[1]==="turns") {
   emit({host,sessionId:"shared",available:true,turns:[]});
 } else if (args[1]==="stop") {
@@ -26,12 +41,15 @@ if (args[0]==="hosts") {
 }
 `;
 
-for (const [cols, rows] of [
-  [78, 20],
-  [124, 30],
-]) {
+for (const [cols, rows, outage] of [
+  [78, 20, false],
+  [124, 30, false],
+  [124, 30, true],
+] as const) {
   test.skipIf(process.platform === "win32")(
-    `host filter, overview, group details and stop through a ${cols}x${rows} terminal`,
+    outage
+      ? "group stop requires a new confirmation after the watch recovers"
+      : `host filter, overview, group details and stop through a ${cols}x${rows} terminal`,
     async () => {
       const root = await mkdtemp(join(tmpdir(), "monitor-host-test-"));
       const log = join(root, "calls");
@@ -47,6 +65,13 @@ for (const [cols, rows] of [
           [/Enter Stop/, "\r"],
           [/Group stop requested\./, "q"],
         ];
+        if (outage)
+          steps.splice(
+            steps.length - 1,
+            0,
+            [/Unable to request session stop\./, "\x1bOR"],
+            [/Enter Stop/, "\r"],
+          );
         let output = "";
         const decoder = new TextDecoder();
         const child = Bun.spawn(
@@ -59,6 +84,7 @@ for (const [cols, rows] of [
               XDG_CONFIG_HOME: root,
               PATH: [root, process.env.PATH].join(delimiter),
               TEST_CALLS: log,
+              TEST_WATCH_LOSS: outage ? "1" : "",
             },
             terminal: {
               cols,
@@ -68,6 +94,8 @@ for (const [cols, rows] of [
                 const frame = Bun.stripANSI(
                   output.split("\x1b[H").at(-1) ?? "",
                 );
+                if (outage && frame.includes("recovered"))
+                  writeFileSync(`${log}.recovered`, "");
                 const step = steps[0];
                 if (step?.[0].test(frame)) {
                   steps.shift();
@@ -113,6 +141,12 @@ for (const [cols, rows] of [
             "worker",
           ]);
           expect(calls.filter((argv) => argv[1] === "stop")).toHaveLength(1);
+          if (outage)
+            expect(
+              calls.filter(
+                (argv) => argv[1] === "watch" && argv.includes("--dispatcher"),
+              ),
+            ).toHaveLength(2);
         } finally {
           clearTimeout(timeout);
           child.terminal?.close();
