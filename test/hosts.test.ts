@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Readable } from "node:stream";
-import { createDashboard, listEntries } from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import {
   createHostDiscovery,
   createHostSources,
@@ -17,7 +17,9 @@ import {
 } from "../src/session-interrupt.ts";
 import { parseReceipt, replyArgs } from "../src/session-reply.ts";
 import { createSessionStop, stopGroup } from "../src/session-stop.ts";
-import { createTurnReader, groupConversations } from "../src/turns.ts";
+import { listEntries } from "../src/state/session-groups.ts";
+import { groupConversations } from "../src/state/session-lineage.ts";
+import { createTurnReader } from "../src/turns.ts";
 
 const record = {
   id: "same",

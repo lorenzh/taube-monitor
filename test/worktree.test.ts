@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  changesText,
-  createDashboard,
-  type MonitorSession,
-  worktreeLabel,
-  worktreeRows,
-} from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import { applyEvent, readEvents } from "../src/events.ts";
 import { monitorKey, projectSession, sampleEvents } from "../src/monitor.ts";
 import {
@@ -14,7 +8,13 @@ import {
   presetNames,
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
+import {
+  changesText,
+  worktreeLabel,
+  worktreeRows,
+} from "../src/session-presentation.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 
 const active = {
   id: "sample-parser",

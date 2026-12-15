@@ -1,7 +1,5 @@
-import type {
-  SessionRecord,
-  SessionEvent as WatchEvent,
-} from "@losoft/taube/contract";
+import type { SessionEvent as WatchEvent } from "@losoft/taube/contract";
+import type { Session } from "./state/session.ts";
 import { isObject, parseEventType, parseStatus } from "./taube/values.ts";
 
 // The four statuses that reports count and the dashboard marks. `queued` is
@@ -14,20 +12,6 @@ export const statuses = [
   "interrupted",
 ] as const;
 type Status = (typeof statuses)[number];
-
-// The monitor also reads streams of Taube CLIs older and newer than the
-// contract it was built with. Loose keeps the shape of a contract type and
-// widens its string values, so that an unknown value is displayed, not
-// rejected. The `type` tag stays narrow so that unions still discriminate.
-export type Loose<T> = T extends string
-  ? string
-  : T extends readonly (infer Item)[]
-    ? Loose<Item>[]
-    : T extends object
-      ? { [Key in keyof T]: Key extends "type" ? T[Key] : Loose<T[Key]> }
-      : T;
-
-export type Session = Loose<Pick<SessionRecord, "id" | "target" | "status">>;
 
 function isIdentifier(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;

@@ -1,4 +1,3 @@
-import type { GroupEntry, MonitorSession } from "./dashboard.ts";
 import { isKnownStatus } from "./events.ts";
 import type { ShortcutAction } from "./monitor-config.ts";
 import {
@@ -10,6 +9,8 @@ import {
   worktreeLabel,
   worktreeRows,
 } from "./session-presentation.ts";
+import type { MonitorSession } from "./state/session.ts";
+import type { GroupEntry } from "./state/session-groups.ts";
 import {
   clean,
   clip,

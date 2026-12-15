@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import { monitorKey } from "../src/monitor.ts";
 import {
   type DashboardOptions,
@@ -26,6 +26,7 @@ import {
   type SettingsDraft,
 } from "../src/monitor-config.ts";
 import { createMonitorInput } from "../src/monitor-input.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 
 test.each([
   [

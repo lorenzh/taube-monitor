@@ -6,7 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sessionStatuses } from "@losoft/taube/contract";
 import { reader } from "../../plugins/taube-monitor/hooks/reader";
-import { readEvents, type Session } from "../../src/events.ts";
+import { readEvents } from "../../src/events.ts";
+import type { Session } from "../../src/state/session.ts";
 import { createTurnReader, type Transcript } from "../../src/turns.ts";
 
 // Every contract status (queued included) and statuses of a future Taube.

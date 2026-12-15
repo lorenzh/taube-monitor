@@ -1,14 +1,12 @@
-import {
-  type GroupEntry,
-  listEntries,
-  type MonitorSession,
-} from "./dashboard.ts";
 import { matchesHost } from "./hosts.ts";
+import type { MonitorSession } from "./state/session.ts";
+import { type GroupEntry, listEntries } from "./state/session-groups.ts";
+import { groupConversations } from "./state/session-lineage.ts";
 import { isObject } from "./taube/values.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
-import { groupConversations, scopeArgs, type WatchScope } from "./turns.ts";
+import { scopeArgs, type WatchScope } from "./turns.ts";
 
 type GroupStopReport = { message: string };
 type StopResult = "accepted" | "unsupported" | "invalid" | "failed";

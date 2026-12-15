@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import {
   type DashboardOptions,
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 import { paint } from "../src/terminal-chrome.ts";
 import { timelineLayout } from "../src/timeline.ts";
 import type { Transcript, Turn } from "../src/turns.ts";

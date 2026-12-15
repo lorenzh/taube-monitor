@@ -6,7 +6,6 @@ import {
   InvalidEventError,
   isKnownStatus,
   readEvents,
-  type Session,
   statuses,
 } from "./events.ts";
 import type { MonitorScope } from "./monitor.ts";
@@ -17,6 +16,7 @@ import {
   MonitorConfigError,
   presetNames,
 } from "./monitor-config.ts";
+import type { Session } from "./state/session.ts";
 import { ThemeError } from "./themes.ts";
 
 function reportFor(sessions: Map<string, Session>) {

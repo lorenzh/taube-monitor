@@ -34,9 +34,9 @@ reads Taube's session records from disk.
 | Module | Owns |
 | --- | --- |
 | `src/hosts.ts` | Host discovery, source identity, snapshots, reconnects and host telemetry. |
-| `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. Its session type is derived from `@losoft/taube/contract`, with string values widened for other Taube versions. |
+| `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
-| `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also links runs of one conversation and holds the sample transcripts of the demo. |
+| `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also holds the sample transcripts of the demo. |
 | `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
 | `src/taube-home.ts` | The Taube home directory, the environment for Taube child processes and the check that the Taube build supports a custom home. |
 
@@ -48,6 +48,10 @@ unrecognized watch event types, while report mode rejects them.
 
 | Module | Owns |
 | --- | --- |
+| `src/state/session.ts` | The watch and monitor session model, derived from `@losoft/taube/contract` with string values widened for other Taube versions. |
+| `src/state/session-order.ts` | Run timing, finished-state classification and session list ordering. |
+| `src/state/session-groups.ts` | Group identity, member ordering, summary projections, explicit resume trees and list entries. |
+| `src/state/session-lineage.ts` | Linked ACP conversations and the selected run sequence for transcript readers. |
 | `src/monitor.ts` | The monitor run. It projects a watch record into a `MonitorSession`, keeps the session map, starts and stops the watch process, routes keys and the mouse, schedules redraws and restores the terminal. It also holds the sample events of the demo. |
 
 View state such as the selection, filters, folds and scroll offsets lives in
@@ -57,7 +61,7 @@ the dashboard object of `src/dashboard.ts`.
 
 | Module | Owns |
 | --- | --- |
-| `src/dashboard.ts` | The session list, session details and the view state. `createDashboard` returns `render`, `key` and `mouse`. `render` returns one frame as a string. It also defines `MonitorSession` and groups sessions into list entries. |
+| `src/dashboard.ts` | The session list, session details and the view state. `createDashboard` returns `render`, `key` and `mouse`. `render` returns one frame as a string. |
 | `src/group-page.ts` | The group details page with its overview and compare views. |
 | `src/timeline.ts` | The timeline of a transcript: messages, tool groups, permission blocks and their layout. |
 | `src/session-presentation.ts` | Text for one session: durations, queue cells, worktree labels and detail rows. |

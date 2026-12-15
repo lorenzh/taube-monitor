@@ -1,6 +1,7 @@
 // How the monitor shows turns that `sessions send --interrupt` cancelled.
-import type { MonitorSession } from "./dashboard.ts";
+
 import { asciiLocale } from "./session-presentation.ts";
+import type { MonitorSession } from "./state/session.ts";
 import { clean } from "./terminal-chrome.ts";
 import type { InterruptedBy, Turn } from "./turns.ts";
 

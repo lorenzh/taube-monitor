@@ -1,8 +1,8 @@
 // "Interrupt and send": cancel the running turn of a run and start a message
 // as its next turn with `taube sessions send --interrupt`.
 import type { Key } from "node:readline";
-import type { MonitorSession } from "./dashboard.ts";
 import { hostArgs, matchesHost } from "./hosts.ts";
+import type { MonitorSession } from "./state/session.ts";
 import { isObject } from "./taube/values.ts";
 import { runWithPrompt, safeArgument } from "./taube-cli.ts";
 import { taubeCliEnv } from "./taube-home.ts";

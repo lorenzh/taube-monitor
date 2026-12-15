@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listEntries, type MonitorSession } from "../src/dashboard.ts";
 import { stopConfirmation } from "../src/dialog.ts";
 import {
   createSessionStop,
@@ -11,6 +10,8 @@ import {
   requestSessionStop,
   stopGroup,
 } from "../src/session-stop.ts";
+import type { MonitorSession } from "../src/state/session.ts";
+import { listEntries } from "../src/state/session-groups.ts";
 
 import { scopeArgs } from "../src/turns.ts";
 

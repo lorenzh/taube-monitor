@@ -1,5 +1,6 @@
 import { posix, win32 } from "node:path";
-import type { MonitorSession, WorktreeChanges } from "./dashboard.ts";
+import type { MonitorSession, WorktreeChanges } from "./state/session.ts";
+import { isFinished, runStart } from "./state/session-order.ts";
 import { clean, type Tone, widthOf, wrapText } from "./terminal-chrome.ts";
 
 export function duration(ms: number) {
@@ -10,11 +11,6 @@ export function duration(ms: number) {
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
-export function runStart(session: MonitorSession) {
-  if (session.status === "queued" || session.runStartedAt === null) return;
-  return session.runStartedAt ?? session.startedAt;
-}
-
 export function elapsed(session: MonitorSession, now: number) {
   if (session.status === "queued")
     return duration(now - Date.parse(session.queuedAt ?? ""));
@@ -22,12 +18,6 @@ export function elapsed(session: MonitorSession, now: number) {
   const end =
     session.status === "running" ? now : Date.parse(session.finishedAt ?? "");
   return duration(end - Date.parse(runStart(session) ?? ""));
-}
-
-export function isFinished(status: string) {
-  return (
-    status === "completed" || status === "failed" || status === "interrupted"
-  );
 }
 
 export function asciiLocale() {
