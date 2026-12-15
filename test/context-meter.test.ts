@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 
 function inspect(used: number | undefined, width: number) {
   const ui = createDashboard();

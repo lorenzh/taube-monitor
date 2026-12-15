@@ -1,5 +1,5 @@
-import type { MonitorSession } from "./dashboard.ts";
 import { applyEvent, InvalidEventError } from "./events.ts";
+import type { MonitorSession } from "./state/session.ts";
 import { isObject } from "./taube/values.ts";
 import { safeArgument } from "./taube-cli.ts";
 import { clean, clip, wrapText } from "./terminal-chrome.ts";

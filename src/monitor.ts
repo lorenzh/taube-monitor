@@ -1,7 +1,6 @@
 import { constants } from "node:os";
 import type { Key } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
-import type { MonitorSession, WorktreeChanges } from "./dashboard.ts";
 import {
   dialogBounds,
   dialogMouse,
@@ -9,7 +8,7 @@ import {
   overlayDialog,
   stopConfirmation,
 } from "./dialog.ts";
-import { applyEvent, readEvents, type Session } from "./events.ts";
+import { applyEvent, readEvents } from "./events.ts";
 import {
   createHostDiscovery,
   createHostSources,
@@ -43,6 +42,11 @@ import {
   stopGroup,
 } from "./session-stop.ts";
 import { createSettingsEditor } from "./settings-editor.ts";
+import type {
+  MonitorSession,
+  Session,
+  WorktreeChanges,
+} from "./state/session.ts";
 import { isObject } from "./taube/values.ts";
 import { taubeCommand } from "./taube-cli.ts";
 import {

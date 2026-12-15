@@ -4,7 +4,7 @@ import {
   type SessionRecord,
   type TurnsSnapshot,
 } from "@losoft/taube/contract";
-import type { Session } from "../src/events.ts";
+import type { Session } from "../src/state/session.ts";
 import type { Turn, TurnEvent } from "../src/turns.ts";
 
 // These functions fail `bun run check` when a line that Taube writes no

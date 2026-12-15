@@ -1,12 +1,9 @@
 import { expect, test } from "bun:test";
-import {
-  createDashboard,
-  type MonitorSession,
-  queuedCell,
-  queuedMark,
-} from "../src/dashboard";
+import { createDashboard } from "../src/dashboard";
 import { applyEvent, readEvents } from "../src/events";
 import { projectSession } from "../src/monitor";
+import { queuedCell, queuedMark } from "../src/session-presentation.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 
 const now = new Date(2026, 0, 2, 3, 4, 5).getTime();
 const localTime = new Intl.DateTimeFormat("en-US", {

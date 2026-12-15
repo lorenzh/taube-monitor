@@ -1,4 +1,3 @@
-noBarrelFile	src/dashboard.ts
 noConsole	src/monitor.ts
 noExcessiveLinesPerFile	src/dashboard.ts
 noExcessiveLinesPerFile	src/group-page.ts

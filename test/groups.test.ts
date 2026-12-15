@@ -1,11 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import {
-  createDashboard,
-  listEntries,
-  type MonitorSession,
-  queuedCell,
-  worktreeLabel,
-} from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import { applyEvent, readEvents } from "../src/events.ts";
 import { monitorKey, projectSession, sampleEvents } from "../src/monitor.ts";
 import {
@@ -15,8 +9,11 @@ import {
   resolveMonitorConfig,
 } from "../src/monitor-config.ts";
 import * as presentation from "../src/session-presentation.ts";
+import { queuedCell, worktreeLabel } from "../src/session-presentation.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
-import { groupConversations } from "../src/turns.ts";
+import type { MonitorSession } from "../src/state/session.ts";
+import { listEntries } from "../src/state/session-groups.ts";
+import { groupConversations } from "../src/state/session-lineage.ts";
 
 const now = Date.parse("2026-01-02T10:00:00Z");
 const at = (secondsAgo: number) =>
@@ -268,6 +265,11 @@ test("records without a group field and older Taube records stay single sessions
   };
   const sessions = await watched([legacy, broken, single]);
   expect(sessions.every(({ group }) => group === undefined)).toBe(true);
+  expect(listEntries(sessions).map(({ kind }) => kind)).toEqual([
+    "session",
+    "session",
+    "session",
+  ]);
   expect(sessions.find(({ id }) => id === legacy.id)).not.toHaveProperty(
     "requestedModel",
   );

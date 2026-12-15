@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Key } from "node:readline";
-import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import { dialogScrollKeys } from "../src/keyboard-help.ts";
 import { projectSession } from "../src/monitor.ts";
 import {
@@ -25,6 +25,7 @@ import {
   requestReply,
 } from "../src/session-reply.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 import type { Transcript } from "../src/turns.ts";
 
 const now = new Date(2026, 11, 3, 17).getTime();

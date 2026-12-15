@@ -256,16 +256,6 @@
       }
     },
     {
-      "includes": ["src/dashboard.ts"],
-      "linter": {
-        "rules": {
-          "performance": {
-            "noBarrelFile": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
         "src/dashboard.ts",
         "src/group-page.ts",

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Key } from "node:readline";
-import { createDashboard, type MonitorSession } from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import { interruptConfirmation } from "../src/dialog.ts";
 import { readEvents } from "../src/events.ts";
 import { projectSession } from "../src/monitor.ts";
@@ -24,6 +24,7 @@ import {
 } from "../src/session-interrupt.ts";
 import { createSessionReply } from "../src/session-reply.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 import { loadThemes, themeRenderer } from "../src/themes.ts";
 import { createTurnReader, type Transcript, type Turn } from "../src/turns.ts";
 

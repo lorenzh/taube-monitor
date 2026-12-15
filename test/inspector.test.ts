@@ -2,12 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createDashboard,
-  type MonitorSession,
-  transcriptText,
-} from "../src/dashboard.ts";
+import { createDashboard } from "../src/dashboard.ts";
 import { projectSession } from "../src/monitor.ts";
+import { transcriptText } from "../src/session-presentation.ts";
+import type { MonitorSession } from "../src/state/session.ts";
 import { clip, wrapText } from "../src/terminal-chrome.ts";
 import {
   createGroupReaders,
