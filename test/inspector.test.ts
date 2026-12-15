@@ -370,9 +370,7 @@ test("renders timestamped prompt and answer paragraphs, sanitizes controls and s
   expect(dashboard.inspectedSessionId()).toBe(first.id);
   dashboard.key("escape");
   expect(render(transcript)).toBe(scrolled);
-  expect(render({ ...transcript, sessionId: second.id })).toContain(
-    "Loading turns",
-  );
+  expect(render({ ...transcript, sessionId: second.id })).toBe(scrolled);
   dashboard.key("escape");
   expect(render(transcript)).not.toContain("Position");
 });

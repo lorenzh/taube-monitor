@@ -222,7 +222,7 @@ export function createHostSources(
       s.controller?.abort();
       s.controller = undefined;
       s.fresh = false;
-      if (running) changed(frames.invalidate(host.name, "retired"));
+      if (running) changed(frames.invalidate(host.name, "stale"));
     } else if (!s.controller) {
       s.controller = new AbortController();
       const job = follow(s, s.controller.signal);

@@ -38,10 +38,10 @@ export function retainPath(
     return;
   return {
     ...view,
-    runs: runs ?? [],
+    runs,
     turns,
     messages,
-    runEvents: undefined,
+    runEvents: includes() ? view.runEvents : undefined,
   };
 }
 

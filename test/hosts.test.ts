@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Readable } from "node:stream";
+import { createSourceSelection } from "../src/app/source-selection.ts";
 import { createDashboard } from "../src/dashboard.ts";
 import {
   createHostDiscovery,
@@ -71,13 +72,18 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
       });
       return sourceEvents(stream, host);
     },
-    (notice) => notices.push(notice),
+    (notice) => {
+      notices.push(notice);
+      selection.accept(notice);
+    },
     (ms, signal) =>
       new Promise((resolve) => {
         retry.push({ ms, resolve });
         signal.addEventListener("abort", () => resolve(), { once: true });
       }),
+    (revision) => selection.project(revision),
   );
+  const selection = createSourceSelection(sources, sources.isCurrentNotice);
   function emit(host: string, event: object) {
     writers.get(host)?.enqueue(wire(event));
   }
@@ -120,6 +126,17 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
       "completed",
       "running",
     ]);
+    sources.reconcile([local, { ...remote, reachable: false }]);
+    expect(sources.fresh("worker")).toBe(false);
+    expect(notices.at(-1)).toMatchObject({ kind: "stale", host: "worker" });
+    expect(selection.frame("worker")).toBeUndefined();
+    expect(selection.rows().map((s) => s.status)).toEqual([
+      "completed",
+      "running",
+    ]);
+    sources.reconcile([local, remote]);
+    emit("worker", { type: "snapshot", sessions: [named] });
+    await tick();
     emit("worker", { type: "status", session: { ...named, host: "other" } });
     await tick();
     expect(sources.fresh("worker")).toBe(false);
@@ -129,6 +146,7 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
     await tick();
     expect(sources.views().map((h) => h.name)).toEqual(["local"]);
     expect(sources.rows().map((s) => s.host)).toEqual(["local"]);
+    expect(selection.rows().map((s) => s.host)).toEqual(["local"]);
   } finally {
     await sources.close();
   }

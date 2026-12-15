@@ -51,7 +51,9 @@ unrecognized watch event types, while report mode rejects them.
 
 The detail reader only opens for a selection backed by a current committed
 source frame. A stale or retired watch blocks new reads and leaves the last
-readable details visible. The existing watch path uses host discovery for
+readable details visible. Configured hosts keep their last listed rows
+through an outage until a replacement snapshot arrives. Removing a host
+clears its listed rows. The existing watch path uses host discovery for
 remote hosts and starts locally even when discovery is unavailable. The
 replacement remote transport depends on Taube #261 and its real-sshd checks.
 

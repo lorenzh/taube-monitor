@@ -3,6 +3,7 @@ import type {
   SourceFrame,
   SourceNotice,
   SourceReader,
+  SourceRevision,
 } from "../taube/source-frames.ts";
 
 export function createSourceSelection(
@@ -14,15 +15,22 @@ export function createSourceSelection(
   let contextId: string | undefined;
   const epochs = new Map<string, number>();
   const frames = new Map<string, SourceFrame>();
-  function commit(notice: Extract<SourceNotice, { kind: "fresh" }>) {
-    const frame = reader.readSource(notice);
-    const previous = frames.get(notice.host);
+  const listed = new Map<string, SourceFrame>();
+  const epochFor = (host: string) => epochs.get(host) ?? -1;
+  function project(revision: SourceRevision) {
+    const { host, epoch } = revision;
+    if (revision.contextId !== contextId || epoch < epochFor(host))
+      return false;
+    const frame = reader.readSource(revision);
+    const previous = frames.get(host);
     if (
       !frame ||
       (previous?.epoch === frame.epoch && previous.snapshot >= frame.snapshot)
     )
       return false;
-    frames.set(notice.host, frame);
+    frames.set(host, frame);
+    listed.set(host, frame);
+    epochs.set(host, epoch);
     return true;
   }
   function reset(next: string) {
@@ -30,6 +38,7 @@ export function createSourceSelection(
     contextId = next;
     epochs.clear();
     frames.clear();
+    listed.clear();
     return true;
   }
   function invalidate(
@@ -39,19 +48,21 @@ export function createSourceSelection(
     if (notice.epoch === previousEpoch || !isCurrentNotice(notice))
       return false;
     frames.delete(notice.host);
+    if (notice.kind === "retired") listed.delete(notice.host);
     return true;
   }
   return {
+    project,
+    rows: () => [...listed.values()].flatMap((frame) => frame.rows),
     accept(notice: SourceNotice) {
+      if (notice.kind === "fresh") return project(notice);
       if (notice.kind === "reset")
         return isCurrentNotice(notice) && reset(notice.contextId);
       if (notice.contextId !== contextId) return false;
       const { host, epoch } = notice;
-      const previousEpoch = epochs.get(host) ?? -1;
+      const previousEpoch = epochFor(host);
       if (epoch < previousEpoch) return false;
-      if (notice.kind === "fresh") {
-        if (!commit(notice)) return false;
-      } else if (!invalidate(notice, previousEpoch)) return false;
+      if (!invalidate(notice, previousEpoch)) return false;
       epochs.set(host, epoch);
       return true;
     },

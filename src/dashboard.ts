@@ -1662,8 +1662,6 @@ export function createDashboard(
       retainedView = view;
       return view;
     }
-    if (incoming && !view && !path.includes(incoming.sessionId))
-      return undefined;
     retainedView = retainPath(retainedView, path);
     return retainedView ?? view;
   }

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { restoreTimelineRow } from "../../src/app/detail-position.ts";
+import {
+  restoreTimelineRow,
+  retainPath,
+} from "../../src/app/detail-position.ts";
 import { createDashboard } from "../../src/dashboard.ts";
 import { scopeSession } from "../../src/hosts.ts";
 import type { MonitorSession } from "../../src/state/session.ts";
@@ -72,6 +75,9 @@ test.each([
     ui.key("pageup");
     const anchor = visibleAnswer(draw([inspected], ready(first.id, original)));
     expect(visibleAnswer(draw(continued))).toEqual(anchor);
+    expect(visibleAnswer(draw(continued, ready("foreign", followUp)))).toEqual(
+      anchor,
+    );
     expect(
       visibleAnswer(draw(continued, { sessionId: next.id, kind: "loading" })),
     ).toEqual(anchor);
@@ -210,6 +216,40 @@ test("restores deleted anchors using the nearest preceding or following item", (
   expect(restoreTimelineRow(previous, [item("c", 11, 25)], 10, true)).toBe(17);
   expect(restoreTimelineRow(previous, [item("d", 3, 10)], 10, true)).toBe(3);
   expect(restoreTimelineRow(previous, [], 10, true)).toBeUndefined();
+});
+
+test("filtering a run-less transcript preserves its implicit run and setup", () => {
+  const view = {
+    ...ready(first.id, answer, { ...followUp, runId: "other-branch" }),
+    runEvents: [{ type: "text" as const, at: answer.startedAt, text: "Setup" }],
+  };
+  expect(retainPath(view, [first.id])).toEqual({
+    ...view,
+    runs: undefined,
+    turns: [answer],
+    messages: undefined,
+  });
+});
+
+test("a larger viewport does not resume a paused reader who reaches the end", () => {
+  const { ui, draw } = inspector();
+  const rows = [first];
+  const view = ready(first.id, answer);
+  draw(rows);
+  ui.key("enter");
+  draw(rows, view);
+  ui.key("pageup");
+  expect(draw(rows, view)).not.toContain("Answer line 60");
+  expect(ui.render(rows, "Synthetic", 80, 100, 0, view)).toContain(
+    "Answer line 60",
+  );
+  const longer = ready(first.id, {
+    ...answer,
+    response: `${answer.response}\nNew tail`,
+  });
+  expect(draw(rows, longer)).not.toContain("New tail");
+  ui.key("end");
+  expect(draw(rows, longer)).toContain("New tail");
 });
 
 test("a queued group continuation retains only the shared branch while loading", () => {

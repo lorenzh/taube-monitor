@@ -974,7 +974,7 @@ if (argv[0] === "sessions" && argv[1] === "watch") {
       const decoder = new TextDecoder();
       const steps: [string, string][] = [
         ["Taube watch ended", "\x1b[C"],
-        ["r reply", "r"],
+        ["Inspected source stale", "r"],
         ["queue follow-up", "hello"],
         ["hello▏", "\r"],
         ["the Taube watch ended, so the run status", "!"],

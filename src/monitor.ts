@@ -670,28 +670,24 @@ export async function runMonitor(
     (host, signal) => watchSource(scope as WatchScope, env, host, signal),
     sourceChanged,
     (ms, signal) => delay(ms, undefined, { signal }),
-    (revision) => sourceChanged({ ...revision, kind: "fresh" }),
+    (revision) => {
+      if (!selection.project(revision)) return;
+      dashboard.setSourceStale(revision.host, false);
+      publishSourceRows();
+    },
   );
   const selection = createSourceSelection(live, live.isCurrentNotice);
-  const hostRows = new Map<string, readonly MonitorSession[]>();
-
-  function updateHostRows(notice: Exclude<SourceNotice, { kind: "reset" }>) {
-    dashboard.setSourceStale(notice.host, notice.kind !== "fresh");
-    if (notice.kind === "retired") hostRows.delete(notice.host);
-    if (notice.kind === "fresh") {
-      const frame = selection.frame(notice.host);
-      if (frame) hostRows.set(notice.host, frame.rows);
-    }
-  }
-
   function sourceChanged(notice: SourceNotice) {
     if (!selection.accept(notice)) return;
     if (notice.kind === "reset") {
       turns.inspect(undefined);
       dashboard.resetSourceContext();
-      hostRows.clear();
-    } else updateHostRows(notice);
-    snapshot = [...hostRows.values()].flat();
+    } else dashboard.setSourceStale(notice.host, notice.kind !== "fresh");
+    publishSourceRows();
+  }
+
+  function publishSourceRows() {
+    snapshot = selection.rows();
     sessions.clear();
     for (const row of snapshot) sessions.set(row.id, row);
     updateSourceStatus();
