@@ -6,6 +6,7 @@ import {
   pad,
   paint,
   rule,
+  stripAnsi,
   terminalFrame,
   widthOf,
   wrapText,
@@ -209,7 +210,7 @@ export function overlayDialog(
   const end = bounds.x + bounds.width;
   return rows
     .map((row, index) => {
-      const plain = Bun.stripANSI(row);
+      const plain = stripAnsi(row);
       const y = index - bounds.y;
       if (y < 0 || y >= bounds.height) return paint(plain, "backdrop");
       const width = widthOf(plain);

@@ -1,4 +1,3 @@
-noConsole	src/monitor.ts
 noExcessiveLinesPerFile	src/dashboard.ts
 noExcessiveLinesPerFile	src/group-page.ts
 noExcessiveLinesPerFile	src/monitor-config.ts
@@ -24,6 +23,5 @@ noParameterAssign	src/settings-editor.ts
 useMaxParams	src/dashboard.ts
 useMaxParams	src/dialog.ts
 useMaxParams	src/group-page.ts
-useMaxParams	src/taube-cli.ts
 useMaxParams	src/timeline.ts
 useMaxParams	src/turns.ts

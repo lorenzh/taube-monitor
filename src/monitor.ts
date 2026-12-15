@@ -15,6 +15,7 @@ import {
   matchesHost,
   parseHosts,
   scopeSession,
+  WatchStartError,
 } from "./hosts.ts";
 import {
   defaultBindings,
@@ -47,14 +48,15 @@ import type {
   Session,
   WorktreeChanges,
 } from "./state/session.ts";
+import { spawnResolvedTaube } from "./taube/process.ts";
+import { resolveTaube } from "./taube/resolve.ts";
 import { isObject } from "./taube/values.ts";
-import { taubeCommand } from "./taube-cli.ts";
 import {
   cliSupportsCustomHome,
   defaultTaubeHome,
   taubeCliEnv,
 } from "./taube-home.ts";
-import { clean } from "./terminal-chrome.ts";
+import { clean, stripAnsi } from "./terminal-chrome.ts";
 import { loadThemes, ThemeError, themeRenderer } from "./themes.ts";
 import {
   createGroupReaders,
@@ -72,7 +74,7 @@ export function watchArgs(scope: WatchScope) {
 function terminalText(value: unknown) {
   if (typeof value !== "string") return;
   // Strip terminal controls and directional overrides from session fields.
-  const text = Bun.stripANSI(value)
+  const text = stripAnsi(value)
     .replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, "")
     .trim();
   return text || undefined;
@@ -623,10 +625,11 @@ export async function runMonitor(
 ) {
   const env = taubeCliEnv();
   if (!canUseTaubeHome(scope, env)) {
-    console.error(
-      "Taube could not verify the configured home. Use Taube 0.1.9 or later or a build with --print-home.",
-    );
-    return 1;
+    return {
+      code: 1,
+      failure:
+        "Taube could not verify the configured home. Use Taube 0.1.9 or later or a build with --print-home.",
+    };
   }
   const { createDashboard } = await import("./dashboard.ts");
   const { stdin, stdout } = process;
@@ -1152,8 +1155,7 @@ export async function runMonitor(
     }
   }
 
-  if (failure) console.error(failure);
-  return exitStatus || (failure || watchFailed ? 1 : 0);
+  return { code: exitStatus || (failure || watchFailed ? 1 : 0), failure };
 }
 
 // The demo pretends to own its sample runs so the flow can be previewed.
@@ -1191,32 +1193,35 @@ async function stopWatcher(watcher: ReturnType<typeof spawnWatch>) {
   const escalation = setTimeout(() => watcher.kill("SIGKILL"), 250);
   try {
     await watcher.exited;
+  } catch (cause) {
+    if (watcher.pid !== undefined) throw cause;
+    // Node reports a missing interpreter asynchronously, after spawn returns.
+    throw new WatchStartError("Taube watch failed to launch", { cause });
   } finally {
     clearTimeout(escalation);
   }
 }
 
 function spawnWatch(scope: WatchScope, env: ReturnType<typeof taubeCliEnv>) {
-  return Bun.spawn(taubeCommand(watchArgs(scope), env), {
-    env,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  try {
+    return spawnResolvedTaube(resolveTaube(env), watchArgs(scope), {
+      env,
+      stderr: "ignore",
+    });
+  } catch (cause) {
+    throw new WatchStartError("Taube watch failed to launch", { cause });
+  }
 }
 
-async function discoverHosts(
+export async function discoverHosts(
   env: ReturnType<typeof taubeCliEnv>,
   signal: AbortSignal,
 ) {
-  const child = Bun.spawn(taubeCommand(["hosts", "--json"], env), {
+  const child = spawnResolvedTaube(resolveTaube(env), ["hosts", "--json"], {
     env,
-    stdin: "ignore",
-    stdout: "pipe",
     stderr: "ignore",
     signal,
     timeout: 10000,
-    killSignal: "SIGKILL",
   });
   const [output, code] = await Promise.all([
     new Response(child.stdout).text(),
@@ -1241,7 +1246,7 @@ export async function* sourceEvents(
   );
 }
 
-async function* watchSource(
+export async function* watchSource(
   scope: WatchScope,
   env: ReturnType<typeof taubeCliEnv>,
   host: string,

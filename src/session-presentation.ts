@@ -1,7 +1,13 @@
 import { posix, win32 } from "node:path";
 import type { MonitorSession, WorktreeChanges } from "./state/session.ts";
 import { isFinished, runStart } from "./state/session-order.ts";
-import { clean, type Tone, widthOf, wrapText } from "./terminal-chrome.ts";
+import {
+  clean,
+  stripAnsi,
+  type Tone,
+  widthOf,
+  wrapText,
+} from "./terminal-chrome.ts";
 
 export function duration(ms: number) {
   const seconds = Math.floor(ms / 1000);
@@ -71,7 +77,7 @@ export function queuedCell(session: MonitorSession, width = Infinity) {
 }
 
 export function cleanTranscript(value: string) {
-  return Bun.stripANSI(value)
+  return stripAnsi(value)
     .replace(/\r\n|[\r\u0085\u2028\u2029]/gu, "\n")
     .replaceAll("\t", "    ")
     .replace(/(?![\n\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}]/gu, "");

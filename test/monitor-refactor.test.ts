@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { InvalidEventError, readEvents } from "../src/events.ts";
 import { formatJsonFences } from "../src/json-presentation.ts";
 import { keyId, loadSettingsDocument } from "../src/monitor-config.ts";
-import { taubeCommand } from "../src/taube-cli.ts";
+import { resolveTaube } from "../src/taube/resolve.ts";
 
 test("reports a projection failure at its physical line after skipped records", async () => {
   const input = Readable.from([
@@ -53,19 +53,28 @@ test.skipIf(process.platform === "win32")(
     const entry = resolve(dirname(manifest), bin.taube);
     const shimDir = join(directory, "shim");
     const external = join(directory, "taube");
-    const argv = ["sessions", "watch", "--all"];
     try {
       await mkdir(shimDir);
       await symlink(entry, join(shimDir, "taube"));
       await writeFile(external, "#!/bin/sh\n", { mode: 0o755 });
       expect(
-        taubeCommand(argv, { PATH: [shimDir, directory].join(delimiter) }),
-      ).toEqual([external, ...argv]);
-      expect(taubeCommand(argv, { PATH: shimDir })).toEqual([
-        "node",
-        entry,
-        ...argv,
-      ]);
+        resolveTaube({ PATH: [shimDir, directory].join(delimiter) }),
+      ).toEqual({
+        origin: "external",
+        executable: external,
+        launcherPath: external,
+        argvPrefix: [],
+      });
+      const node = Bun.which("node");
+      if (!node) throw new Error("Need Node.js");
+      await symlink(node, join(shimDir, "node"));
+      expect(resolveTaube({ PATH: shimDir })).toEqual({
+        origin: "installed",
+        executable: join(shimDir, "node"),
+        entryPath: entry,
+        manifestPath: manifest,
+        argvPrefix: [entry],
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

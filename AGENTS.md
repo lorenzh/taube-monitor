@@ -1,6 +1,7 @@
 # Agent Instructions
 
 ## Package Manager
+- Consumers use Node.js 22.13 or newer. Use Bun for source development and builds.
 - Use **Bun** (version in `package.json` `packageManager`): `bun install --frozen-lockfile`
 
 ## Commands
@@ -10,7 +11,9 @@
 | Lint, format, and type checks | `bun run check` |
 | All tests | `bun test` |
 | Report demo | `bun run demo` |
-| Interactive demo (TTY) | `bun src/cli.ts --demo` |
+| Published demo (TTY) | `npx @losoft/taube-monitor --demo` |
+| Node bundle and demo (TTY) | `bun run build`, then `node dist/cli.js --demo` |
+| Interactive source demo (TTY) | `bun src/cli.ts --demo` |
 | Plugin checks | `claude plugin validate .claude-plugin/marketplace.json`, `claude plugin validate plugins/taube-monitor`, `claude plugin test plugins/taube-monitor` |
 
 Run `bun run check`, `bun test` and `bun run demo` before proposing a change.

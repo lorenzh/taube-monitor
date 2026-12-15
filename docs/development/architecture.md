@@ -10,8 +10,10 @@ keywords: [modules, data flow, sessions watch, sessions turns, taube binary, plu
 Use this page to find the module for a change. The
 [development guide](README.md) explains how to run and test one.
 
-The package ships the TypeScript sources in `src/` and runs them with Bun.
-`package.json` publishes `src/**/*.ts`. New modules go into folders of `src/`
+Bun builds the ESM executable `dist/cli.js` from `src/cli.ts`. Consumers
+run it with Node.js 22.13 or newer. Markdown, width handling and YAML
+parsing are bundled. The Taube CLI stays installed as a separate package.
+New modules go into folders of `src/`
 (see [Code structure](code-structure.md)); older modules still sit directly in
 `src/` and move into folders step by step.
 The Claude Code plugin in `plugins/taube-monitor/` is separate code. It
@@ -27,7 +29,7 @@ reads Taube's session records from disk.
 
 | Module | Owns |
 | --- | --- |
-| `src/cli.ts` | Argument parsing, the help text, the choice between monitor mode and report mode, and the Markdown and JSON report. |
+| `src/cli.ts` | Argument parsing, the help text, monitor exit diagnostics, the choice between monitor mode and report mode, and the Markdown and JSON report. |
 
 ### Reading the Taube streams
 
@@ -37,7 +39,9 @@ reads Taube's session records from disk.
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
 | `src/turns.ts` | The `taube sessions turns` reader: the child process, the snapshot parser, the turn and event types derived from `@losoft/taube/contract`, and the readers for one session and for the members of a group. It also holds the sample transcripts of the demo. |
-| `src/taube-cli.ts` | The command line that starts Taube ([how the monitor finds it](#how-the-monitor-finds-taube)), the check that a recorded value is safe as an argument, and the helper that runs one command with a prompt on stdin. |
+| `src/taube-cli.ts` | Argument validation and prompt delivery on stdin. |
+| `src/taube/resolve.ts` | PATH lookup, npm shim handling and immutable launch targets. |
+| `src/taube/process.ts` | Async and sync execution of resolved targets, child streams, cancellation and timeouts. |
 | `src/taube-home.ts` | The Taube home directory, the environment for Taube child processes and the check that the Taube build supports a custom home. |
 
 The contract imports are type-only. Live consumers preserve unfamiliar status
@@ -63,6 +67,7 @@ the dashboard object of `src/dashboard.ts`.
 | --- | --- |
 | `src/dashboard.ts` | The session list, session details and the view state. `createDashboard` returns `render`, `key` and `mouse`. `render` returns one frame as a string. |
 | `src/group-page.ts` | The group details page with its overview and compare views. |
+| `src/view/markdown.ts` | Markdown tokens, terminal styles and grapheme-safe wrapping for the dashboard. |
 | `src/timeline.ts` | The timeline of a transcript: messages, tool groups, permission blocks and their layout. |
 | `src/session-presentation.ts` | Text for one session: durations, queue cells, worktree labels and detail rows. |
 | `src/interrupt-display.ts` | Marks and lines for turns that an interrupt cancelled. |
@@ -133,7 +138,7 @@ With `--demo`, `sampleEvents` in `src/monitor.ts` and `sampleTranscript` in
 
 ## How the monitor finds Taube
 
-`taubeCommand` in `src/taube-cli.ts` builds every Taube command line.
+`resolveTaube(env)` in `src/taube/resolve.ts` selects a launch target.
 
 1. It resolves the `@losoft/taube` dependency of the monitor package.
 2. It looks for `taube` in each `PATH` directory in order. It skips an entry
@@ -142,6 +147,26 @@ With `--demo`, `sampleEvents` in `src/monitor.ts` and `sampleTranscript` in
 3. If `PATH` has another `taube`, the monitor runs that one.
 4. Otherwise it runs the dependency's CLI with `node`.
 5. If the dependency is not installed, it uses `taube` from `PATH`.
+
+The target freezes the origin, absolute executable and argument prefix.
+Installed targets also identify the package manifest and JS entry. On
+Windows the lookup honours PATH casing and PATHEXT. For npm, two-branch
+Corepack shims and simple Node batch forwarders, the target records the
+launcher and entry and invokes Node directly. Lookup skips unsupported
+batch programs because a shell could reinterpret literal session data.
+Execution never retries a failed launch with a different target.
+
+On Unix the resolver pins Node for a standard `#!/usr/bin/env node`
+launcher. It records both the launcher and its resolved entry. Other
+executables may be symlinks, shebang scripts or wrappers.
+The OS or launcher can choose another interpreter or CLI internally. Native
+Windows executables can also redirect execution. The observed paths alone
+cannot establish final identity or detect replacement at the same path.
+Remote admission must treat opaque launchers accordingly.
+
+`spawnResolvedTaube` and `spawnResolvedTaubeSync` prepend the fixed arguments
+exactly once and never search again or retry another installation. Resolve
+again explicitly to pick up a PATH or installation change.
 
 `taubeCliEnv` in `src/taube-home.ts` sets `LOSOFT_TAUBE_HOME` for every child
 process. With a home other than `~/.taube`, the monitor starts only when
@@ -162,7 +187,7 @@ module.
 | `types/claude-code.d.ts` | The part of the host API that the plugin uses, declared for the TypeScript check. |
 
 The plugin installs only its own directory, so `hooks/` cannot import `src/`,
-and the package ships `src/**/*.ts` only. The plugin therefore keeps its own
+and the package ships a compiled CLI. The plugin therefore keeps its own
 copy of `src/taube/values.ts`. `test/taube/values.test.ts` compares both files
 byte for byte and says which one to copy over which.
 `test/taube/readers.test.ts` feeds the same unknown statuses and missing

@@ -24,7 +24,7 @@ With [Taube](https://github.com/lorenzh/taube), your coding agent hands tasks to
 
 ### 1. Try the demo
 
-Install [Bun](https://bun.sh/) 1.4.2 or newer with `bun` on your PATH. Then run the demo. It shows sample sessions and needs no Taube setup.
+Install [Node.js](https://nodejs.org/) 22.13 or newer, which includes npm and npx. Then run the demo. It shows sample sessions and needs no Taube setup.
 
 ```sh
 npx @losoft/taube-monitor --demo
@@ -52,7 +52,7 @@ To run `taube-monitor` directly, install it globally.
 npm install --global @losoft/taube-monitor
 ```
 
-If `taube` is on your PATH, the monitor uses it. Otherwise it uses the included Taube CLI, which needs Node.js 22.13 or newer. If the monitor says a journal requires Taube 0.5.0 or later, upgrade the copy on your PATH.
+If `taube` is on your PATH, the monitor uses it. Otherwise it uses the installed Taube dependency. If the monitor says a journal requires Taube 0.5.0 or later, upgrade the copy on your PATH.
 
 ## Tour
 

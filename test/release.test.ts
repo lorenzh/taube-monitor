@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -37,20 +38,23 @@ test("normalizes dev metadata and README while retaining runtime fields and file
   const file = (name: string) => join(root, name);
   try {
     const runtime = {
-      bin: { "taube-monitor": "src/cli.ts" },
-      dependencies: { lib: "1" },
+      bin: { "taube-monitor": "dist/cli.js" },
+      engines: { node: ">=22.13" },
+      dependencies: { "@losoft/taube": "~0.7.0" },
     };
     writeFileSync(
       file("package.json"),
       JSON.stringify({
         ...runtime,
         version: "1.0.0",
-        files: ["src"],
+        files: ["dist/**"],
         packageManager: "bun",
         devDependencies: { lint: "1" },
         scripts: { check: "lint", postinstall: "setup" },
       }),
     );
+    mkdirSync(file("dist"));
+    writeFileSync(file("dist/cli.js"), "#!/usr/bin/env node\n");
     writeFileSync(file("README.md"), "docs");
     writeFileSync(file("LICENSE"), "consumer file");
     normalizePayload(root);
@@ -58,6 +62,9 @@ test("normalizes dev metadata and README while retaining runtime fields and file
       ...runtime,
       scripts: { postinstall: "setup" },
     });
+    expect(readFileSync(file("dist/cli.js"), "utf8")).toBe(
+      "#!/usr/bin/env node\n",
+    );
     expect(existsSync(file("README.md"))).toBe(false);
     expect(readFileSync(file("LICENSE"), "utf8")).toBe("consumer file");
   } finally {

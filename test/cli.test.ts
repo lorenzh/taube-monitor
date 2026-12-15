@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import {
   chmod,
@@ -196,6 +197,8 @@ test("accepts empty input and help, and rejects surplus arguments", () => {
     expect(help.stdout).toContain(
       "Tab and Shift+Tab jump to your next and previous messages",
     );
+    expect(help.stdout).toContain("Requires Node.js 22.13");
+    expect(help.stdout).not.toContain("Bun");
     expect(help.stdout).toContain("or the installed Taube dependency");
     expect(help.stdout).not.toContain("requires taube on PATH");
     expect(help.stdout).not.toContain("LOSOFT_TABE_HOME");
@@ -354,6 +357,10 @@ setInterval(() => {}, 1000);
           canonical: " ",
           legacy: "\t",
         },
+        {
+          args: ["--dispatcher", 'alpha "quoted" & %PATH% | < > ^'],
+          scope: ["--dispatcher", 'alpha "quoted" & %PATH% | < > ^'],
+        },
         { args: ["--monitor"], scope: ["--all"], cliVersion: "0.1.7" },
         {
           args: [],
@@ -470,7 +477,7 @@ setInterval(() => {}, 1000);
   12_000,
 );
 
-test("npm packs a source-only CLI and runs the installed bin", async () => {
+test("local prepack and explicit release builds ship the stamped Node CLI", async () => {
   const dir = await mkdtemp(join(tmpdir(), "taube-monitor-pack-"));
   try {
     const installed = join(dir, "install");
@@ -503,27 +510,107 @@ test("npm packs a source-only CLI and runs the installed bin", async () => {
     await cp(join(root, "src"), join(stage, "src"), { recursive: true });
     for (const file of ["LICENSE", "README.md"])
       await cp(join(root, file), join(stage, file));
+    await cp(join(root, "scripts/build.ts"), join(stage, "scripts/build.ts"));
+    await symlink(
+      join(root, "node_modules"),
+      join(stage, "node_modules"),
+      "junction",
+    );
+    const manifest = await readFile(join(root, "package.json"), "utf8");
+    const packed = async (scripts = false) => {
+      const [result] = JSON.parse(
+        await npm(
+          [
+            "pack",
+            "--json",
+            "--pack-destination",
+            dir,
+            ...(scripts ? [] : ["--ignore-scripts"]),
+          ],
+          stage,
+        ),
+      );
+      return result;
+    };
+    const verify = (
+      filename: string,
+      expected: string,
+      dependency: string,
+      env: NodeJS.ProcessEnv = {},
+    ) =>
+      spawnSync(
+        "node",
+        [
+          join(root, ".github/scripts/verify-archive.mjs"),
+          join(dir, filename),
+          expected,
+          dependency,
+        ],
+        { encoding: "utf8", env: { ...process.env, ...env } },
+      );
+    await writeFile(join(stage, "package.json"), manifest);
+    const missing = await packed();
+    expect(verify(missing.filename, version, "next").stderr).toContain(
+      "Missing bundle",
+    );
+    const local = await packed(true);
+    const checked = verify(local.filename, version, "next");
+    expect(checked.status, checked.stderr).toBe(0);
+    expect(
+      verify(local.filename, version, "next", { INTEGRITY: "sha512-mismatch" })
+        .stderr,
+    ).toContain("Archive integrity mismatch");
+    const head = "a".repeat(40);
+    const prerelease = "1.2.3-next.7";
     await writeFile(
       join(stage, "package.json"),
-      pinTaube(
-        await readFile(join(root, "package.json"), "utf8"),
-        releasedTaube,
-      ),
+      JSON.stringify({
+        ...JSON.parse(manifest),
+        version: prerelease,
+        gitHead: head,
+      }),
     );
-    const [pack] = JSON.parse(
-      await npm(["pack", "--json", "--pack-destination", dir], stage),
-    );
-    const files: string[] = pack.files.map(
-      ({ path }: { path: string }) => path,
-    );
-    expect(files).toContain("LICENSE");
-    expect(files).toContain("package.json");
-    expect(files).toContain("src/cli.ts");
-    expect(files).toContain("src/taube/values.ts");
+    const nightly = await packed(true);
+    const preview = verify(nightly.filename, prerelease, "next", {
+      EXPECTED_HEAD: head,
+      INTEGRITY: nightly.integrity,
+    });
+    expect(preview.status, preview.stderr).toBe(0);
     expect(
-      files.filter((path) => !/^src\/(?:[^/]+\/)*[^/]+\.ts$/.test(path)),
-    ).toEqual(["LICENSE", "README.md", "package.json"]);
-
+      verify(nightly.filename, prerelease, "next", {
+        EXPECTED_HEAD: "b".repeat(40),
+        INTEGRITY: nightly.integrity,
+      }).stderr,
+    ).toContain("Archive commit mismatch");
+    const stamped = "1.2.3";
+    expect(verify(local.filename, stamped, "next").stderr).toContain(
+      "Unexpected release version",
+    );
+    await writeFile(
+      join(stage, "package.json"),
+      JSON.stringify({
+        ...JSON.parse(pinTaube(manifest, releasedTaube)),
+        version: stamped,
+        gitHead: head,
+      }),
+    );
+    const stale = await packed();
+    expect(
+      verify(stale.filename, stamped, `~${releasedTaube}`).stderr,
+    ).toContain("Stale bundle");
+    const build = spawnSync(process.execPath, ["run", "build"], {
+      cwd: stage,
+      encoding: "utf8",
+    });
+    expect(build.status, build.stderr).toBe(0);
+    const pack = await packed();
+    const check = verify(pack.filename, stamped, `~${releasedTaube}`, {
+      EXPECTED_HEAD: head,
+    });
+    expect(check.status, check.stderr).toBe(0);
+    expect(pack.files.map(({ path }: { path: string }) => path).sort()).toEqual(
+      ["LICENSE", "README.md", "dist/cli.js", "package.json"],
+    );
     const fixture = join(dir, "taube-fixture");
     await mkdir(fixture);
     await writeFile(
@@ -552,6 +639,7 @@ if (process.argv[2] === "--version") {
     await npm(
       [
         "install",
+        "--ignore-scripts",
         "--no-audit",
         "--no-fund",
         "--no-package-lock",
@@ -567,7 +655,7 @@ if (process.argv[2] === "--version") {
       process.platform === "win32" ? "taube-monitor.cmd" : "taube-monitor",
     );
     for (const [args, expected] of [
-      [["--version"], `${version}\n`],
+      [["--version"], `${stamped}\n`],
       [["report", "--json"], '{"total":0,'],
     ] as const) {
       const result = Bun.spawnSync([bin, ...args], {
@@ -591,7 +679,6 @@ if (process.argv[2] === "--version") {
       for (const path of [runtimePath, fallbackPath]) {
         await mkdir(path);
         await symlink(node, join(path, "node"));
-        await symlink(process.execPath, join(path, "bun"));
       }
 
       const external = join(runtimePath, "taube");
@@ -611,6 +698,7 @@ setInterval(() => {}, 1000);
       const npmExec = [
         npmBin,
         "exec",
+        "--ignore-scripts",
         "--yes",
         "--offline",
         "--cache",
@@ -623,6 +711,12 @@ setInterval(() => {}, 1000);
         "taube-monitor",
       ];
       const cases = [
+        {
+          argv: [...npmExec, "--demo"],
+          path: fallbackPath,
+          home: join(dir, ".taube"),
+          expected: "review-parser",
+        },
         {
           argv: [bin],
           path: fallbackPath,
@@ -660,7 +754,7 @@ setInterval(() => {}, 1000);
             rows: 24,
             data(terminal, bytes) {
               output += decoder.decode(bytes, { stream: true });
-              if (!ready && output.includes("Live · all dispatchers")) {
+              if (!ready && output.includes(expected)) {
                 ready = true;
                 terminal.write("q");
               }

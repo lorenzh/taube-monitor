@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { createReadStream } from "node:fs";
 import { version } from "../package.json";
 import {
@@ -160,7 +160,9 @@ async function monitor(args: string[], usage: string) {
     throw new CliError("Monitor requires a terminal on stdin and stdout.");
   }
   const { runMonitor } = await import("./monitor.ts");
-  process.exitCode = await runMonitor(scope, document, preset);
+  const result = await runMonitor(scope, document, preset);
+  if (result.failure) console.error(result.failure);
+  process.exitCode = result.code;
 }
 
 async function report(args: string[]) {
@@ -197,12 +199,15 @@ const monitorMode =
 async function main() {
   if (isHelp(args)) {
     console.log(
-      `${monitorHelp}\n\n${reportHelp}\n\nRequires Bun on PATH. Live monitoring uses an existing taube on PATH or the installed Taube dependency. The dependency requires Node.js 22.13 or newer.\nOther options: --help, -h, --version`,
+      `${monitorHelp}\n\n${reportHelp}\n\nRequires Node.js 22.13 or newer. Live monitoring uses an existing taube on PATH or the installed Taube dependency.\nOther options: --help, -h, --version`,
     );
   } else if (args.length === 1 && first === "--version") {
     console.log(version);
   } else if (first === "--monitor") {
-    await monitor(args.slice(1), `Usage: bun run monitor ${monitorOptions}`);
+    await monitor(
+      args.slice(1),
+      `Usage: taube-monitor --monitor ${monitorOptions}`,
+    );
   } else if (monitorMode) {
     await monitor(args, monitorUsage);
   } else {

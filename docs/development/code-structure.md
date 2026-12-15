@@ -17,7 +17,7 @@ the start. Code written before them moves over step by step (see
 
 ## Folders
 
-`src/cli.ts` stays directly in `src/`: it is the `taube-monitor` bin. Every
+`src/cli.ts` stays directly in `src/`: it builds into the `taube-monitor` bin at `dist/cli.js`. Every
 new module goes into one of these folders:
 
 | Folder | Owns | May import from |

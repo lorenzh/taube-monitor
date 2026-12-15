@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { taubeCommand } from "../src/taube-cli.ts";
+import { resolveTaube } from "../src/taube/resolve.ts";
 
 const unidentified = "set TAUBE_DISPATCHER";
 const asForeign = "needs --force";
@@ -38,7 +38,13 @@ async function interruptAnswer(caller: Record<string, string>, owner: string) {
     status: "running",
   };
   try {
-    const surfaces = taubeCommand(["surfaces", "--caller"], process.env);
+    const target = resolveTaube(process.env);
+    const surfaces = [
+      target.executable,
+      ...target.argvPrefix,
+      "surfaces",
+      "--caller",
+    ];
     await writeFile(
       join(root, "taube"),
       `#!${process.execPath}

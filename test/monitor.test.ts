@@ -51,7 +51,7 @@ test("rejects conflicting scopes and missing dispatcher IDs without echoing argu
     expect(result.exitCode).toBe(1);
     expect(result.stdout.toString()).toBe("");
     expect(result.stderr.toString()).toBe(
-      "Usage: bun run monitor [--dispatcher ID | --mine | --demo] [--preset NAME]\n",
+      "Usage: taube-monitor --monitor [--dispatcher ID | --mine | --demo] [--preset NAME]\n",
     );
   }
 });

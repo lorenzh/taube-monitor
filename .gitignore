@@ -4,3 +4,4 @@ coverage/
 plugins/*/.claude-plugin/types/
 plugins/*/tsconfig.json
 .worktrees/
+/dist/
