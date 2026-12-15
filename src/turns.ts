@@ -10,6 +10,7 @@ import type { Loose, MonitorSession, Session } from "./state/session.ts";
 import { inspectedRuns } from "./state/session-lineage.ts";
 import { spawnResolvedTaube } from "./taube/process.ts";
 import { resolveTaube } from "./taube/resolve.ts";
+import { createTurnDeltaReader } from "./taube/turn-deltas.ts";
 import { isObject, isSessionStatus } from "./taube/values.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
@@ -89,6 +90,19 @@ export type Turn = Pick<
     interruptedBy?: InterruptedBy;
     events?: TurnEvent[];
   };
+
+// Check the fields read from Taube before normalizeEvents drops additive kinds.
+export type UnfilteredTurnEvent =
+  | TurnEvent
+  | Exclude<WireEvent, { type: TurnEvent["type"] }>;
+export type TurnsInput = {
+  host?: string;
+  sessionId: string;
+  available: boolean;
+  turns: (Omit<Turn, "events"> & { events?: UnfilteredTurnEvent[] })[];
+  runEvents?: UnfilteredTurnEvent[];
+  messages?: Delivery[];
+};
 
 export type Transcript = { sessionId: string } & (
   | {
@@ -231,11 +245,10 @@ function isDelivery(value: unknown): value is Delivery {
 }
 
 function parseSnapshot(
-  line: string,
+  value: unknown,
   sessionId: string,
   host?: string,
 ): Transcript {
-  const value: unknown = JSON.parse(line);
   if (
     !isObject(value) ||
     !matchesHost(value.host, host) ||
@@ -354,6 +367,7 @@ async function readSnapshots(
 ) {
   let received = false;
   let oldCli = false;
+  const deltas = createTurnDeltaReader(host);
   try {
     for await (const line of snapshotLines(stdout)) {
       if (signal.aborted) break;
@@ -362,7 +376,10 @@ async function readSnapshots(
         oldCli = true;
         break;
       }
-      publish(parseSnapshot(line, sessionId, host));
+      const record: unknown = JSON.parse(line);
+      const snapshot = deltas.read(record);
+      if (snapshot === undefined) continue;
+      publish(parseSnapshot(snapshot, sessionId, host));
       received = true;
     }
   } catch {

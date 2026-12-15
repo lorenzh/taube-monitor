@@ -125,6 +125,135 @@ const turnRecord = (status: string, number = 1) => ({
   response: "Sample answer",
 });
 
+const at = "2026-01-01T10:00:00.000Z";
+const text = (value: string) => ({ type: "text" as const, at, text: value });
+const question = {
+  type: "question_asked",
+  at,
+  questionId: "q",
+  prompt: "Continue?",
+};
+const answer = {
+  type: "question_answered",
+  at,
+  questionId: "q",
+  answer: "Yes",
+};
+const progress = { type: "progress", at, message: "Checking fixtures" };
+const future = { type: "future_event", detail: "No timestamp required" };
+const opening = {
+  sessionId: "sample-1",
+  available: true,
+  runEvents: [text("Preparing"), future, progress],
+  turns: [
+    {
+      ...turnRecord("running"),
+      response: "Working",
+      events: [text("Working"), question],
+    },
+  ],
+};
+const final = {
+  ...opening,
+  runEvents: [...opening.runEvents, text("Ready")],
+  turns: [
+    {
+      ...opening.turns[0],
+      status: "completed",
+      finishedAt: at,
+      stopReason: "end_turn",
+      response: "Working\n\nFinal reply",
+      events: [...opening.turns[0].events, answer, future, text("Final reply")],
+    },
+  ],
+};
+
+const lifecycleFixture = {
+  snapshots: [opening, final],
+  deltas: [
+    { ...opening, type: "snapshot" },
+    { type: "event", turn: null, index: 3, event: text("Ready") },
+    { type: "event", turn: 1, index: 2, event: answer },
+    { type: "event", turn: 1, index: 3, event: future },
+    { type: "future_delta" },
+    {
+      type: "text",
+      turn: 1,
+      index: 4,
+      at,
+      append: "Final ",
+      responseAppend: "\n\nFinal ",
+    },
+    {
+      type: "text",
+      turn: 1,
+      index: 4,
+      append: "reply",
+      responseAppend: "reply",
+    },
+    {
+      type: "turn_end",
+      turn: 1,
+      status: "completed",
+      finishedAt: at,
+      stopReason: "end_turn",
+      finalResponse: "Final reply",
+    },
+  ].map((record, seq) => ({ ...record, seq })),
+};
+
+test.each(Object.entries(lifecycleFixture))(
+  "turn reader keeps known events after additive lifecycle records in %s",
+  async (_format, records) => {
+    const data = records.map((record) => JSON.stringify(record)).join("\n");
+    const views: (Transcript | undefined)[] = [];
+    const turnReader = createTurnReader(
+      { kind: "mine" },
+      () => views.push(turnReader.view),
+      () =>
+        Bun.spawn(
+          [
+            process.execPath,
+            "-e",
+            `process.stdout.write(${JSON.stringify(data)})`,
+          ],
+          { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+        ),
+    );
+    try {
+      turnReader.inspect({
+        ...sessionRecord("running"),
+        acpSessionId: "sample-acp",
+      });
+      const end = Date.now() + 3000;
+      while (true) {
+        const view = turnReader.view;
+        if (view?.kind === "ready" && view.turns[0]?.status === "completed")
+          break;
+        if (view?.kind === "error" || Date.now() >= end)
+          throw new Error(`Turns fixture ended in ${view?.kind}`);
+        await Bun.sleep(5);
+      }
+      expect(views[0]).toEqual({
+        kind: "ready",
+        sessionId: opening.sessionId,
+        runEvents: [text("Preparing")],
+        turns: [{ ...opening.turns[0], events: [text("Working")] }],
+      });
+      expect(turnReader.view).toEqual({
+        kind: "ready",
+        sessionId: final.sessionId,
+        runEvents: [text("Preparing"), text("Ready")],
+        turns: [
+          { ...final.turns[0], events: [text("Working"), text("Final reply")] },
+        ],
+      });
+    } finally {
+      await turnReader.close();
+    }
+  },
+);
+
 describe("unknown status", () => {
   test.each(statuses)(
     "sessions with status %p are shown by both readers",
