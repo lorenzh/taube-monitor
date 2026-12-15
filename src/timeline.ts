@@ -23,6 +23,7 @@ export type Permission = Extract<TurnEvent, { type: "permission" }>;
 export type TimelineItem = {
   key: string;
   start: number;
+  // The first row after the item.
   end: number;
   message: boolean;
   expandable: boolean;

@@ -213,6 +213,7 @@ test("restores deleted anchors using the nearest preceding or following item", (
       true,
     ),
   ).toBe(9);
+  expect(restoreTimelineRow(previous, [item("a", 8, 9)], 10, true)).toBe(8);
   expect(restoreTimelineRow(previous, [item("c", 11, 25)], 10, true)).toBe(17);
   expect(restoreTimelineRow(previous, [item("d", 3, 10)], 10, true)).toBe(3);
   expect(restoreTimelineRow(previous, [], 10, true)).toBeUndefined();

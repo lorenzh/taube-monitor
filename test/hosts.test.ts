@@ -104,9 +104,16 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
     });
     await tick();
     expect(new Set(sources.rows().map((s) => s.id)).size).toBe(3);
+    const workerEpoch = sources.generation("worker");
+    const localEpoch = sources.generation();
+    expect(workerEpoch).toBe(0);
+    expect(selection.frame("worker")?.epoch).toBe(workerEpoch);
     writers.get("worker")?.close();
     await tick();
     expect(sources.fresh("worker")).toBe(false);
+    const staleEpoch = sources.generation("worker");
+    expect(staleEpoch).toBeGreaterThan(workerEpoch);
+    expect(selection.frame("worker")).toBeUndefined();
     expect(sources.rows()).toHaveLength(3);
     emit("local", {
       type: "status",
@@ -122,6 +129,9 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
     emit("worker", { type: "snapshot", sessions: [named] });
     await tick();
     expect(sources.fresh("worker")).toBe(true);
+    expect(sources.generation("worker")).toBe(staleEpoch);
+    expect(selection.frame("worker")?.epoch).toBe(staleEpoch);
+    expect(sources.generation()).toBe(localEpoch);
     expect(sources.rows().map((s) => s.status)).toEqual([
       "completed",
       "running",
