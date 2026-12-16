@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, expectTypeOf, test } from "bun:test";
 import { createDashboard } from "../src/dashboard.ts";
 import { applyEvent, readEvents } from "../src/events.ts";
 import { monitorKey, projectSession, sampleEvents } from "../src/monitor.ts";
@@ -14,7 +14,8 @@ import {
   worktreeRows,
 } from "../src/session-presentation.ts";
 import { createSettingsEditor } from "../src/settings-editor.ts";
-import type { MonitorSession } from "../src/state/session.ts";
+import type { MonitorSession, MonitorWorktree } from "../src/state/session.ts";
+import type { RepositoryWatchFields } from "../src/taube/repository-delivery.ts";
 
 const active = {
   id: "sample-parser",
@@ -213,7 +214,48 @@ const delivery = {
   uncommitted: null,
   updatedAt: "2026-01-02T03:04:05.000Z",
   partial: false,
-};
+} satisfies RepositoryWatchFields["delivery"];
+
+test("the public watch fields project to a separate Monitor worktree", () => {
+  expectTypeOf<RepositoryWatchFields["repository"]>().toHaveProperty("url");
+  expectTypeOf<NonNullable<MonitorWorktree["repository"]>>().not.toHaveProperty(
+    "url",
+  );
+  expectTypeOf<NonNullable<MonitorWorktree["delivery"]>>().not.toHaveProperty(
+    "binding",
+  );
+  expectTypeOf<MonitorWorktree>().not.toHaveProperty("notes");
+  expectTypeOf<MonitorWorktree>().not.toHaveProperty("pushCheck");
+
+  const repository = {
+    id: "sample-catalog",
+    source: "url",
+    url: "https://private.example/catalog.git",
+    sourceDirty: false,
+  } satisfies RepositoryWatchFields["repository"];
+  const session = projectSession(active, {
+    worktree: {
+      ...worktree,
+      repository,
+      delivery: {
+        ...delivery,
+        oid: pinnedOid,
+        binding: "sample-private-binding",
+      },
+      notes: ["sample-private-note"],
+      pushCheck: "dry_run_passed",
+    },
+  });
+  expect(session.worktree?.repository).toEqual({
+    id: repository.id,
+    source: repository.source,
+    sourceDirty: false,
+  });
+  expect(session.worktree?.delivery?.oid).toBe(pinnedOid);
+  expect(session.worktree?.delivery).not.toHaveProperty("binding");
+  expect(session.worktree).not.toHaveProperty("notes");
+  expect(session.worktree).not.toHaveProperty("pushCheck");
+});
 
 test("open session details follow repository delivery on the watch stream", async () => {
   const tree = {
