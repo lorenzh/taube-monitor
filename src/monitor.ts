@@ -50,6 +50,11 @@ import type {
   WorktreeChanges,
 } from "./state/session.ts";
 import { spawnResolvedTaube } from "./taube/process.ts";
+import {
+  recordedDelivery,
+  recordedRepository,
+  recordedRepositoryFailure,
+} from "./taube/repository-delivery.ts";
 import { resolveTaube } from "./taube/resolve.ts";
 import type { SourceNotice } from "./taube/source-frames.ts";
 import { isObject } from "./taube/values.ts";
@@ -138,6 +143,8 @@ function recordedWorktree(value: unknown): MonitorSession["worktree"] {
     changesSeq === undefined
   )
     return;
+  const repository = recordedRepository(value.repository);
+  const delivery = recordedDelivery(value.delivery);
   return {
     path,
     branch,
@@ -148,6 +155,8 @@ function recordedWorktree(value: unknown): MonitorSession["worktree"] {
     changesSeq,
     changes: worktreeChanges(value.changes),
     changesError: terminalText(value.changesError),
+    ...(repository && { repository }),
+    ...(delivery && { delivery }),
   };
 }
 
@@ -248,6 +257,7 @@ export function projectSession(
     caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
     worktree: recordedWorktree(record.worktree),
+    repositoryFailureCode: recordedRepositoryFailure(record.failure),
     sessionMode: recordedSessionMode(record.sessionMode),
     permissionMode: terminalText(record.permissionMode),
     permissionPending: record.permissionPending === true ? true : undefined,

@@ -3,8 +3,8 @@ import type {
   ContextWindow,
   SessionRecord,
   Group as WireGroup,
+  Worktree as WireWorktree,
   WorktreeChanges as WireWorktreeChanges,
-  Worktree,
 } from "@losoft/taube/contract";
 
 // The monitor also reads streams of Taube CLIs older and newer than the
@@ -25,6 +25,40 @@ export type WorktreeChanges = WireWorktreeChanges;
 
 export type GroupMembership = WireGroup;
 
+export type RepositoryProvenance = {
+  id?: string;
+  source?: string;
+  sourceDirty?: boolean;
+};
+
+export type RepositoryDelivery = {
+  mode?: string;
+  status?: string;
+  ref?: string;
+  oid?: string;
+  headOid?: string;
+  uncommitted?: number;
+  updatedAt?: string;
+  partial?: boolean;
+  errorCode?: string;
+};
+
+export type MonitorWorktree = Pick<
+  WireWorktree,
+  | "path"
+  | "branch"
+  | "base"
+  | "baseRef"
+  | "dirtyAtStart"
+  | "rootSessionId"
+  | "changes"
+  | "changesSeq"
+  | "changesError"
+> & {
+  repository?: RepositoryProvenance;
+  delivery?: RepositoryDelivery;
+};
+
 export type MonitorSession = Session & {
   // Live watches use (host, rawId) as id; CLI commands and details use rawId.
   rawId?: string;
@@ -44,7 +78,8 @@ export type MonitorSession = Session & {
     | { host: string; conversationId: string; source?: string }
     | { host?: undefined; conversationId?: undefined; source: "unknown" };
   cwd?: string;
-  worktree?: Worktree;
+  worktree?: MonitorWorktree;
+  repositoryFailureCode?: string;
   sessionMode?: SessionRecord["sessionMode"];
   // The effective Taube permission mode of this run, such as caller or deny.
   permissionMode?: string;
