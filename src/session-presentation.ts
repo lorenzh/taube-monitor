@@ -117,3 +117,31 @@ export function worktreeRows(session: MonitorSession): DetailField[] {
   if (tree.dirtyAtStart) rows.push(["", "Started with uncommitted changes"]);
   return rows;
 }
+
+export function repositoryRows(session: MonitorSession): DetailField[] {
+  const { repository, delivery } = session.worktree ?? {};
+  const failure = session.repositoryFailureCode;
+  const source = repository?.source === "url" ? "URL" : repository?.source;
+  const provenance = [
+    source,
+    repository?.id,
+    repository?.sourceDirty ? "dirty source" : undefined,
+  ].filter(Boolean);
+  const status = [
+    delivery?.status,
+    delivery?.mode && `(${delivery.mode})`,
+  ].filter(Boolean);
+  const rows: DetailField[] = [
+    ["Repository", provenance.join(" · ") || undefined],
+    ["Delivery", status.join(" ") || undefined],
+    ["Result", delivery?.partial ? "Partial" : undefined],
+    ["Result ref", delivery?.ref],
+    ["Pinned OID", delivery?.oid],
+    ["Head OID", delivery?.headOid],
+    ["Uncommitted", delivery?.uncommitted],
+    ["Updated", delivery?.updatedAt],
+    ["Delivery error", delivery?.errorCode],
+    ["Dispatch error", failure === delivery?.errorCode ? undefined : failure],
+  ];
+  return rows.filter(([, value]) => value !== undefined);
+}

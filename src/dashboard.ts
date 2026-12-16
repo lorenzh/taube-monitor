@@ -29,6 +29,7 @@ import {
   duration,
   elapsed,
   queuedCell,
+  repositoryRows,
   transcriptText,
   worktreeLabel,
   worktreeLocation,
@@ -1239,6 +1240,7 @@ function detailMetadata(
           ),
         ];
   const worktree = worktreeRows(session);
+  const repository = repositoryRows(session);
   const directoryLabelWidth = width >= 32 ? 14 : 0;
   return [
     ...contextSummary(session.contextWindow, width),
@@ -1252,6 +1254,17 @@ function detailMetadata(
     ),
     ...(worktree.length
       ? ["", ...detailGroup("Worktree", worktree, width, directoryLabelWidth)]
+      : []),
+    ...(repository.length
+      ? [
+          "",
+          ...detailGroup(
+            "Repository delivery",
+            repository,
+            width,
+            directoryLabelWidth,
+          ),
+        ]
       : []),
     "",
     ...detailRunFields(session, width, now, timestamps, today),

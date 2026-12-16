@@ -25,6 +25,24 @@ export type WorktreeChanges = WireWorktreeChanges;
 
 export type GroupMembership = WireGroup;
 
+export type RepositoryProvenance = {
+  id?: string;
+  source?: string;
+  sourceDirty?: boolean;
+};
+
+export type RepositoryDelivery = {
+  mode?: string;
+  status?: string;
+  ref?: string;
+  oid?: string;
+  headOid?: string;
+  uncommitted?: number;
+  updatedAt?: string;
+  partial?: boolean;
+  errorCode?: string;
+};
+
 export type MonitorSession = Session & {
   // Live watches use (host, rawId) as id; CLI commands and details use rawId.
   rawId?: string;
@@ -44,7 +62,11 @@ export type MonitorSession = Session & {
     | { host: string; conversationId: string; source?: string }
     | { host?: undefined; conversationId?: undefined; source: "unknown" };
   cwd?: string;
-  worktree?: Worktree;
+  worktree?: Worktree & {
+    repository?: RepositoryProvenance;
+    delivery?: RepositoryDelivery;
+  };
+  repositoryFailureCode?: string;
   sessionMode?: SessionRecord["sessionMode"];
   // The effective Taube permission mode of this run, such as caller or deny.
   permissionMode?: string;

@@ -201,6 +201,144 @@ test("optional records render muted sample errors, unknown counts and session mo
   expect(frame(ui, [unknown])).toMatch(/Session mode +Requested — · Applied —/);
 });
 
+const pinnedOid = "a".repeat(40);
+const headOid = "b".repeat(40);
+const delivery = {
+  mode: "push",
+  status: "pending",
+  ref: "refs/heads/taube/parser-branch",
+  oid: null,
+  headOid: null,
+  errorCode: null,
+  uncommitted: null,
+  updatedAt: "2026-01-02T03:04:05.000Z",
+  partial: false,
+};
+
+test("open session details follow repository delivery on the watch stream", async () => {
+  const tree = {
+    ...worktree,
+    repository: {
+      id: "sample-catalog",
+      source: "url",
+      url: "https://sample-user:sample-secret@private.example/catalog.git",
+    },
+  };
+  const events = [
+    { type: "snapshot", sessions: [{ ...active, worktree }] },
+    { type: "status", session: { ...active, worktree: { ...tree, delivery } } },
+    {
+      type: "status",
+      session: {
+        ...active,
+        status: "completed",
+        worktree: {
+          ...tree,
+          delivery: {
+            ...delivery,
+            status: "pushed",
+            oid: pinnedOid,
+            uncommitted: 0,
+          },
+        },
+      },
+    },
+    {
+      type: "status",
+      session: {
+        ...active,
+        status: "completed",
+        worktree: {
+          ...tree,
+          delivery: {
+            ...delivery,
+            status: "failed",
+            oid: pinnedOid,
+            headOid,
+            partial: true,
+            uncommitted: 2,
+            errorCode: "repo_push_rejected",
+            binding: "sample-private-binding",
+          },
+        },
+        failure: {
+          code: "repo_push_rejected",
+          fix: { argv: ["git", "push", tree.repository.url], runOn: "host" },
+        },
+      },
+    },
+  ];
+  const frames: string[] = [];
+  const sessions = new Map<string, MonitorSession>();
+  const ui = createDashboard();
+  async function* lines() {
+    for (const event of events) yield Buffer.from(`${JSON.stringify(event)}\n`);
+  }
+  for await (const event of readEvents(lines(), projectSession)) {
+    applyEvent(sessions, event);
+    const current = [...sessions.values()];
+    if (event.type === "snapshot") {
+      frame(ui, current);
+      ui.key("right");
+    }
+    frames.push(frame(ui, current));
+  }
+  const [old, pending, pushed, failed] = frames;
+  expect(old).toMatch(/Worktree[\s\S]*Changes/);
+  expect(old).not.toContain("Repository delivery");
+  expect(pending).toContain("URL · sample-catalog");
+  expect(pending).toMatch(/Delivery +pending \(push\)/);
+  expect(pending).not.toContain("Pinned OID");
+  expect(pushed).toMatch(/Delivery +pushed \(push\)/);
+  expect(pushed).toContain(pinnedOid);
+  expect(pushed).toMatch(/Uncommitted +0/);
+  expect(failed).toMatch(/Status +completed/);
+  expect(failed).toMatch(/Delivery +failed \(push\)/);
+  expect(failed).toMatch(/Result +Partial/);
+  expect(failed).toMatch(/Result ref +refs\/heads\/taube\/parser-branch/);
+  expect(failed).toContain(pinnedOid);
+  expect(failed).toContain(headOid);
+  expect(failed).toMatch(/Delivery error +repo_push_rejected/);
+  expect(failed).not.toContain("Dispatch error");
+  expect(
+    [...frames, JSON.stringify([...sessions.values()])].join("\n"),
+  ).not.toMatch(/private\.example|sample-secret|sample-private-binding|"fix"/);
+});
+
+test("incomplete and future repository fields preserve normal details", () => {
+  const session = projectSession(active, {
+    worktree: {
+      ...worktree,
+      repository: { source: "local", sourceDirty: true },
+      delivery: {
+        status: "archived",
+        mode: "future",
+        ref: "ssh://private.example/repo",
+      },
+    },
+    failure: { code: "repo_result_pin_failed", fix: null },
+  });
+  const ui = createDashboard();
+  frame(ui, [session]);
+  ui.key("right");
+  const output = frame(ui, [session], 40);
+  expect(output).toMatch(/Branch[\s\S]*Changes/);
+  expect(output).toContain("local · dirty source");
+  expect(output).toContain("archived (future)");
+  expect(output).toMatch(/Dispatch error[^\n]*\n│ repo_result_pin_failed/);
+  expect(output).not.toMatch(/private\.example|Result ref|Pinned OID/);
+  expect(output.split("\n").every((line) => Bun.stringWidth(line) === 40)).toBe(
+    true,
+  );
+
+  const preflight = projectSession(legacy, {
+    failure: { code: "repo_url_has_credentials", fix: null },
+  });
+  expect(frame(ui, [{ ...preflight, id: active.id }])).toContain(
+    "repo_url_has_credentials",
+  );
+});
+
 test("demo watch samples update open details while the list display stays stable", async () => {
   const abort = new AbortController();
   const events = readEvents(sampleEvents(abort.signal), projectSession, {
