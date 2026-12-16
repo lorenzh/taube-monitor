@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.1
+
+<!-- release-pr patch 20dd4f62690436d7cad7c370fee78ac016562510 bb8ad6df7aebbbe1653a0a16e19100eff25ee524 -->
+
+## Features
+
+- **details** · show repository provenance and result delivery \(#164\) (20dd4f62)
+
+## Bug fixes
+
+- run with Node.js without Bun \(#161\) (cd93805b)
+- **turns** · accept additive lifecycle events at the stream boundary \(#162\) (0b3e3471)
+- **details** · keep the scroll position when a follow-up run starts \(#163\) (802c6bad)
+
+## Refactoring
+
+- **state** · extract session ordering, grouping and lineage \(#160\) (9e9e88fd)
+
 ## 0.10.0
 
 <!-- release-pr minor c246666fac864b69af546d4de5b908fcfe4be258 959e0fccf2b94c381373be3aad727dbd53446ea3 -->
