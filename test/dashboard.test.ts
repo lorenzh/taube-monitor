@@ -413,6 +413,38 @@ test("shows context for group members and a dash for the group summary", () => {
   expect(draw()).not.toContain("80%");
 });
 
+test("shows adapter cost in the context header and keeps list output identical", () => {
+  const contextWindow = { used: 45606, size: 1000000 };
+  const running = projectSession(active, {
+    ...active,
+    contextWindow: {
+      ...contextWindow,
+      cost: { amount: 0.00421, currency: "uSd" },
+    },
+  });
+  for (const width of [32, 124]) {
+    const ui = screen();
+    const list = ui.draw([running], width, 30);
+    const withoutCost = { ...running, contextWindow };
+    expect(list).toBe(ui.draw([withoutCost], width, 30));
+    ui.key("right");
+    ui.draw([running], width, 30);
+    ui.key("home");
+    const detail = ui.draw([running], width, 30);
+    expect(detail.replace(/[│\s]+/gu, " ")).toMatch(/tokens · 0\.00421 uSd/);
+    expect(
+      detail.split("\n").every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+    for (const cost of [undefined, { amount: -1, currency: "uSd" }]) {
+      const without = projectSession(active, {
+        ...active,
+        contextWindow: { ...contextWindow, cost },
+      });
+      expect(ui.draw([without], width, 30)).not.toContain("uSd");
+    }
+  }
+});
+
 test("colors context at the usage thresholds and gives focus precedence", () => {
   const original = process.env.NO_COLOR;
   try {

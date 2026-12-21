@@ -919,7 +919,8 @@ function contextSummary(
   if (!context) return wrapText("Context  —", width);
   const { percent, count, tone, gauge } = contextValues(context);
   const label = "Context  ";
-  const tokens = `${count} tokens`;
+  const cost = context.cost;
+  const tokens = `${count} tokens${cost ? ` · ${cost.amount} ${cost.currency}` : ""}`;
   const available = width - widthOf(label + percent + tokens) - 4;
   if (available < 8) {
     return wrapText(`${label}${percent}  ${tokens}`, width).map((line) =>
