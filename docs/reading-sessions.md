@@ -86,6 +86,9 @@ see its session, worktree, active tool and last message. Context usage is the
 number of tokens currently in the context window. The tool count includes the
 calls observed in the turn records. Missing values appear as `—`.
 Options shows the requested and applied session modes when Taube records them.
+Overview totals adapter-reported costs by unit across all group members,
+including members outside the visible rows. Each member contributes its
+current run once. Totals are marked partial when some members lack a report.
 
 Press `t` for **Compare**. Each started member has a column with its last
 answer. Use Shift+Left and Shift+Right to select a column and the up and down
@@ -178,6 +181,9 @@ the model that the adapter confirmed. If those values differ, the details also
 show **Confirmed**. If the harness reports context usage, the top of the
 details shows the percentage and exact token counts. A slim gauge appears
 alongside them when space permits.
+When the adapter reports a cost, the context line also shows the amount and
+its original unit. The list status marks these sessions with `¤` (`+` in
+ASCII locales). Older records without a cost report have no cost display.
 
 ![Session details showing the timestamped conversation and tool group](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 

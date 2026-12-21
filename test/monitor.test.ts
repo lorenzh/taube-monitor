@@ -347,9 +347,49 @@ test("projects reported context occupancy and preserves unknown or zero usage", 
     { used: 3, size: 0 },
     { used: -1, size: 10 },
     { used: 0.1, size: 100 },
+    { used: Number.MAX_SAFE_INTEGER + 1, size: 100 },
+    { used: 0, size: Number.MAX_SAFE_INTEGER + 1 },
   ]) {
     expect(
       projectSession(session, { contextWindow }).contextWindow,
     ).toBeUndefined();
   }
+});
+
+test("validates cost independently for each context snapshot", () => {
+  const session = { id: "sample-cost", target: "test", status: "running" };
+  const snapshot = (cost: unknown, used = 10) =>
+    projectSession(session, { contextWindow: { used, size: 100, cost } })
+      .contextWindow;
+  for (const cost of [
+    { amount: 0.421, currency: "USD" },
+    { amount: 0, currency: "Crédits_1.-" },
+    { amount: 1, currency: "x".repeat(16) },
+  ]) {
+    expect(snapshot(cost)).toEqual({ used: 10, size: 100, cost });
+  }
+  for (const cost of [
+    undefined,
+    null,
+    [],
+    {},
+    ...[-1, NaN, Infinity, -Infinity, "1"].map((amount) => ({
+      amount,
+      currency: "USD",
+    })),
+    ...[
+      "",
+      " ",
+      " USD",
+      "USD ",
+      "USD\n",
+      "US\x1bD",
+      "US$",
+      "x".repeat(17),
+      3,
+    ].map((currency) => ({ amount: 1, currency })),
+  ]) {
+    expect(snapshot(cost)).toEqual({ used: 10, size: 100 });
+  }
+  expect(snapshot({ amount: 1, currency: "USD" }, -1)).toBeUndefined();
 });

@@ -46,6 +46,7 @@ import {
 import { createSettingsEditor } from "./settings-editor.ts";
 import type {
   MonitorSession,
+  ReportedCost,
   Session,
   WorktreeChanges,
 } from "./state/session.ts";
@@ -201,6 +202,20 @@ function selectionText(value: unknown) {
   return clean(terminalText(value) ?? "").trim() || undefined;
 }
 
+function reportedCost(value: unknown): ReportedCost | undefined {
+  if (!isObject(value)) return;
+  const { amount, currency } = value;
+  if (
+    typeof amount === "number" &&
+    Number.isFinite(amount) &&
+    amount >= 0 &&
+    typeof currency === "string" &&
+    currency === currency.trim() &&
+    /^[\p{L}\p{N} ._-]{1,16}$/u.test(currency)
+  )
+    return { amount, currency };
+}
+
 function contextWindow(value: unknown): MonitorSession["contextWindow"] {
   if (!isObject(value)) return;
   const { used, size } = value;
@@ -211,8 +226,10 @@ function contextWindow(value: unknown): MonitorSession["contextWindow"] {
     typeof size === "number" &&
     Number.isSafeInteger(size) &&
     size > 0
-  )
-    return { used, size };
+  ) {
+    const cost = reportedCost(value.cost);
+    return cost ? { used, size, cost } : { used, size };
+  }
 }
 
 function recordedCaller(value: unknown): MonitorSession["caller"] {

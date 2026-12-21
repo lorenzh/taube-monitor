@@ -21,6 +21,18 @@ export type ListEntry =
   | { kind: "session"; session: MonitorSession }
   | { kind: "group"; group: GroupEntry };
 
+export function groupCosts({ members, size }: GroupEntry) {
+  const totals = new Map<string, number>();
+  let reported = 0;
+  for (const { contextWindow } of members) {
+    if (!contextWindow?.cost) continue;
+    const { amount, currency } = contextWindow.cost;
+    totals.set(currency, (totals.get(currency) ?? 0) + amount);
+    reported++;
+  }
+  return { totals, partial: reported < size };
+}
+
 // Taube names a group within its dispatcher, so the host and dispatcher join the key.
 function groupKey({ group, host, dispatcher }: MonitorSession) {
   if (group)
