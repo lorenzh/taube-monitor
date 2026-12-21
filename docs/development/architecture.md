@@ -39,6 +39,7 @@ reads Taube's session records from disk.
 | `src/taube/workflows.ts` | Reads local workflow summaries and submits confirmed stops. |
 | `src/state/workflows.ts` | Workflow projections and sample runs for the demo. |
 | `src/state/workflow-detail.ts` | Stores execution paths, selection, folds and the active workflow view. |
+| `src/state/workflow-sessions.ts` | Resolves sessions in execution order and attributes prompts to steps and schema corrections. |
 | `src/state/workflow-demo.ts` | Creates sample rounds, spread elements and a nested workflow. |
 | `src/taube/workflow-detail.ts` | Owns one scoped detail stream and loads bounded values on demand. |
 | `src/taube/workflow-projection.ts` | Projects the public tree and journal replay into execution rows. |

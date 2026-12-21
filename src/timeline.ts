@@ -3,6 +3,7 @@ import {
   interruptSign,
   redirectLinks,
 } from "./interrupt-display.ts";
+import type { WorkflowContext } from "./state/workflow-sessions.ts";
 import {
   clean,
   clip,
@@ -29,6 +30,7 @@ export type TimelineItem = {
   expandable: boolean;
   // A permission block opens a read-only dialog instead of expanding.
   permission?: Permission;
+  workflowPath?: string;
 };
 
 function duration(ms: number) {
@@ -134,6 +136,7 @@ export function timelineLayout(
     startedAt?: string;
     finishedAt?: string;
     group?: unknown;
+    workflowContext?: WorkflowContext;
   },
 ) {
   const rows: string[] = [];
@@ -387,13 +390,21 @@ export function timelineLayout(
       event.type === "selection" &&
       Date.parse(event.at) < Date.parse(turn.startedAt);
     events(`${base}/before`, list.filter(early), false);
+    const workflow =
+      session.workflowContext?.prompts.get(runId)?.[
+        (turn.sourceTurnNumber ?? turn.number) - 1
+      ];
     prompt(
       `${base}/prompt`,
       turn.startedAt,
       turn.prompt,
       undefined,
-      promptNote(turn),
+      workflow
+        ? clean(workflow.path) +
+            (workflow.correction ? " · schema correction" : "")
+        : promptNote(turn),
     );
+    if (workflow) items[items.length - 1].workflowPath = workflow.path;
     brief = false;
     turnOutput(
       base,

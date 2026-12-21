@@ -90,8 +90,12 @@ export class WorkflowDetail {
 
   follow() {
     if (this.manual) {
+      if (!this.steps.size) return;
       // A template can disappear when its first execution arrives.
-      if (this.visible().some((s) => s.path === this.selected)) return;
+      if (this.visible(true).some((s) => s.path === this.selected)) {
+        this.reveal(this.steps.get(this.selected ?? ""));
+        return;
+      }
       this.manual = false;
     }
     const { currentStep, failedPath, status } = this.run;
@@ -102,9 +106,13 @@ export class WorkflowDetail {
       status === "failed"
         ? (failedPath ?? failed?.path)
         : (currentStep ?? active?.path);
-    let step: WorkflowStep | undefined =
+    const step: WorkflowStep | undefined =
       this.steps.get(target ?? "") ?? steps[0];
     this.selected = step?.path;
+    this.reveal(step);
+  }
+  private reveal(target: WorkflowStep | undefined) {
+    let step = target;
     while (step?.parent) {
       if (this.folded(this.steps.get(step.parent) ?? step))
         this.folds.set(step.parent, false);

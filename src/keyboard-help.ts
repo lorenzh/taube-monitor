@@ -46,7 +46,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["openDetails", "Open at latest event, or unfold a group or workflow"],
       [
         "toggleDetails",
-        "Open a workflow, group or session, or toggle the focused item",
+        "Open a workflow, group or step session, or toggle the focused item",
       ],
       ["back", "Return to the previous view, fold a group or workflow"],
     ],
@@ -76,7 +76,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
     "Details",
     [
       ["switchView", "Switch group details between Overview and Compare"],
-      ["openGroup", "Open the group details of a member session"],
+      ["openGroup", "Open the group details or workflow of a session"],
       ["copyPath", "Copy worktree path"],
       ["reply", "Reply: Enter sends, Alt+Enter or Ctrl+O adds a line"],
       [
@@ -93,9 +93,9 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["previousPrompt", "Jump to your previous message"],
       [
         "previousSession",
-        "Show the previous session, group member or Compare member",
+        "Show the previous session, group member or workflow step",
       ],
-      ["nextSession", "Show the next session, group member or Compare member"],
+      ["nextSession", "Show the next session, group member or workflow step"],
     ],
   ],
   [

@@ -39,7 +39,7 @@ export function openWorkflow(run: WorkflowRun) {
   ) {
     const step = add(path, "agent", status, parent);
     step.sessionId = `sample-step-${i}`;
-    step.acpSessionId = `acp-step-${i}`;
+    step.acpSessionId = `acp-step-${i === 3 ? 1 : i}`;
     step.attempts = 1;
     step.harness = i % 2 ? "codex" : "claude";
     step.note = i % 2 ? "read-only · schema" : "edits";
@@ -58,6 +58,8 @@ export function openWorkflow(run: WorkflowRun) {
     add(round, "round", status, "rounds");
     if (status === "pending") continue;
     agent(`${round}.review`, 2 * n - 1, status, round).continues = "review";
+    if (n === 1) sampleCorrection(detail, seq, round, run.startedAt);
+    if (n === 1) seq += 3;
     const fix = add(
       `${round}.fix`,
       "agent",
@@ -102,4 +104,29 @@ function sampleSpread(
   add("publish/summary", "transform", "completed", "publish").reads = [
     "verify",
   ];
+}
+function sampleCorrection(
+  detail: WorkflowDetail,
+  seq: number,
+  round: string,
+  at: string,
+) {
+  const event = { path: `${round}.review`, epoch: 1, at };
+  const sessionId = "sample-step-1",
+    requestId = "retry1";
+  detail.events.push(
+    { ...event, seq: seq + 1, type: "dispatch_finished", data: { sessionId } },
+    {
+      ...event,
+      seq: seq + 2,
+      type: "schema_retry",
+      data: { requestId, correction: 1 },
+    },
+    {
+      ...event,
+      seq: seq + 3,
+      type: "dispatch_finished",
+      data: { sessionId, requestId },
+    },
+  );
 }

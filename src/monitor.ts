@@ -436,7 +436,10 @@ function sampleGroups(now: number) {
     ...["impl", "rounds#1.review", "rounds#1.fix", "rounds#2.review"].map(
       (step, i) => ({
         id: `sample-step-${i}`,
-        acpSessionId: `acp-step-${i}`,
+        acpSessionId: `acp-step-${i === 3 ? 1 : i}`,
+        resumedFromSessionId: i === 3 ? "sample-step-1" : undefined,
+        model: "example-live",
+        effort: "medium",
         workflow: { runId: "demo-1", step },
         dispatcher: "demo-1",
         target: i % 2 ? "codex" : "claude",
@@ -907,7 +910,7 @@ export async function runMonitor(
       try {
         snapshot ??= [...sessions.values()];
         dashboard.updateSessions(snapshot);
-        workflowDetails.sync(dashboard.workflowDetail());
+        workflowDetails.sync(dashboard.workflowStream());
         syncInspector();
         reply.validate();
         let frame = dashboard.render(
@@ -1085,7 +1088,7 @@ export async function runMonitor(
   }
 
   function workflowAction(action: ReturnType<typeof monitorKey>) {
-    const detail = dashboard.workflowDetail();
+    const detail = !dashboard.inspectedSession() && dashboard.workflowDetail();
     if (detail && !dashboard.isHelping() && action === "workflowValue") {
       workflowDetails.value(detail);
       return true;

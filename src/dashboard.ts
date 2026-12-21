@@ -47,6 +47,7 @@ import {
 import { isFinished, runStart, sessionOrder } from "./state/session-order.ts";
 import { openWorkflow } from "./state/workflow-demo.ts";
 import type { WorkflowDetail } from "./state/workflow-detail.ts";
+import { workflowAgents, workflowContext } from "./state/workflow-sessions.ts";
 import type { WorkflowRun } from "./state/workflows.ts";
 import {
   clean,
@@ -1181,6 +1182,15 @@ function memberWorktreeRows(session: MonitorSession, width: number) {
 // The section title of a member session is a breadcrumb to its group.
 // Shorter forms follow, and each keeps the group.
 function breadcrumbs(session: MonitorSession | undefined) {
+  if (session?.workflowContext) {
+    const name = clean(session.workflowContext.name),
+      path = clean(session.workflowContext.path);
+    return [
+      `Workflow ${name} › ${path} › Session details`,
+      `Workflow ${name} › ${path}`,
+      `${name} › ${path}`,
+    ];
+  }
   const group = session?.group;
   if (!group) return [];
   const id = clean(group.id);
@@ -1218,15 +1228,27 @@ function detailHeading(
 type DetailHints = {
   expandable: boolean;
   // What ⇧←/⇧→ step through, if more than one exists.
-  steps?: "session" | "member";
+  steps?: "session" | "member" | "step";
   worktree: boolean;
   // The group that ← returns to.
   backTo?: string;
   openGroup: boolean;
+  workflowJump?: boolean;
   reply: boolean;
   interrupt: boolean;
 };
 
+function sessionDispatcher(session: MonitorSession) {
+  if (session.workflowContext) return session.workflow?.runId;
+  const caller = session.caller;
+  if (
+    caller?.host !== undefined &&
+    caller.conversationId !== undefined &&
+    session.dispatcher === `${caller.host}:${caller.conversationId}`
+  )
+    return "Same as caller (host:ID)";
+  return session.dispatcher;
+}
 function detailMetadata(
   session: MonitorSession,
   width: number,
@@ -1234,27 +1256,27 @@ function detailMetadata(
   timestamps: TimestampDisplay,
   today: number,
 ) {
+  const context = session.workflowContext;
   const identity = [
     ["ACP session", session.acpSessionId ?? "—", "title"],
     ["Taube ID", session.rawId ?? session.id],
+    ["Step", context?.label],
     ["Host", session.host],
     ["Origin", session.originHostname],
     ["Alias", session.requestId],
     ["Group", membershipText(session)],
   ] as const;
   const caller = session.caller;
-  const sharedDispatcher =
-    caller?.host !== undefined &&
-    caller.conversationId !== undefined &&
-    session.dispatcher === `${caller.host}:${caller.conversationId}`;
   const origin = [
-    ["Caller host", caller?.host ?? "unknown"],
+    ["Caller host", caller?.host ?? context?.caller ?? "unknown"],
     ["Caller ID", caller?.conversationId],
-    ["Caller source", caller && (caller.source ?? "unknown")],
     [
-      "Dispatcher",
-      sharedDispatcher ? "Same as caller (host:ID)" : session.dispatcher,
+      "Caller source",
+      context
+        ? `workflow ${context.name}`
+        : caller && (caller.source ?? "unknown"),
     ],
+    ["Dispatcher", sessionDispatcher(session)],
   ] as const;
   const gap = detailGap;
   const leftWidth = Math.ceil((width - gap.length) / 2);
@@ -1389,6 +1411,7 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       worktree,
       backTo,
       openGroup,
+      workflowJump,
       reply,
       interrupt,
     }: DetailHints,
@@ -1409,6 +1432,8 @@ function keyboardGuide({ bindings = defaultBindings }: DashboardOptions) {
       );
     offer(navigation, `${movement} ${expandable ? "item" : "scroll"}`);
     inputHints(filters, offer, reply, interrupt);
+    if (workflowJump && primary("openGroup"))
+      offer(filters, `${primary("openGroup")} workflow`);
     sessionTools(filters, offer, worktree, openGroup);
     const messageKeys = [primary("previousPrompt"), primary("nextPrompt")]
       .filter(Boolean)
@@ -1578,6 +1603,9 @@ export function createDashboard(
   let workflowName: string | undefined;
   let detail: WorkflowDetail | undefined;
   let workflowPage: GroupEntry | undefined;
+  let linked: WorkflowDetail | undefined;
+  let inspectedPath: string | undefined;
+  let promptPending = false;
   const views = () => (workflows.length ? workflowViews : viewFilters);
   function selectedWorkflow() {
     if (details || overview) return;
@@ -1653,6 +1681,7 @@ export function createDashboard(
         second: number;
         status: string;
         finish?: string;
+        workflowEvents?: number;
         layout: ReturnType<typeof transcriptLayout>;
       }
     | undefined;
@@ -1701,6 +1730,7 @@ export function createDashboard(
   }
 
   function resetDetailSession() {
+    promptPending = true;
     detailSessionId = undefined;
     detailSession = undefined;
     retainedView = undefined;
@@ -1747,6 +1777,7 @@ export function createDashboard(
     if (
       cached?.width !== width ||
       cached.view !== view ||
+      cached.workflowEvents !== workflowStream()?.events.length ||
       cached.mode !== mode ||
       cached.colors !== colors ||
       cached.status !== session.status ||
@@ -1763,6 +1794,7 @@ export function createDashboard(
         status: session.status,
         finish: session.finishedAt,
         view,
+        workflowEvents: workflowStream()?.events.length,
         layout: transcriptLayout(
           view,
           width,
@@ -1936,7 +1968,14 @@ export function createDashboard(
   }
 
   function resolveDetailRow(found: number) {
-    if (!details || !detailSession || groupPage) return found;
+    if (
+      !details ||
+      !detailSession ||
+      groupPage ||
+      workflowPage ||
+      inspectedPath
+    )
+      return found;
     const listed = rows[found]?.session;
     return listed && sameConversation(detailSession, listed)
       ? found
@@ -2126,6 +2165,8 @@ export function createDashboard(
   // those a list filter hides, and stops at the ends.
   function stepSession(step: number) {
     if (!details) return select(index + step);
+    const workflow = workflowGroup();
+    if (workflow) return stepAgent(workflow, step);
     const current = currentSession();
     const group = groupOf(current);
     if (current && group) return stepMember(group, current, step);
@@ -2288,18 +2329,86 @@ export function createDashboard(
       help = createKeyboardHelp();
       return;
     }
-    if (workflowPage) return workflowKey(key);
+    if (workflowNavigation(key)) return;
     if (hostKey(key) || groupKeypress(key)) return;
     if (verticalKey(key) || jumpKey(key) || detailKey(key) || foldKey(key))
       return;
     viewKey(key);
   }
 
+  function workflowNavigation(key: string) {
+    if (workflowPage && !details) {
+      workflowKey(key);
+      return true;
+    }
+    return details && workflowSessionKey(key);
+  }
+  function workflowGroup() {
+    if (workflowPage) return workflowPage;
+    const group = rows[index]?.group;
+    if (group?.workflow) return group;
+  }
+  function workflowStream() {
+    if (detail) return detail;
+    const run = details ? workflowGroup()?.workflow : undefined;
+    if (!run) return;
+    if (linked?.run.runId !== run.runId || linked.run.epoch !== run.epoch)
+      linked = openWorkflow(run);
+    return linked;
+  }
+  function inspectAgent(agent: { session: MonitorSession; path: string }) {
+    resetDetailSession();
+    inspectedPath = agent.path;
+    steppedMember = agent.session.id;
+    details = true;
+  }
+  function stepAgent(group: GroupEntry, step: number) {
+    const agents = workflowAgents(group, workflowStream());
+    const path = inspectedPath ?? currentSession()?.workflow?.step;
+    const index = agents.findIndex((a) => a.path === path);
+    const next = agents[index + step];
+    if (index >= 0 && next) inspectAgent(next);
+  }
+  function workflowSessionKey(key: string) {
+    const group = workflowGroup();
+    if (!group?.workflow) return false;
+    if (key === "/") return true;
+    if (key === "openGroup" && !workflowPage) {
+      detail = workflowStream();
+      workflowPage = group;
+      if (detail) {
+        detail.selected = inspectedPath ?? currentSession()?.workflow?.step;
+        detail.manual = true;
+      }
+    } else if (key !== "left" && key !== "escape" && key !== "openGroup")
+      return false;
+    details = false;
+    inspectedPath = undefined;
+    steppedMember = undefined;
+    linked = undefined;
+    resetDetailSession();
+    return true;
+  }
   function workflowKey(key: string) {
     if (key === "escape") {
       selectedId = workflowPage?.key;
       workflowPage = undefined;
       detail = undefined;
+      linked = undefined;
+      inspectedPath = undefined;
+    } else if (
+      key === "enter" &&
+      workflowPage &&
+      detail &&
+      detail.view !== "Journal"
+    ) {
+      const agent = workflowAgents(workflowPage, detail).find(
+        (a) => a.path === detail?.selected,
+      );
+      if (agent) {
+        detail.manual = true;
+        inspectAgent(agent);
+      }
     } else detail?.key(key);
   }
   function groupKeypress(key: string) {
@@ -2396,7 +2505,12 @@ export function createDashboard(
   }
 
   function mouse(event: MonitorMouseEvent) {
-    if (options.mouseEnabled === false || overview || workflowPage) return;
+    if (
+      options.mouseEnabled === false ||
+      overview ||
+      (workflowPage && !details)
+    )
+      return;
     if (permission) return permissionMouse(event);
     if (help) {
       if (help.mouse(event)) help = undefined;
@@ -2415,8 +2529,13 @@ export function createDashboard(
       );
       workflowPage = selected?.kind === "group" ? selected.group : undefined;
       const run = workflowPage?.workflow;
-      if (!run) detail = undefined;
-      else if (run.epoch !== detail?.run.epoch) detail = openWorkflow(run);
+      if (!run) {
+        detail = undefined;
+        inspectedPath = undefined;
+        steppedMember = undefined;
+        details = false;
+        resetDetailSession();
+      } else if (run.epoch !== detail?.run.epoch) detail = openWorkflow(run);
       else if (detail) detail.run = run;
     }
   }
@@ -2684,6 +2803,19 @@ export function createDashboard(
     return { jump, jumpKey, arrow };
   }
 
+  function focusWorkflowPrompt(selected: MonitorSession, capacity: number) {
+    const path = selected.workflowContext?.path;
+    if (!promptPending || !path) return;
+    const prompt = items.find((item) => item.workflowPath === path);
+    if (!prompt) return;
+    promptPending = false;
+    focus = prompt.key;
+    // A linked conversation can have many newer turns below this prompt.
+    if (scroll <= metadataRows + prompt.start) return;
+    following = false;
+    scroll =
+      metadataRows + prompt.end < capacity ? 0 : metadataRows + prompt.start;
+  }
   function drawDetails(
     frame: Frame,
     selected: MonitorSession,
@@ -2700,6 +2832,7 @@ export function createDashboard(
     const layout = inspectedLayout(selected, now, inside, today, view);
     const metadata = detailMetadata(selected, inside, now, timestamps, today);
     positionTranscript(layout.items, metadata.length, lines.length, view);
+    focusWorkflowPrompt(selected, capacity);
     const content = metadata.concat(layout.rows);
     const maxWithoutFooter = Math.max(0, content.length - capacity);
     const bottom = detailBottom(
@@ -2829,6 +2962,7 @@ export function createDashboard(
 
   // Details of a member step through its group, other details through the list.
   function stepScope() {
+    if (details && workflowGroup()) return "step";
     const members = (groupPage?.group ?? groupOf(currentSession()))?.members
       .length;
     if (members !== undefined) return members > 1 ? "member" : undefined;
@@ -2837,6 +2971,10 @@ export function createDashboard(
       : undefined;
   }
 
+  function sessionReturn() {
+    const group = workflowPage ?? groupPage?.group;
+    return group && clean(group.name);
+  }
   function drawFooter(
     { width, lines }: Frame,
     view: "overview" | "details",
@@ -2853,7 +2991,8 @@ export function createDashboard(
         expandable: items.some((item) => item.expandable),
         steps: stepScope(),
         worktree: selected?.worktree !== undefined,
-        backTo: groupPage && clean(groupPage.group.name),
+        backTo: sessionReturn(),
+        workflowJump: !workflowPage && !!selected?.workflowContext,
         openGroup: !groupPage && selected?.group !== undefined,
         reply:
           !sourceStale(selected) && !("reason" in replyAvailability(selected)),
@@ -2873,7 +3012,19 @@ export function createDashboard(
   }
 
   function rowSelection() {
-    return selectedWorkflow()?.summary ?? currentSession();
+    const session = selectedWorkflow()?.summary ?? currentSession();
+    const group = details && workflowGroup();
+    if (group && session?.workflow)
+      return {
+        ...session,
+        workflowContext: workflowContext(
+          group,
+          session,
+          inspectedPath ?? session.workflow.step,
+          workflowStream(),
+        ),
+      };
+    return session;
   }
   function listSource(source: string) {
     return workflows.length
@@ -2886,7 +3037,7 @@ export function createDashboard(
     now: number,
     stopControls?: StopControls,
   ) {
-    if (detail)
+    if (detail && !details)
       return workflowFrame(detail, {
         width: frame.width,
         height: frame.height,
@@ -3052,6 +3203,7 @@ export function createDashboard(
     updateSessions,
     inspectedWorkflow: selectedWorkflow,
     workflowDetail: () => detail,
+    workflowStream,
     setWorkflows(next: WorkflowRun[]) {
       if (Boolean(next.length) !== Boolean(workflows.length)) viewIndex = 0;
       workflows = next;
@@ -3061,6 +3213,8 @@ export function createDashboard(
     resetSourceContext() {
       workflowPage = undefined;
       detail = undefined;
+      linked = undefined;
+      inspectedPath = undefined;
       staleHosts.clear();
       details = false;
       groupPage = undefined;

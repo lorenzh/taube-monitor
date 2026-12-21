@@ -167,3 +167,18 @@ stream keeps the usual session and group views.
 Press **t** in workflow details to reach Journal. The monitor follows incoming events. Scroll up to pause and use **End** to resume. **f** toggles between the selected step and all events. **Enter** on an event with a step returns to its exact path in the preceding view. Resizing keeps the selection.
 
 The journal shows public event metadata. A retry says that the previous prompt was undelivered only when the earlier attempt at that step explicitly recorded it. Below 100 columns the details column is hidden.
+
+## Sessions in workflows
+
+Press **Enter** on an agent in Tree or Graph to inspect its session. The
+breadcrumb shows the workflow and the full step path. Linked runs share a
+timeline. Step paths and schema corrections appear beside prompt timestamps
+when Taube supplies the corresponding records.
+
+**Shift+←** and **Shift+→** move between agent steps in execution order. They
+skip steps without a session and stop at either end. **←** or **Esc** returns
+to the original workflow view and selection, even after visiting other steps.
+
+From a session opened in the list, press **g** (**o** with Vim bindings) to
+open the workflow at that step. This uses the same configurable `openGroup`
+action as a group member. The Vim preset keeps **g** for the first line.

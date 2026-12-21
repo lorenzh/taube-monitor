@@ -494,6 +494,15 @@ async function watchTurns(
 const parserBrief =
   "Find why the catalog parser drops numeric IDs and fix it. Add a regression test.";
 const sampleMessages: Record<string, [string, string][]> = {
+  "sample-step-0": [["Implement the parser.", "Added input validation."]],
+  "sample-step-1": [
+    ["Review the diff. Round 1.", "Three findings."],
+    ["Report the findings as JSON.", '{"findings":3}'],
+  ],
+  "sample-step-2": [["Fix the findings.", "Addressed all three."]],
+  "sample-step-3": [
+    ["Review the diff again. Round 2.", "Checking the parser tests."],
+  ],
   "sample-cmp-parser-1": [
     [
       parserBrief,
@@ -640,6 +649,19 @@ export function sampleTranscript(session: MonitorSession): Transcript {
   };
 }
 
+function sampleConversation(
+  session: MonitorSession,
+  ids: string[],
+  sessions: readonly MonitorSession[],
+) {
+  if (!session.workflow || ids.length < 2) return sampleTranscript(session);
+  const views = new Map(
+    sessions
+      .filter((s) => ids.includes(s.id))
+      .map((s) => [s.id, sampleTranscript(s)]),
+  );
+  return combinedTranscript(session.id, ids, views, false, sessions);
+}
 function combinedTranscript(
   sessionId: string,
   ids: string[],
@@ -763,7 +785,7 @@ export function createTurnReader(
     view = undefined;
     if (!session || !next) return;
     if (scope.kind === "demo") {
-      view = sampleTranscript(session);
+      view = sampleConversation(session, next.ids, sessions ?? [session]);
       redraw();
       return;
     }

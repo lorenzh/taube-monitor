@@ -1,4 +1,5 @@
 // The watch session model and optional data projected for the monitor.
+
 import type {
   ContextWindow,
   SessionRecord,
@@ -6,6 +7,7 @@ import type {
   Worktree as WireWorktree,
   WorktreeChanges as WireWorktreeChanges,
 } from "@losoft/taube/contract";
+import type { WorkflowContext } from "./workflow-sessions.ts";
 
 // The monitor also reads streams of Taube CLIs older and newer than the
 // contract it was built with. Loose keeps the shape of a contract type and
@@ -66,6 +68,7 @@ export type MonitorSession = Session & {
   originHostname?: string;
   stale?: boolean;
   workflow?: { runId: string; step: string };
+  workflowContext?: WorkflowContext;
   acpSessionId?: string;
   resumedFromSessionId?: string;
   // All known branches and, when projected, the selected branch in run order.
