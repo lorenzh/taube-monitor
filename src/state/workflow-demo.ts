@@ -1,3 +1,4 @@
+import { failedJournal } from "./journal-demo.ts";
 import { WorkflowDetail } from "./workflow-detail.ts";
 import type { WorkflowRun } from "./workflows.ts";
 
@@ -69,6 +70,7 @@ export function openWorkflow(run: WorkflowRun) {
     if (n === 1) fix.sessionId = "sample-step-2";
   }
   sampleSpread(run, add);
+  if (run.status === "failed") failedJournal(detail);
   detail.follow();
   return detail;
 }

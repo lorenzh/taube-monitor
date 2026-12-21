@@ -70,7 +70,10 @@ export function parseRun(value: unknown) {
     return;
   const run: WorkflowRun = {
     runId,
-    name: text(workflow.name) ?? text(workflow.file) ?? runId,
+    name:
+      text(workflow.name) ??
+      text(workflow.file)?.split(/[\\/]/).at(-1) ??
+      runId,
     status,
     startedAt,
     dispatcher: text(value.ownerDispatcher) ?? text(value.dispatcher) ?? "",

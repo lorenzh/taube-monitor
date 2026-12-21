@@ -11,7 +11,8 @@ import {
   terminalFrame,
   widthOf,
 } from "../terminal-chrome.ts";
-import { workflowGraph, workflowJournal } from "./workflow-views.ts";
+import { workflowJournal } from "./workflow-journal.ts";
+import { workflowGraph } from "./workflow-views.ts";
 
 function mark(status: string) {
   switch (status) {
@@ -217,12 +218,20 @@ export function workflowFrame(detail: WorkflowDetail, options: Options) {
     key("switchView");
   const steps = detail.visible(true).filter((s) => s.kind !== "round");
   const done = steps.filter((s) => s.status === "completed").length;
-  const count = `${done} of ${steps.length} done`;
+  const isJournal = detail.view === "Journal";
+  const count = isJournal
+    ? journalSummary(detail)
+    : `${done} of ${steps.length} done`;
   lines.push(
     row(
       inside < 55
         ? clip(tabs, inside)
-        : sectionRule("Steps", count, inside, tabs),
+        : sectionRule(
+            isJournal ? "Journal" : "Steps",
+            clip(count, Math.max(0, inside - widthOf(tabs) - 14)),
+            inside,
+            tabs,
+          ),
     ),
   );
   const h = Math.max(0, height - lines.length - (framed ? 2 : 1));
@@ -235,14 +244,15 @@ export function workflowFrame(detail: WorkflowDetail, options: Options) {
   lines.push(...body.slice(0, h).map(row));
   while (lines.length < height - (framed ? 2 : 1)) lines.push(row(""));
   if (framed) lines.push(bottom());
-  const hints =
-    "Esc Back  ↑↓ Select  ←→ Fold  " +
-    key("switchView") +
-    " View  " +
-    key("workflowValue") +
-    " Value" +
-    (detail.run.status === "running" ? `  ${key("workflowStop")} Stop` : "") +
-    "  ? Help";
+  const hints = isJournal
+    ? `Esc Back  ↑↓ Line  Enter Step  f Filter  End Latest  ${key("switchView")} View`
+    : "Esc Back  ↑↓ Select  ←→ Fold  " +
+      key("switchView") +
+      " View  " +
+      key("workflowValue") +
+      " Value" +
+      (detail.run.status === "running" ? `  ${key("workflowStop")} Stop` : "") +
+      "  ? Help";
   lines.push(footerLine(options.message ?? detail.notice ?? hints, width));
   return lines
     .slice(0, height)
@@ -279,4 +289,9 @@ function identity(detail: WorkflowDetail, width: number) {
             r.dispatcher,
         ];
   return lines;
+}
+
+function journalSummary(detail: WorkflowDetail) {
+  const j = detail.journal;
+  return `${j.rows(detail.events).length} events · ${j.filter ?? "all"}${j.cursor === undefined ? "" : " · paused"}`;
 }

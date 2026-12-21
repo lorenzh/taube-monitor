@@ -43,7 +43,10 @@ reads Taube's session records from disk.
 | `src/taube/workflow-detail.ts` | Owns one scoped detail stream and loads bounded values on demand. |
 | `src/taube/workflow-projection.ts` | Projects the public tree and journal replay into execution rows. |
 | `src/view/workflow-page.ts` | Renders workflow headers, tabs, tree and selected step. |
-| `src/view/workflow-views.ts` | Renders workflow dependencies and journal rows. |
+| `src/view/workflow-views.ts` | Renders workflow dependencies. |
+| `src/state/workflow-journal.ts` | Indexes public events by step and tracks navigation and retry evidence. |
+| `src/state/journal-demo.ts` | Supplies synthetic failed delivery and retry events. |
+| `src/view/workflow-journal.ts` | Renders the visible window of the workflow journal. |
 | `src/taube/source-frames.ts` | Source lifecycle notices and exact reads of committed rows, scoped by monitoring context, host, source lifetime and snapshot revision. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |

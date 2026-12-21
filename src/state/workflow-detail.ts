@@ -1,3 +1,4 @@
+import { WorkflowJournal } from "./workflow-journal.ts";
 import type { WorkflowRun } from "./workflows.ts";
 export type WorkflowEvent = {
   seq: number;
@@ -35,6 +36,7 @@ export class WorkflowDetail {
   run: WorkflowRun;
   steps = new Map<string, WorkflowStep>();
   events: WorkflowEvent[] = [];
+  journal = new WorkflowJournal();
   throughSeq = 0;
   inputs: string[] = [];
   selected?: string;
@@ -110,11 +112,20 @@ export class WorkflowDetail {
     }
   }
 
+  private switchView() {
+    if (this.view !== "Journal") this.journal.previous = this.view;
+    if (this.view === "Journal") {
+      this.journal.filter = undefined;
+      this.journal.cursor = undefined;
+    }
+    this.view = views[(views.indexOf(this.view) + 1) % views.length];
+  }
   key(key: string) {
     if (key === "switchView") {
-      this.view = views[(views.indexOf(this.view) + 1) % views.length];
+      this.switchView();
       return;
     }
+    if (this.view === "Journal") return this.journal.key(this, key);
     const rows = this.visible();
     const index = rows.findIndex((s) => s.path === this.selected);
     const step = rows[index];

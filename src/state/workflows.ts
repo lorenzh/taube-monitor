@@ -64,6 +64,9 @@ export function sampleWorkflows(now: number): WorkflowRun[] {
       ...base,
       runId: "demo-3",
       name: "release-check",
+      file: ".taube/workflows/release-check.yaml",
+      retries: 1,
+      corrections: 0,
       status: "failed",
       failedPath: "verify[1]",
       error: "Dispatch budget exhausted",
@@ -71,7 +74,7 @@ export function sampleWorkflows(now: number): WorkflowRun[] {
       progress: "limit maxDispatches 30",
       dispatches: 30,
       maxDispatches: 30,
-      startedAt: start(1600),
+      startedAt: start(912),
       finishedAt: start(850),
     },
     {

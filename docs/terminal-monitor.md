@@ -161,3 +161,9 @@ line width. It rejects responses larger than 4 MiB. Press **v** again to hide
 the preview. **s** or **F3** asks for confirmation before stopping a live run.
 Your fold choices survive changes to the filters. An older CLI without this
 stream keeps the usual session and group views.
+
+### Workflow journal
+
+Press **t** in workflow details to reach Journal. The monitor follows incoming events. Scroll up to pause and use **End** to resume. **f** toggles between the selected step and all events. **Enter** on an event with a step returns to its exact path in the preceding view. Resizing keeps the selection.
+
+The journal shows public event metadata. A retry says that the previous prompt was undelivered only when the earlier attempt at that step explicitly recorded it. Below 100 columns the details column is hidden.
