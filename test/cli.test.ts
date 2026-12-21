@@ -291,7 +291,9 @@ async function expectScopedReads(
       ];
   // Discovery and the local watch start independently.
   expect(calls.filter((call) => call.args[0] === "hosts")).toEqual(
-    blocked ? [] : [{ args: ["hosts", "--json"], canonical: home }],
+    blocked
+      ? []
+      : [{ args: ["hosts", "--connected", "--json"], canonical: home }],
   );
   expect(calls.filter((call) => call.args[0] !== "hosts")).toEqual([
     ...probes,

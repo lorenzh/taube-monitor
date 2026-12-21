@@ -81,7 +81,7 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
         retry.push({ ms, resolve });
         signal.addEventListener("abort", () => resolve(), { once: true });
       }),
-    (revision) => selection.project(revision),
+    { projected: (revision) => selection.project(revision) },
   );
   const selection = createSourceSelection(sources, sources.isCurrentNotice);
   function emit(host: string, event: object) {
@@ -145,6 +145,7 @@ test("an outage retains only its stale rows until its next snapshot; removal ret
       "running",
     ]);
     sources.reconcile([local, remote]);
+    await tick();
     emit("worker", { type: "snapshot", sessions: [named] });
     await tick();
     emit("worker", { type: "status", session: { ...named, host: "other" } });
@@ -342,6 +343,7 @@ test("combined list, host filter and dedicated overview distinguish null telemet
   const hosts = parseHosts(
     JSON.stringify({
       schemaVersion: 1,
+      capabilities: { generationBoundSessions: true },
       checkedAt: "2026-01-01T00:00:00Z",
       hosts: [
         {
@@ -354,6 +356,8 @@ test("combined list, host filter and dedicated overview distinguish null telemet
         },
         {
           ...remote,
+          connection: "open",
+          masterGeneration: "gen1",
           description: "Build host",
           labels: ["linux"],
           compatible: false,
@@ -361,6 +365,8 @@ test("combined list, host filter and dedicated overview distinguish null telemet
         },
         {
           ...remote,
+          connection: "open",
+          masterGeneration: "gen1",
           name: "offline",
           reachable: false,
           compatible: null,

@@ -1,5 +1,6 @@
 import { constants } from "node:os";
 import type { Key } from "node:readline";
+import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { createSourceSelection } from "./app/source-selection.ts";
 import {
@@ -16,6 +17,7 @@ import {
   matchesHost,
   parseHosts,
   scopeSession,
+  UnsupportedHostDiscovery,
   WatchStartError,
 } from "./hosts.ts";
 import {
@@ -75,7 +77,12 @@ import {
 export type MonitorScope = WatchScope | { kind: "demo" };
 
 export function watchArgs(scope: WatchScope) {
-  return ["sessions", "watch", ...scopeArgs(scope)];
+  return [
+    "sessions",
+    "watch",
+    ...scopeArgs(scope),
+    ...(scope.masterGeneration ? ["--output", "json"] : []),
+  ];
 }
 
 function terminalText(value: unknown) {
@@ -253,6 +260,9 @@ export function projectSession(
     requestId: terminalText(record.requestId),
     dispatcher: terminalText(record.dispatcher),
     host: terminalText(record.host),
+    originHostname: isObject(record.origin)
+      ? terminalText(record.origin.hostname)
+      : undefined,
     group,
     caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
@@ -675,15 +685,25 @@ export async function runMonitor(
   let entered = false;
   let source = "Connecting to Taube";
   let watchFailed = false;
+  let discoveryProblem: string | undefined;
   let discovery: ReturnType<typeof createHostDiscovery> | undefined;
   const live = createHostSources(
-    (host, signal) => watchSource(scope as WatchScope, env, host, signal),
+    (host, signal, masterGeneration) =>
+      watchSource(
+        { ...(scope as WatchScope), masterGeneration },
+        env,
+        host,
+        signal,
+      ),
     sourceChanged,
     (ms, signal) => delay(ms, undefined, { signal }),
-    (revision) => {
-      if (!selection.project(revision)) return;
-      dashboard.setSourceStale(revision.host, false);
-      publishSourceRows();
+    {
+      projected: (revision) => {
+        if (!selection.project(revision)) return;
+        dashboard.setSourceStale(revision.host, false);
+        publishSourceRows();
+      },
+      rediscover: () => void discovery?.refreshAfterCurrent(),
     },
   );
   const selection = createSourceSelection(live, live.isCurrentNotice);
@@ -697,7 +717,9 @@ export async function runMonitor(
   }
 
   function publishSourceRows() {
-    snapshot = selection.rows();
+    snapshot = selection
+      .rows()
+      .map((row) => (live.fresh(row.host) ? row : { ...row, stale: true }));
     sessions.clear();
     for (const row of snapshot) sessions.set(row.id, row);
     updateSourceStatus();
@@ -713,12 +735,14 @@ export async function runMonitor(
     const hosts = live.views();
     if (scope.kind !== "demo") {
       const staleNames = hosts
-        .filter((h) => !h.fresh && h.name !== "local")
+        .filter((h) => h.lost && h.name !== "local")
         .map((h) => h.name);
       source =
         problem ??
         (live.fresh() ? liveLabels[scope.kind] : "Connecting to Taube");
-      if (staleNames.length) source += ` · Stale: ${staleNames.join(", ")}`;
+      if (discoveryProblem) source += ` · ${discoveryProblem}`;
+      for (const name of staleNames)
+        source += ` · connection lost · taube hosts connect ${name}`;
     }
     dashboard.setHosts(hosts);
   }
@@ -741,7 +765,7 @@ export async function runMonitor(
       const run = sessions.get(id);
       if (!run || stale(run)) return "failed" as const;
       return requestSessionStop(
-        { ...scope, host: run.host },
+        { ...scope, host: run.host, masterGeneration: run.masterGeneration },
         run.rawId ?? run.id,
         env,
       );
@@ -752,7 +776,7 @@ export async function runMonitor(
       const generation = live.generation(group.summary.host);
       const message = await stopGroup(
         id,
-        () => freshGroupSnapshot(dispatcher, env, group.summary.host),
+        () => freshGroupSnapshot(dispatcher, env, group.summary, abort.signal),
         (owner, run) =>
           stale(group.summary) ||
           generation !== live.generation(group.summary.host)
@@ -1131,11 +1155,20 @@ export async function runMonitor(
     discovery = createHostDiscovery(
       (signal) => discoverHosts(env, signal),
       (hosts) => {
+        discoveryProblem = undefined;
         live.reconcile(hosts);
         updateSourceStatus();
         redraw();
       },
       abort.signal,
+      (error) => {
+        if (error instanceof UnsupportedHostDiscovery) {
+          discoveryProblem = error.message;
+          live.reconcile([{ name: "local" }]);
+        } else discoveryProblem = "Taube hosts --connected unavailable";
+        updateSourceStatus();
+        redraw();
+      },
     );
   }
 
@@ -1258,12 +1291,16 @@ export async function discoverHosts(
   env: ReturnType<typeof taubeCliEnv>,
   signal: AbortSignal,
 ) {
-  const child = spawnResolvedTaube(resolveTaube(env), ["hosts", "--json"], {
-    env,
-    stderr: "ignore",
-    signal,
-    timeout: 10000,
-  });
+  const child = spawnResolvedTaube(
+    resolveTaube(env),
+    ["hosts", "--connected", "--json"],
+    {
+      env,
+      stderr: "ignore",
+      signal,
+      timeout: 10000,
+    },
+  );
   const [output, code] = await Promise.all([
     new Response(child.stdout).text(),
     child.exited,
@@ -1275,13 +1312,17 @@ export async function discoverHosts(
 export async function* sourceEvents(
   input: AsyncIterable<Uint8Array>,
   host: string,
+  masterGeneration?: string,
 ) {
   yield* readEvents(
     input,
     (session, record) => {
-      if (!matchesHost(record.host, host))
+      if (record.host !== undefined && !matchesHost(record.host, host))
         throw new Error("Conflicting session host");
-      return scopeSession(host, projectSession(session, record));
+      return scopeSession(host, {
+        ...projectSession(session, record),
+        ...(masterGeneration && { masterGeneration }),
+      });
     },
     { host, unknownTypes: "skip" },
   );
@@ -1293,11 +1334,12 @@ export async function* watchSource(
   host: string,
   signal: AbortSignal,
 ) {
+  signal.throwIfAborted();
   const watcher = spawnWatch({ ...scope, host }, env);
   const kill = () => watcher.kill("SIGKILL");
   signal.addEventListener("abort", kill, { once: true });
   try {
-    yield* sourceEvents(watcher.stdout, host);
+    yield* sourceEvents(watcher.stdout, host, scope.masterGeneration);
   } finally {
     signal.removeEventListener("abort", kill);
     await stopWatcher(watcher);
@@ -1307,17 +1349,50 @@ export async function* watchSource(
 async function freshGroupSnapshot(
   dispatcher: string,
   env: ReturnType<typeof taubeCliEnv>,
-  host = "local",
+  { host = "local", masterGeneration }: MonitorSession,
+  signal: AbortSignal,
 ) {
-  const watcher = spawnWatch({ kind: "dispatcher", id: dispatcher, host }, env);
-  const timeout = setTimeout(() => watcher.kill("SIGKILL"), 10000);
-  try {
-    for await (const event of sourceEvents(watcher.stdout, host)) {
-      if (event.type === "snapshot") return event.sessions;
-    }
-    throw new Error("Missing session snapshot");
-  } finally {
-    clearTimeout(timeout);
-    await stopWatcher(watcher);
-  }
+  const scope = {
+    kind: "dispatcher" as const,
+    id: dispatcher,
+    host,
+    masterGeneration,
+  };
+  const input = masterGeneration
+    ? remoteGroupSnapshot(scope, env, signal)
+    : watchSource(
+        scope,
+        env,
+        host,
+        AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+      );
+  for await (const event of input)
+    if (event.type === "snapshot") return event.sessions;
+  throw new Error("Missing session snapshot");
+}
+
+// Check membership before stopping a group without opening a second watch.
+async function* remoteGroupSnapshot(
+  scope: WatchScope & { host: string },
+  env: ReturnType<typeof taubeCliEnv>,
+  signal: AbortSignal,
+) {
+  const child = spawnResolvedTaube(
+    resolveTaube(env),
+    ["sessions", "list", ...scopeArgs(scope), "--output", "json"],
+    { env, signal, timeout: 10000, stderr: "ignore" },
+  );
+  const [text, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    child.exited,
+  ]);
+  if (code !== 0) throw new Error("Unable to list group sessions");
+  const result = JSON.parse(text);
+  // List emits one formatted JSON object. Reuse the watch snapshot validator.
+  const snapshot = Buffer.from(JSON.stringify({ ...result, type: "snapshot" }));
+  yield* sourceEvents(
+    Readable.from([snapshot]),
+    scope.host,
+    scope.masterGeneration,
+  );
 }

@@ -77,6 +77,8 @@ function groupSummary(
     target: `${size} ${size === 1 ? "agent" : "agents"}`,
     status,
     host: first.host,
+    masterGeneration: first.masterGeneration,
+    stale: first.stale,
     dispatcher: first.dispatcher,
     caller: first.caller,
     dispatcherProject: first.dispatcherProject,

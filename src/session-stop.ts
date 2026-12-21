@@ -142,6 +142,7 @@ export async function stopGroup(
             kind: "dispatcher",
             id: s.dispatcher,
             ...(s.host && { host: s.host }),
+            ...(s.masterGeneration && { masterGeneration: s.masterGeneration }),
           },
           s.rawId ?? s.id,
         );

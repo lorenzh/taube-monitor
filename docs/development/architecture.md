@@ -124,7 +124,7 @@ command.
 1. `src/cli.ts` selects monitor mode and calls `runMonitor` in
    `src/monitor.ts`.
 2. `runMonitor` starts `taube sessions watch` with `--all`, `--mine` or
-   `--dispatcher ID` locally and for each configured remote host.
+   `--dispatcher ID` locally and for each connected remote host.
 3. `readEvents` in `src/events.ts` parses each stdout line. A `snapshot`
    replaces that host’s session map. A `status` event adds or updates one session.
    The monitor skips other event types. Report mode rejects them.

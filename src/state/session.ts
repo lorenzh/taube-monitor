@@ -62,6 +62,9 @@ export type MonitorWorktree = Pick<
 export type MonitorSession = Session & {
   // Live watches use (host, rawId) as id; CLI commands and details use rawId.
   rawId?: string;
+  masterGeneration?: string;
+  originHostname?: string;
+  stale?: boolean;
   acpSessionId?: string;
   resumedFromSessionId?: string;
   // All known branches and, when projected, the selected branch in run order.

@@ -17,14 +17,14 @@ import { taubeCliEnv } from "./taube-home.ts";
 export type WatchScope = (
   | { kind: "all" | "mine" }
   | { kind: "dispatcher"; id: string }
-) & { host?: string };
+) & { host?: string; masterGeneration?: string };
 
 export function scopeArgs(scope: WatchScope) {
   const args =
     scope.kind === "dispatcher"
       ? ["--dispatcher", scope.id]
       : [`--${scope.kind}`];
-  return [...args, ...hostArgs(scope.host)];
+  return [...args, ...hostArgs(scope.host, scope.masterGeneration)];
 }
 
 type Kind<Type extends WireEvent["type"]> = Extract<WireEvent, { type: Type }>;
@@ -797,7 +797,11 @@ export function createTurnReader(
         if (current.signal.aborted) return;
         try {
           await watchTurns(
-            { ...scope, host: session.host },
+            {
+              ...scope,
+              host: session.host,
+              masterGeneration: session.masterGeneration,
+            },
             records.get(id)?.rawId ?? id,
             current.signal,
             (snapshot) => publish({ ...snapshot, sessionId: id }),

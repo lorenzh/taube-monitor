@@ -38,15 +38,29 @@ the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `
 
 ### Sessions across hosts
 
-The session list combines the local watch and watches from configured,
-reachable Taube hosts with a compatible protocol. The same dispatcher scope
+The session list combines the local watch and one watch per open Taube connection. The same dispatcher scope
 applies across the hosts. Use the **Host** column to see where a session runs.
 If you use a custom column list, [add Host in Settings](settings.md#settings-file).
 
 Session and group IDs can repeat across hosts. Session rows stay separate by
 host. Groups and linked runs are also scoped to their dispatcher. If a watch
 disconnects, its last rows stay visible while the other hosts keep updating.
-The host overview shows which watches are stale. See
+A stale row no longer counts as live. Press **Alt+o** for the recovery command,
+for example `taube hosts connect berry`. Run it in your own terminal. The
+monitor never opens SSH connections or prompts for credentials. The details
+show **Origin** when Taube reports the initiating hostname.
+
+Every 15 seconds the monitor checks `taube hosts --connected --json`.
+Remote watches and actions use `--connected-only` and the observed
+`--master-generation`. If Taube lacks this capability, only local sessions
+are available. A broken stream retries after a delay of 1 to 30 seconds,
+a fresh connection check and a new snapshot.
+
+An active watch prevents the shared SSH connection from timing out while
+idle. Close the monitor before running `taube hosts disconnect NAME` or
+the command can wait for the watch. Using `--force` also interrupts other
+users of that connection. When the socket disappears from the inventory,
+the monitor stops its watch. See
 [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Groups

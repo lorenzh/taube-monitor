@@ -648,6 +648,7 @@ function statusCellLabel(session: MonitorSession, width: number) {
 
 function statusLabel(session: MonitorSession, width: number) {
   const { status } = session;
+  if (session.stale) return "stale";
   if (status === "queued") return queuedCell(session, width);
   const short = width < 11 && isKnownStatus(status);
   const label = short ? shortStatus[status] : clean(status);
@@ -1197,6 +1198,7 @@ function detailMetadata(
     ["ACP session", session.acpSessionId ?? "—", "title"],
     ["Taube ID", session.rawId ?? session.id],
     ["Host", session.host],
+    ["Origin", session.originHostname],
     ["Alias", session.requestId],
     ["Group", membershipText(session)],
   ] as const;
@@ -2658,6 +2660,7 @@ export function createDashboard(
       headers: capacity >= 8 && inside >= 14,
       filtered: hasAppliedFilter,
     };
+    const liveRows = activeSessions.filter((row) => !row.session.stale);
     const top = topHeight(capacity, selected, layout.headers);
     if (top)
       lines.push(
@@ -2666,8 +2669,8 @@ export function createDashboard(
           index,
           top,
           layout,
-          features.groups ? kindBreakdown(activeSessions) : "",
-          entryCount(activeSessions),
+          features.groups ? kindBreakdown(liveRows) : "",
+          entryCount(liveRows),
         ).map(row),
       );
     activeRows = sessionRows.size;

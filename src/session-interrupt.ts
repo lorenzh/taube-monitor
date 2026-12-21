@@ -77,6 +77,7 @@ export function createInterruptActor(
 
 export type InterruptPlan = {
   host?: string;
+  masterGeneration?: string;
   rawId?: string;
   sessionId: string;
   // The recorded owner, or null when Taube recorded none.
@@ -116,6 +117,9 @@ export function interruptAvailability(
   return {
     sessionId: session.id,
     ...(session.host && { host: session.host }),
+    ...(session.masterGeneration && {
+      masterGeneration: session.masterGeneration,
+    }),
     ...(session.rawId && { rawId: session.rawId }),
     owner,
     force: owner === null || owner !== actor.dispatcher,
@@ -136,8 +140,12 @@ export function interruptArgs(scope: WatchScope, plan: InterruptPlan) {
     "--interrupt",
     // A run without an owner is in no dispatcher scope.
     ...(plan.owner === null
-      ? ["--all", ...hostArgs(plan.host)]
-      : scopeArgs({ ...scope, host: plan.host })),
+      ? ["--all", ...hostArgs(plan.host, plan.masterGeneration)]
+      : scopeArgs({
+          ...scope,
+          host: plan.host,
+          masterGeneration: plan.masterGeneration,
+        })),
     ...(plan.force ? ["--force"] : []),
   ];
 }
