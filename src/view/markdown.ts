@@ -227,14 +227,30 @@ function styledRows(spans: Span[], width: number, colors: boolean) {
       change(`${span.style}_close`);
   }
   const lines = wrapText(text, width);
-  if (!changes.size || lines.join("") !== text.replaceAll("\n", ""))
-    return lines;
-  return applyStyles(text, lines, changes);
+  if (!changes.size) return lines;
+  const starts = wrappedRowStarts(text, lines);
+  return starts ? applyStyles(lines, starts, changes) : lines;
+}
+
+function wrappedRowStarts(text: string, lines: string[]) {
+  const starts: number[] = [];
+  let end = 0;
+  for (const line of lines) {
+    if (text[end] === "\n") end++;
+    // Soft wraps can omit a run of ASCII spaces between visible rows.
+    if (line && !line.startsWith(" ")) {
+      while (text[end] === " ") end++;
+    }
+    if (!text.startsWith(line, end)) return undefined;
+    starts.push(end);
+    end += line.length;
+  }
+  return starts;
 }
 
 function applyStyles(
-  text: string,
   lines: string[],
+  starts: number[],
   changes: Map<number, string[]>,
 ) {
   const active = new Map<string, string>();
@@ -247,14 +263,16 @@ function applyStyles(
     else active.set(name, sgr);
     return sgr;
   }
-  return lines.map((line) => {
-    if (text[offset] === "\n") offset++;
+  function applyChanges() {
+    const sgr = (changes.get(offset) ?? []).map(update).join("");
+    changes.delete(offset);
+    return sgr;
+  }
+  return lines.map((line, row) => {
+    for (; offset < starts[row]; offset++) applyChanges();
     let out = [...active.values()].join("");
     for (let i = 0; i <= line.length; i++) {
-      for (const change of changes.get(offset) ?? []) {
-        out += update(change);
-      }
-      changes.delete(offset);
+      out += applyChanges();
       if (i < line.length) {
         out += line[i];
         offset++;
