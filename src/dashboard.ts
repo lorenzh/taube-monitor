@@ -605,7 +605,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
-        value: (s) => statusCellLabel(s, statusLabelWidth(s, cells)),
+        value: (s) => statusCellLabel(s, cells),
       };
     case "model":
       return {
@@ -642,10 +642,6 @@ export function permissionMark() {
 
 // A wide status cell also carries the status symbol before its text.
 const markedWidth = 13;
-
-function statusLabelWidth(session: MonitorSession, width: number) {
-  return session.contextWindow?.cost ? width - 1 : width;
-}
 
 // Keep the interrupt count visible in every cell width. A narrow cell trades
 // the status word for its symbol, so the column never grows.
@@ -696,25 +692,16 @@ function statusText(
 // The interrupt marker keeps its own tone beside the status.
 function statusCell(
   session: MonitorSession,
-  value: string,
+  text: string,
   width: number,
   focused: boolean,
 ) {
-  const room = statusLabelWidth(session, width);
-  const text = clip(value, room);
-  const marked = room >= markedWidth;
-  const costMark = session.contextWindow?.cost
-    ? paint(asciiLocale() ? "+" : "¤", focused ? "focus" : "edge")
-    : "";
+  const marked = width >= markedWidth;
   const mark = interruptMark(session);
   if (focused || !mark || !text.endsWith(mark))
-    return statusText(session.status, text, marked, focused) + costMark;
+    return statusText(session.status, text, marked, focused);
   const label = text.slice(0, -mark.length);
-  return (
-    statusText(session.status, label, marked) +
-    paint(mark, "redirected") +
-    costMark
-  );
+  return statusText(session.status, label, marked) + paint(mark, "redirected");
 }
 
 function groupName(text: string) {
@@ -734,14 +721,11 @@ function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
       if (!row)
         return pad(paint(clip(title.toUpperCase(), width), "label"), width);
       const { session } = row;
+      const text = fit(value(session, row), width);
       // When the user hides the session column, the first value still carries focus.
       const focused = selected && name === layout.focusColumn;
       if (name === "status")
-        return pad(
-          statusCell(session, value(session, row), width, focused),
-          width,
-        );
-      const text = fit(value(session, row), width);
+        return pad(statusCell(session, text, width, focused), width);
       const tone = focused ? "focus" : sessionCellTone(name, session);
       if (tone) return pad(paint(text, tone), width);
       if (name === "session" && row.kind === "group")

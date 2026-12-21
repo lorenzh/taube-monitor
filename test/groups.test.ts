@@ -808,11 +808,11 @@ test("group overview wraps sorted costs from current logical members, including 
     contextWindow: {
       used: 10,
       size: 100,
-      cost: { amount: run.id === "followup" ? 0.25 : 9, currency: "USD" },
+      cost: { amount: run.id === "followup" ? 0.1 : 9, currency: "USD" },
     },
   }));
   const extra = [
-    { amount: 0.5, currency: "USD" },
+    { amount: 0.2, currency: "USD" },
     { amount: 0, currency: "usd" },
     { amount: Number.MAX_VALUE, currency: "adapter credits" },
     { amount: Number.MAX_VALUE, currency: "adapter credits" },
@@ -833,7 +833,7 @@ test("group overview wraps sorted costs from current logical members, including 
     overview.split("\n").filter((line) => /Reported cost|0 usd/.test(line)),
   ).toHaveLength(2);
   expect(overview.replace(/[│\s]+/gu, " ")).toContain(
-    "Reported cost (partial, at least) 9.75 USD · overflow adapter credits · 0 usd",
+    "Reported cost (partial, at least) 9.3 USD · overflow adapter credits · 0 usd",
   );
   expect(
     overview.split("\n").every((line) => Bun.stringWidth(line) === 46),
@@ -846,15 +846,32 @@ test("group overview wraps sorted costs from current logical members, including 
       contextWindow: {
         used: 0,
         size: 100,
-        cost: { amount: 1, currency: "usd" },
+        cost: { amount: Number.MIN_VALUE, currency: "usd" },
       },
     },
   ]);
   expect(draw(complete)).toContain(
-    "Reported cost  9.75 USD · overflow adapter credits · 1 usd",
+    "Reported cost  9.3 USD · overflow adapter credits · 5e-324 usd",
   );
   ui.key("switchView");
   expect(draw(sessions)).not.toContain("Reported cost");
+});
+
+test("group overview sums 0.1 USD and 0.2 USD without floating-point noise", async () => {
+  const sessions = await watched(
+    parser.map((run, index) => ({
+      ...run,
+      contextWindow: {
+        used: 0,
+        size: 100,
+        cost: { amount: [0.1, 0.2, 0, 0][index], currency: "USD" },
+      },
+    })),
+  );
+  const { ui, draw } = screen();
+  draw(sessions);
+  ui.key("enter");
+  expect(draw(sessions)).toContain("Reported cost  0.3 USD");
 });
 
 test("the completed continuation of a retry counts as done, not failed", async () => {

@@ -21,15 +21,31 @@ export type ListEntry =
   | { kind: "session"; session: MonitorSession }
   | { kind: "group"; group: GroupEntry };
 
+// The smallest positive Number is written as 5e-324. Sum the reported
+// decimal representations exactly before converting each total for display.
+const costDecimalPlaces = 324;
+
+function decimalCostUnits(amount: number) {
+  const [mantissa, exponent = "0"] = String(amount).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const shift = costDecimalPlaces + Number(exponent) - fraction.length;
+  return BigInt(whole + fraction) * 10n ** BigInt(shift);
+}
+
 export function groupCosts({ members, size }: GroupEntry) {
-  const totals = new Map<string, number>();
+  const units = new Map<string, bigint>();
   let reported = 0;
   for (const { contextWindow } of members) {
     if (!contextWindow?.cost) continue;
     const { amount, currency } = contextWindow.cost;
-    totals.set(currency, (totals.get(currency) ?? 0) + amount);
+    units.set(currency, (units.get(currency) ?? 0n) + decimalCostUnits(amount));
     reported++;
   }
+  const totals = Array.from(
+    units,
+    ([currency, amount]) =>
+      [currency, Number(`${amount}e-${costDecimalPlaces}`)] as const,
+  );
   return { totals, partial: reported < size };
 }
 

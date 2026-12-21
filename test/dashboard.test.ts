@@ -413,7 +413,7 @@ test("shows context for group members and a dash for the group summary", () => {
   expect(draw()).not.toContain("80%");
 });
 
-test("shows adapter cost in the context header and marks the list status", () => {
+test("shows adapter cost in the context header and keeps list output identical", () => {
   const contextWindow = { used: 45606, size: 1000000 };
   const running = projectSession(active, {
     ...active,
@@ -425,14 +425,13 @@ test("shows adapter cost in the context header and marks the list status", () =>
   for (const width of [32, 124]) {
     const ui = screen();
     const list = ui.draw([running], width, 30);
-    expect(selectedRow(list)).toMatch(/(?:RUN|running)[¤+]/);
-    expect(list).not.toContain("0.00421");
+    const withoutCost = { ...running, contextWindow };
+    expect(list).toBe(ui.draw([withoutCost], width, 30));
     ui.key("right");
     ui.draw([running], width, 30);
     ui.key("home");
     const detail = ui.draw([running], width, 30);
     expect(detail.replace(/[│\s]+/gu, " ")).toMatch(/tokens · 0\.00421 uSd/);
-    expect(detail).not.toMatch(/[¤+]/);
     expect(
       detail.split("\n").every((line) => Bun.stringWidth(line) === width),
     ).toBe(true);

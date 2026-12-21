@@ -182,8 +182,7 @@ show **Confirmed**. If the harness reports context usage, the top of the
 details shows the percentage and exact token counts. A slim gauge appears
 alongside them when space permits.
 When the adapter reports a cost, the context line also shows the amount and
-its original unit. The list status marks these sessions with `¤` (`+` in
-ASCII locales). Older records without a cost report have no cost display.
+its original unit. Older records without a cost report have no cost display.
 
 ![Session details showing the timestamped conversation and tool group](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
