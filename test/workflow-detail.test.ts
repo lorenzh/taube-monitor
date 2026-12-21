@@ -215,3 +215,26 @@ console.log(JSON.stringify(args[1]==="watch"?{version:1,type:"tree",runId,throug
     }
   },
 );
+
+test("an older list frame cannot reopen a finished detail stream", () => {
+  const ui = createDashboard();
+  const run = { ...samples[0], demo: false, epoch: 1 };
+  ui.setWorkflows([run]);
+  ui.render([], "Live", 124, 30, now);
+  ui.key("home");
+  ui.key("enter");
+  const detail = ui.workflowDetail();
+  if (!detail) throw Error("Expected an open workflow");
+  applyDetailLine(detail, {
+    version: 1,
+    type: "end",
+    runId: run.runId,
+    status: "completed",
+  });
+  ui.setWorkflows([{ ...run }]);
+  ui.render([], "Live", 124, 30, now);
+  expect(ui.workflowDetail()?.run.status).toBe("completed");
+  ui.setWorkflows([{ ...run, epoch: 2 }]);
+  ui.render([], "Live", 124, 30, now);
+  expect(ui.workflowDetail()?.run.status).toBe("running");
+});

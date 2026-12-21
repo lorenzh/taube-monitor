@@ -122,6 +122,11 @@ export class WorkflowDetail {
     }
   }
 
+  updateSummary(run: WorkflowRun) {
+    // The summary stream may lag the terminal detail event for this epoch.
+    if (this.run.status === "running" || run.status !== "running")
+      this.run = run;
+  }
   private switchView() {
     if (this.view !== "Journal") this.journal.previous = this.view;
     if (this.view === "Journal") {

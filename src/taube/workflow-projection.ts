@@ -227,6 +227,18 @@ export function applyDetailLine(detail: WorkflowDetail, line: unknown) {
     const run = parseRun(line.run);
     if (run?.runId === id) detail.run = run;
   }
+  if (
+    line.type === "end" &&
+    line.runId === id &&
+    typeof line.status === "string" &&
+    detail.run.status === "running"
+  ) {
+    detail.run = {
+      ...detail.run,
+      status: text(line.status) ?? detail.run.status,
+      currentStep: undefined,
+    };
+  }
   if (line.type === "event") {
     const event = eventOf(line.event, id);
     if (event) append(detail, event);

@@ -2536,7 +2536,7 @@ export function createDashboard(
         details = false;
         resetDetailSession();
       } else if (run.epoch !== detail?.run.epoch) detail = openWorkflow(run);
-      else if (detail) detail.run = run;
+      else detail?.updateSummary(run);
     }
   }
   function updateSessions(sessions: MonitorSession[]) {
