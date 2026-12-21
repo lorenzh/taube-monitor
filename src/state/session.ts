@@ -65,6 +65,7 @@ export type MonitorSession = Session & {
   masterGeneration?: string;
   originHostname?: string;
   stale?: boolean;
+  workflow?: { runId: string; step: string };
   acpSessionId?: string;
   resumedFromSessionId?: string;
   // All known branches and, when projected, the selected branch in run order.

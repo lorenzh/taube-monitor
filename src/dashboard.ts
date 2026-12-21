@@ -45,6 +45,7 @@ import {
   listEntries,
 } from "./state/session-groups.ts";
 import { isFinished, runStart, sessionOrder } from "./state/session-order.ts";
+import type { WorkflowRun } from "./state/workflows.ts";
 import {
   clean,
   clip,
@@ -72,6 +73,7 @@ import {
 } from "./timestamp-display.ts";
 import type { Transcript } from "./turns.ts";
 import { markdownLines } from "./view/markdown.ts";
+import { workflowFrame } from "./view/workflow-page.ts";
 
 // The open reply input of the details view. It replaces the facts footer.
 export type ReplyPanel = {
@@ -88,7 +90,16 @@ type ListRow = {
 };
 
 const viewFilters = ["all", "groups", "single"] as const;
+const workflowViews = [
+  "all",
+  "workflows",
+  "outside",
+  "groups",
+  "single",
+] as const;
 const viewLabels = {
+  workflows: "workflows",
+  outside: "outside workflows",
   all: "all",
   groups: "groups only",
   single: "single sessions",
@@ -187,6 +198,15 @@ function groupProgress({ members, size }: GroupEntry) {
 }
 
 function progressText(session: MonitorSession, row?: ListRow) {
+  if (row?.group?.workflow) {
+    if (row.kind === "group") return clean(row.group.workflow.progress);
+    const parent = row.group.members.find(
+      (m) => m.id === session.resumedFromSessionId,
+    );
+    return parent?.workflow
+      ? `continues ${clean(parent.workflow.step)}`
+      : "1 dispatch";
+  }
   if (row?.kind === "group" && row.group) return groupProgress(row.group);
   if (row?.kind !== "member") return "—";
   const model = session.model ?? session.requestedModel;
@@ -209,10 +229,10 @@ function nameText(
   if (row?.kind === "group") {
     const marks = groupMarks();
     const fold = row.open ? marks.open : marks.folded;
-    return `${fold} ${marks.group} ${clean(row.group?.name ?? "")}`;
+    return `${fold} ${row.group?.workflow ? "⧉" : marks.group} ${clean(row.group?.name ?? "")}`;
   }
   if (row?.kind === "member")
-    return `    ${clean(session.group?.label ?? session.rawId ?? session.id)}`;
+    return `    ${clean(session.workflow?.step ?? session.group?.label ?? session.rawId ?? session.id)}`;
   const id = clean(session.acpSessionId ?? "—");
   const alias = withAlias && clean(session.requestId ?? "");
   const available = cells - 2; // Single-row indentation.
@@ -253,6 +273,7 @@ function worktreeCell(label: string, cells: number) {
 // Member worktrees of one group share a prefix, so their cells keep the end.
 // Single sessions clip as before.
 function directoryText(session: MonitorSession, cells: number, row?: ListRow) {
+  if (row?.group?.workflow && row.kind === "member") return "";
   const label = worktreeLabel(session);
   if (label === undefined)
     return clipPath(clean(session.cwd ?? "") || "—", cells);
@@ -274,6 +295,7 @@ function matchesSearch(session: MonitorSession, needle: string) {
     callerName(session),
     session.group?.id,
     session.group?.label,
+    session.workflow?.step,
     tree?.branch,
     tree && worktreeName(tree.path),
   ].some((value) =>
@@ -356,12 +378,23 @@ function groupedPriority(width: number): ColumnSize[] {
   ];
 }
 
-type ListFeatures = { hosts?: boolean; worktrees: boolean; groups: boolean };
+type ListFeatures = {
+  workflows?: boolean;
+  hosts?: boolean;
+  worktrees: boolean;
+  groups: boolean;
+};
 
 function automaticPriority(width: number, features: ListFeatures) {
   const sizes = features.groups
     ? groupedPriority(width)
     : defaultPriority(width, features.worktrees);
+  if (features.workflows) {
+    const progress = sizes.find(([name]) => name === "progress");
+    if (progress) progress[1] = Math.max(progress[1], width >= 116 ? 22 : 16);
+    const directory = sizes.find(([name]) => name === "directory");
+    if (directory) directory[1] = 12;
+  }
   if (features.hosts) sizes.splice(1, 0, ["host", 7]);
   return sizes;
 }
@@ -480,6 +513,7 @@ function sessionColumns(
     timestamps,
     today,
     grouped: features.groups,
+    workflows: features.workflows,
     withAlias: !sizes.some(([name]) => name === "alias"),
   };
   return {
@@ -499,10 +533,14 @@ type ColumnContext = {
   timestamps: TimestampDisplay;
   today: number;
   grouped: boolean;
+  workflows?: boolean;
   withAlias: boolean;
 };
 
-function nameColumn(cells: number, { grouped, withAlias }: ColumnContext) {
+function nameColumn(
+  cells: number,
+  { grouped, withAlias, workflows }: ColumnContext,
+) {
   const column = { width: cells, name: "session" as const };
   if (!grouped)
     return {
@@ -513,7 +551,7 @@ function nameColumn(cells: number, { grouped, withAlias }: ColumnContext) {
     };
   return {
     ...column,
-    title: cells >= 13 ? "Name / member" : "Name",
+    title: workflows ? "Name / step" : cells >= 13 ? "Name / member" : "Name",
     value: (s: MonitorSession, row?: ListRow) =>
       nameText(s, row, cells, withAlias),
   };
@@ -1475,9 +1513,13 @@ function statusBreakdown(rows: readonly ListRow[]) {
 }
 
 function kindBreakdown(rows: readonly ListRow[]) {
-  const groups = rows.filter(({ kind }) => kind === "group").length;
+  const workflows = rows.filter(
+    (r) => r.kind === "group" && r.group?.workflow,
+  ).length;
+  const groups = rows.filter(({ kind }) => kind === "group").length - workflows;
   const singles = rows.filter(({ kind }) => kind === "session").length;
   return [
+    workflows ? plural(workflows, "workflow") : "",
     groups ? plural(groups, "group") : "",
     singles ? plural(singles, "session") : "",
   ]
@@ -1498,13 +1540,7 @@ function holds(group: GroupEntry, id: string | undefined) {
   );
 }
 
-type ViewFilter = (typeof viewFilters)[number];
-
-function viewAllows(view: ViewFilter, session: MonitorSession) {
-  return (
-    view === "all" || (view === "groups") === (session.group !== undefined)
-  );
-}
+type ViewFilter = (typeof workflowViews)[number];
 
 export function createDashboard(
   options: DashboardOptions = {},
@@ -1536,6 +1572,18 @@ export function createDashboard(
   let host: string | undefined;
   let statusIndex = 0;
   let viewIndex = 0;
+  let workflows: WorkflowRun[] = [];
+  let workflowName: string | undefined;
+  let workflowPage: GroupEntry | undefined;
+  const views = () => (workflows.length ? workflowViews : viewFilters);
+  function selectedWorkflow() {
+    if (details || overview) return;
+    const row = rows[index];
+    return (
+      workflowPage ??
+      (row?.kind === "group" && row.group?.workflow ? row.group : undefined)
+    );
+  }
   // Fold choices by group key. Without a choice, active groups stay open.
   const folds = new Map<string, boolean>();
   let harness: string | undefined;
@@ -1766,6 +1814,7 @@ export function createDashboard(
     return Boolean(
       statusIndex ||
         viewIndex ||
+        workflowName ||
         query ||
         host !== undefined ||
         harness !== undefined ||
@@ -1800,23 +1849,32 @@ export function createDashboard(
     );
   }
 
-  function entryRows(
-    entry: ListEntry,
-    matches: (session: MonitorSession) => boolean,
+  function workflowRows(
+    group: GroupEntry,
     view: ViewFilter,
+    matches: (session: MonitorSession) => boolean,
   ): ListRow[] {
-    if (entry.kind === "session")
-      return view !== "groups" && matches(entry.session)
-        ? [{ kind: "session", key: entry.session.id, session: entry.session }]
-        : [];
-    const { group } = entry;
-    const members = view === "single" ? [] : group.members.filter(matches);
-    if (!members.length) return [];
-    const open = isOpen(group);
-    const shown = open ? members : [];
+    if (
+      (view !== "all" && view !== "workflows") ||
+      (workflowName && group.name !== workflowName)
+    )
+      return [];
+    const members = matches(group.summary)
+      ? group.members
+      : group.members.filter(matches);
+    if (!members.length && !matches(group.summary)) return [];
+    const open = folds.get(group.key) ?? !isFinished(group.summary.status);
+    return groupRows(group, members, open);
+  }
+
+  function groupRows(
+    group: GroupEntry,
+    members: MonitorSession[],
+    open: boolean,
+  ): ListRow[] {
     return [
       { kind: "group", key: group.key, session: group.summary, group, open },
-      ...shown.map(
+      ...(open ? members : []).map(
         (session): ListRow => ({
           kind: "member",
           key: session.id,
@@ -1825,6 +1883,26 @@ export function createDashboard(
         }),
       ),
     ];
+  }
+
+  function entryRows(
+    entry: ListEntry,
+    matches: (session: MonitorSession) => boolean,
+    view: ViewFilter,
+  ): ListRow[] {
+    if (entry.kind === "group" && entry.group.workflow)
+      return workflowRows(entry.group, view, matches);
+    if (workflowName || view === "workflows") return [];
+    if (entry.kind === "session") {
+      if (view === "groups" || !matches(entry.session)) return [];
+      return [
+        { kind: "session", key: entry.session.id, session: entry.session },
+      ];
+    }
+    const { group } = entry;
+    const members = group.members.filter(matches);
+    if (!members.length || view === "single") return [];
+    return groupRows(group, members, isOpen(group));
   }
 
   function rowIndex(key: string | undefined) {
@@ -1864,9 +1942,18 @@ export function createDashboard(
 
   function refresh() {
     const matches = sessionFilter();
-    const view = viewFilters[viewIndex];
+    const view = views()[viewIndex];
     rows = entries.flatMap((entry) => entryRows(entry, matches, view));
-    matched = ordered.filter((s) => viewAllows(view, s) && matches(s)).length;
+    matched = rows.reduce(
+      (sum, row) =>
+        sum +
+        (row.kind === "session"
+          ? 1
+          : row.kind === "group" && row.group
+            ? row.group.members.filter(matches).length
+            : 0),
+      0,
+    );
     const firstFinished = rows.findIndex(rowFinished);
     const split = firstFinished < 0 ? rows.length : firstFinished;
     activeSessions = rows.slice(0, split);
@@ -1900,7 +1987,14 @@ export function createDashboard(
     return groupRowKey(row.group, !!row.open, key);
   }
 
+  function workflowRowKey(group: GroupEntry, key: string) {
+    if (key === "enter") workflowPage = group;
+    else if (key === "right" || key === "left") setOpen(group, key === "right");
+    else return false;
+    return true;
+  }
   function groupRowKey(group: GroupEntry, open: boolean, key: string) {
+    if (group.workflow) return workflowRowKey(group, key);
     if (key === "enter" || (key === "right" && open))
       groupPage = createGroupPage(group);
     else if (key === "right") setOpen(group, true);
@@ -1914,7 +2008,14 @@ export function createDashboard(
   ) {
     const values = [
       ...new Set(
-        ordered.map(value).filter((v): v is string => v !== undefined),
+        [
+          ...ordered,
+          ...entries.flatMap((e) =>
+            e.kind === "group" && e.group.workflow ? [e.group.summary] : [],
+          ),
+        ]
+          .map(value)
+          .filter((v): v is string => v !== undefined),
       ),
     ].sort();
     if (current === undefined) return values[0];
@@ -2077,9 +2178,15 @@ export function createDashboard(
         caller = undefined;
         query = "";
         viewIndex = 0;
+        workflowName = undefined;
         break;
+      case "workflowFilter": {
+        const names = [...new Set(workflows.map((r) => r.name))].sort();
+        workflowName = names[names.indexOf(workflowName ?? "") + 1];
+        break;
+      }
       case "viewFilter":
-        viewIndex = (viewIndex + 1) % viewFilters.length;
+        viewIndex = (viewIndex + 1) % views().length;
         break;
       case "f":
         statusIndex = (statusIndex + 1) % statusFilters.length;
@@ -2175,12 +2282,16 @@ export function createDashboard(
       help = createKeyboardHelp();
       return;
     }
+    if (workflowPage) return workflowKey(key);
     if (hostKey(key) || groupKeypress(key)) return;
     if (verticalKey(key) || jumpKey(key) || detailKey(key) || foldKey(key))
       return;
     viewKey(key);
   }
 
+  function workflowKey(key: string) {
+    if (key === "escape" || key === "left") workflowPage = undefined;
+  }
   function groupKeypress(key: string) {
     if (groupPage && !details) {
       groupPageKey(groupPage, key);
@@ -2275,7 +2386,7 @@ export function createDashboard(
   }
 
   function mouse(event: MonitorMouseEvent) {
-    if (options.mouseEnabled === false || overview) return;
+    if (options.mouseEnabled === false || overview || workflowPage) return;
     if (permission) return permissionMouse(event);
     if (help) {
       if (help.mouse(event)) help = undefined;
@@ -2287,10 +2398,19 @@ export function createDashboard(
     return click(event);
   }
 
+  function syncWorkflowPage() {
+    if (workflowPage) {
+      const selected = entries.find(
+        (e) => e.kind === "group" && e.group.key === workflowPage?.key,
+      );
+      workflowPage = selected?.kind === "group" ? selected.group : undefined;
+    }
+  }
   function updateSessions(sessions: MonitorSession[]) {
     if (sessions !== previousSnapshot) {
       previousSnapshot = sessions;
-      entries = listEntries(sessions);
+      entries = listEntries(sessions, workflows);
+      syncWorkflowPage();
       ordered = entries
         .flatMap((entry) =>
           entry.kind === "group" ? entry.group.members : [entry.session],
@@ -2301,6 +2421,7 @@ export function createDashboard(
         hosts:
           hosts.some((h) => h.name !== "local") ||
           ordered.some((s) => s.host && s.host !== "local"),
+        workflows: !!workflows.length,
         groups: entries.some((entry) => entry.kind === "group"),
       };
       if (groupPage) {
@@ -2371,6 +2492,10 @@ export function createDashboard(
     return sourceBelow;
   }
 
+  function addViewFilters(entries: [string, string][]) {
+    if (workflowName) entries.push(["Workflow", clean(workflowName)]);
+    if (viewIndex) entries.push(["View", viewLabels[views()[viewIndex]]]);
+  }
   function filterEntries() {
     const entries: [string, string][] = [];
     if (host !== undefined) entries.push(["Host", clean(host)]);
@@ -2378,7 +2503,7 @@ export function createDashboard(
     if (harness !== undefined) entries.push(["Harness", harness]);
     if (dispatcher !== undefined) entries.push(["Dispatcher", dispatcher]);
     if (caller !== undefined) entries.push(["Caller", clean(caller)]);
-    if (viewIndex) entries.push(["View", viewLabels[viewFilters[viewIndex]]]);
+    addViewFilters(entries);
     if (query && !beforeSearch) entries.push(["Search", query]);
     return entries;
   }
@@ -2720,7 +2845,7 @@ export function createDashboard(
           !sourceStale(selected) && !("reason" in replyAvailability(selected)),
         interrupt: stopControls?.canInterrupt?.(selected) ?? false,
       },
-      features.groups || viewIndex ? viewFilters[viewIndex] : undefined,
+      features.groups || viewIndex ? views()[viewIndex] : undefined,
     );
     if (bar.backWidth) backRow = lines.length + 1;
     backWidth = bar.backWidth;
@@ -2733,15 +2858,22 @@ export function createDashboard(
     lines.push(bar.line);
   }
 
-  function drawBackground(
+  function rowSelection() {
+    return selectedWorkflow()?.summary ?? currentSession();
+  }
+  function listSource(source: string) {
+    return workflows.length
+      ? `${source} · ${plural(workflows.length, "workflow")} · ${plural(ordered.length, "session")}`
+      : source;
+  }
+  function containerFrame(
     frame: Frame,
     source: string,
     now: number,
-    transcript?: Transcript,
     stopControls?: StopControls,
-    reply?: ReplyPanel,
   ) {
-    const { lines, inset, inside, row, framed, bottom, width } = frame;
+    if (workflowPage)
+      return workflowFrame(workflowPage, frame.width, frame.height);
     if (groupPage && !details)
       return groupPage.render(
         frame.width,
@@ -2753,11 +2885,23 @@ export function createDashboard(
         groupViews,
         stopControls,
       );
-    const selected = currentSession();
+  }
+  function drawBackground(
+    frame: Frame,
+    source: string,
+    now: number,
+    transcript?: Transcript,
+    stopControls?: StopControls,
+    reply?: ReplyPanel,
+  ) {
+    const { lines, inset, inside, row, framed, bottom, width } = frame;
+    const page = containerFrame(frame, source, now, stopControls);
+    if (page !== undefined) return page;
+    const selected = rowSelection();
     const inspecting = details && selected !== undefined;
     const sourceBelow = drawHeading(
       frame,
-      detailSource(source, selected),
+      detailSource(listSource(source), selected),
       inspecting,
       breadcrumbs(selected),
     );
@@ -2885,6 +3029,13 @@ export function createDashboard(
   return {
     render,
     updateSessions,
+    inspectedWorkflow: selectedWorkflow,
+    setWorkflows(next: WorkflowRun[]) {
+      if (Boolean(next.length) !== Boolean(workflows.length)) viewIndex = 0;
+      workflows = next;
+      if (!next.some((r) => r.name === workflowName)) workflowName = undefined;
+      previousSnapshot = undefined;
+    },
     resetSourceContext() {
       staleHosts.clear();
       details = false;

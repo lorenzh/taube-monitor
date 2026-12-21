@@ -36,6 +36,9 @@ reads Taube's session records from disk.
 | Module | Owns |
 | --- | --- |
 | `src/hosts.ts` | Host discovery, scoped IDs, reconnects and host telemetry. The watch aggregate commits rows to the frame store before delivering snapshot notices and delta revisions. |
+| `src/taube/workflows.ts` | Reads local workflow summaries and submits confirmed stops. |
+| `src/state/workflows.ts` | Workflow projections and sample runs for the demo. |
+| `src/view/workflow-page.ts` | Renders the selected workflow tree. |
 | `src/taube/source-frames.ts` | Source lifecycle notices and exact reads of committed rows, scoped by monitoring context, host, source lifetime and snapshot revision. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |

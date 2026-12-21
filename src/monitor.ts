@@ -51,6 +51,7 @@ import type {
   Session,
   WorktreeChanges,
 } from "./state/session.ts";
+import { sampleWorkflows } from "./state/workflows.ts";
 import { spawnResolvedTaube } from "./taube/process.ts";
 import {
   recordedDelivery,
@@ -60,6 +61,7 @@ import {
 import { resolveTaube } from "./taube/resolve.ts";
 import type { SourceNotice } from "./taube/source-frames.ts";
 import { isObject } from "./taube/values.ts";
+import { stopWorkflow, watchWorkflows } from "./taube/workflows.ts";
 import {
   cliSupportsCustomHome,
   defaultTaubeHome,
@@ -264,6 +266,12 @@ export function projectSession(
       ? terminalText(record.origin.hostname)
       : undefined,
     group,
+    workflow:
+      isObject(record.workflow) &&
+      typeof record.workflow.runId === "string" &&
+      typeof record.workflow.step === "string"
+        ? { runId: record.workflow.runId, step: record.workflow.step }
+        : undefined,
     caller: recordedCaller(record.caller),
     cwd: terminalText(record.cwd),
     worktree: recordedWorktree(record.worktree),
@@ -421,7 +429,25 @@ function sampleGroups(now: number) {
     ...member,
     group: { ...member.group, size: 3 },
   }));
-  return [...parser, ...docs];
+  return [
+    ...parser,
+    ...docs,
+    ...["impl", "rounds#1.review", "rounds#1.fix", "rounds#2.review"].map(
+      (step, i) => ({
+        id: `sample-step-${i}`,
+        acpSessionId: `acp-step-${i}`,
+        workflow: { runId: "demo-1", step },
+        dispatcher: "demo-1",
+        target: i % 2 ? "codex" : "claude",
+        status: i === 3 ? "running" : "completed",
+        startedAt: new Date(now - 252000 + i * 60000).toISOString(),
+        finishedAt:
+          i === 3
+            ? undefined
+            : new Date(now - 192000 + i * 60000).toISOString(),
+      }),
+    ),
+  ];
 }
 
 export async function* sampleEvents(signal: AbortSignal) {
@@ -686,6 +712,7 @@ export async function runMonitor(
   let source = "Connecting to Taube";
   let watchFailed = false;
   let discoveryProblem: string | undefined;
+  let workflowWatch: Promise<void> | undefined;
   let discovery: ReturnType<typeof createHostDiscovery> | undefined;
   const live = createHostSources(
     (host, signal, masterGeneration) =>
@@ -758,10 +785,16 @@ export async function runMonitor(
   const { promise: quit, resolve: stop } = Promise.withResolvers<void>();
   const turns = createTurnReader(scope, redraw);
   const groupReaders = createGroupReaders(scope, redraw);
+  function selectedRun(id: string) {
+    const group = dashboard.inspectedWorkflow();
+    if (group?.summary.id === id) return group.workflow;
+  }
   async function requestStop(id: string) {
     const group = dashboard.inspectedGroup();
     if (scope.kind === "demo") return "failed" as const;
-    if (!group || group.key !== id) {
+    const workflow = selectedRun(id);
+    if (workflow) return stopWorkflow(workflow, env, abort.signal);
+    if (group?.key !== id) {
       const run = sessions.get(id);
       if (!run || stale(run)) return "failed" as const;
       return requestSessionStop(
@@ -791,6 +824,8 @@ export async function runMonitor(
   const sessionStop = createSessionStop(
     () => {
       if (dashboard.isHelping() || dashboard.isSearching()) return;
+      const workflow = dashboard.inspectedWorkflow();
+      if (workflow) return workflow.summary;
       const group = dashboard.inspectedGroup();
       if (group)
         return stale(group.summary) || groupStopReason(group)
@@ -897,7 +932,8 @@ export async function runMonitor(
             frame,
             stdout.columns,
             stdout.rows,
-            dashboard.inspectedGroup()?.name ??
+            dashboard.inspectedWorkflow()?.workflow?.runId ??
+              dashboard.inspectedGroup()?.name ??
               sessions.get(sessionStop.confirmation)?.rawId ??
               sessionStop.confirmation,
             !!dashboard.inspectedGroup(),
@@ -1148,10 +1184,20 @@ export async function runMonitor(
     if (scope.kind === "demo") {
       source = "Offline · sample sessions";
       dashboard.setHosts([{ name: "local", fresh: true }]);
+      dashboard.setWorkflows(sampleWorkflows(Date.now()));
       void playDemo();
       return;
     }
     live.reconcile([{ name: "local" }]);
+    workflowWatch = watchWorkflows(
+      scopeArgs(scope),
+      env,
+      abort.signal,
+      (runs) => {
+        dashboard.setWorkflows(runs);
+        redraw();
+      },
+    );
     discovery = createHostDiscovery(
       (signal) => discoverHosts(env, signal),
       (hosts) => {
@@ -1222,7 +1268,7 @@ export async function runMonitor(
     } finally {
       leaveTerminal();
       await Promise.all([turnsClosed, groupReaders.sync([], []), settingsIO]);
-      await Promise.all([live.close(), discovery?.close()]);
+      await Promise.all([live.close(), discovery?.close(), workflowWatch]);
       for (const signal of signals) process.off(signal, onSignal);
       stdin.off("error", onTerminalError);
       stdout.off("error", onTerminalError);

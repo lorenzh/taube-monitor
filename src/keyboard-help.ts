@@ -43,12 +43,12 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
       ["firstLine", "Jump to first list row or first line"],
       ["lastLine", "Jump to last list row or last line"],
-      ["openDetails", "Open at latest event, or unfold a group, then open it"],
-      ["toggleDetails", "Open a group or session, or toggle the focused item"],
+      ["openDetails", "Open at latest event, or unfold a group or workflow"],
       [
-        "back",
-        "Return to the previous view, fold a group or select a member's group",
+        "toggleDetails",
+        "Open a workflow, group or session, or toggle the focused item",
       ],
+      ["back", "Return to the previous view, fold a group or workflow"],
     ],
   ],
   [
@@ -64,7 +64,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ],
       [
         "viewFilter",
-        "Switch view: all rows, only groups or only single sessions",
+        "Switch view: all rows, workflows, other sessions or groups",
       ],
       ["clearFilters", "Clear all filters"],
       [["Backspace"], "Erase a character in search"],
@@ -107,6 +107,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       [["F3"], "Stop the selected live run, or the group in its details"],
       ["quit", "Quit from the dashboard or details"],
       [["Ctrl+C"], "Quit anytime"],
+      ["workflowFilter", "Cycle workflow name"],
       ["hostFilter", "Cycle configured host"],
       ["hostOverview", "Show host overview"],
     ],

@@ -434,9 +434,9 @@ test.each([...presetNames])(
     editor.key("Tab");
     editor.key("Tab");
     const settings = Bun.stripANSI(editor.render(72, 50));
-    expect(settings).toMatch(/View: all, groups, single +w/);
-    expect(settings).toMatch(/Open details \/ unfold group +/);
-    expect(settings).toMatch(/Back \/ fold group +/);
+    expect(settings).toMatch(/View: all\/runs\/outside\/groups\/single +w/);
+    expect(settings).toMatch(/Open details \/ unfold group or run +/);
+    expect(settings).toMatch(/Back \/ fold group or run +/);
   },
 );
 
@@ -456,7 +456,7 @@ test.each([...presetNames])(
     editor.key("Tab");
     editor.key("Tab");
     expect(Bun.stripANSI(editor.render(72, 50))).toMatch(
-      /View: all, groups, single +\(no keys\)/,
+      /View: all\/runs\/outside\/groups\/single +\(no keys\)/,
     );
     for (const action of Object.keys(commands)) {
       if (action === "viewFilter") break;

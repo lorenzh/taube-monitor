@@ -295,10 +295,12 @@ async function expectScopedReads(
       ? []
       : [{ args: ["hosts", "--connected", "--json"], canonical: home }],
   );
-  expect(calls.filter((call) => call.args[0] !== "hosts")).toEqual([
-    ...probes,
-    ...reads,
-  ]);
+  expect(calls.filter((call) => call.args[0] === "workflow")).toEqual(
+    blocked ? [] : [{ args: ["workflow", "watch", ...scope], canonical: home }],
+  );
+  expect(
+    calls.filter((call) => !["hosts", "workflow"].includes(call.args[0])),
+  ).toEqual([...probes, ...reads]);
 }
 
 test.skipIf(process.platform === "win32")(
@@ -325,7 +327,9 @@ if (args[0] === "--print-home") {
   console.log(behavior === "match" ? canonical : process.env.HOME + "/.taube");
   process.exit(0);
 }
+if (args[0]==="workflow")process.exit(1);
 if (args[1] === "turns") {
+  while (!readFileSync(${JSON.stringify(invocation)}, "utf8").includes('"workflow"')) await Bun.sleep(5);
   // Keep the fixture open until the independent discovery child logs its argv.
   while (!readFileSync(${JSON.stringify(invocation)}, "utf8").includes('"hosts"')) await Bun.sleep(5);
   console.log(JSON.stringify({sessionId: args[2], available: true, turns: []}));

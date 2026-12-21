@@ -120,3 +120,23 @@ Choose a palette or add your own. See [Themes](settings.md#themes).
 ## Export a report
 
 Report mode turns saved Taube watch events into a Markdown or JSON summary. See [Export a report](reports.md).
+
+## Workflow runs in the list
+
+When the local CLI supports `taube workflow watch`, each run has a **⧉** row.
+Its progress shows the current round or spread and dispatch budget when
+available. Completed runs show the dispatch count. Failed runs show the limit
+they reached. The header counts workflows and sessions separately. The Claude
+Code plugin still counts sessions.
+
+Running workflows start expanded. Finished workflows start folded. Press **←**
+to fold or **→** to expand. Press **Enter** on a run to open its tree and
+**Esc** to return. Press **Enter** on an indented step to inspect its session.
+**F3** on a running workflow asks for confirmation before `taube workflow stop`.
+On a step, F3 applies to that session.
+
+Press **w** to cycle through all rows, workflows, sessions outside workflows,
+groups and single sessions. **Alt+w** selects a workflow name. Use **/** to
+search a name or step, **f** to filter by status and **c** to clear filters.
+Your fold choices survive changes to the filters. An older CLI without this
+stream keeps the usual session and group views.
