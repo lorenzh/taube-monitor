@@ -423,6 +423,15 @@ test("loads without creating directories and round-trips repeated saves", () =>
     expect(readdirSync(directory)).toEqual(["config.json"]);
   }));
 
+test("loads the context column from monitor/config.json in configured order", () =>
+  withSettingsDirectory(async (_base, directory, file) => {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(file, '{"columns":["session","context","status"]}');
+    const columns: SettingsDraft["columns"] = ["session", "context", "status"];
+    expect((await readMonitorConfig()).columns).toEqual(columns);
+    expect((await loadSettingsDocument()).draft.columns).toEqual(columns);
+  }));
+
 test("loads old settings with the system format and persists a validated date/time choice", () =>
   withSettingsDirectory(async (_base, directory, file) => {
     mkdirSync(directory, { recursive: true });
