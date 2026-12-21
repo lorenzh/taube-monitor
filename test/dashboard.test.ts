@@ -368,6 +368,79 @@ test("prioritizes project beside harness and keeps ACP identity on compact scree
   expect(selectedRow(ui.draw([running], 32, 18))).toMatch(/acp-z +codex +RUN/);
 });
 
+test("fits the optional context column and leaves automatic layouts unchanged", () => {
+  const ui = createDashboard({ columns: ["session", "harness", "context"] });
+  const running = { ...active, contextWindow: { used: 366, size: 1000 } };
+  for (const [width, heading] of [
+    [21, "CTX"],
+    [23, "CTX"],
+    [28, "CONTEXT"],
+    [124, "CONTEXT"],
+  ] as const) {
+    const frame = Bun.stripANSI(
+      ui.render([running, done], "Offline", width, 20, now),
+    );
+    expect(frame).toContain(heading);
+    if (heading === "CTX") expect(frame).not.toContain("CONTEXT");
+    expect(selectedRow(frame)).toMatch(/acp-z[^\n]*37%/);
+    expect(frame).toMatch(/acp-a[^\n]*—/);
+    expect(
+      frame.split("\n").every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+  }
+  const defaults = screen();
+  for (const width of [78, 124]) {
+    expect(defaults.draw([running, done], width)).toBe(
+      defaults.draw([active, done], width),
+    );
+  }
+});
+
+test("shows context for group members and a dash for the group summary", () => {
+  const ui = createDashboard({ columns: ["session", "context"] });
+  const member = {
+    ...active,
+    group: { id: "sample-group", label: "sample-member", index: 1, size: 2 },
+    contextWindow: { used: 80, size: 100 },
+  };
+  const draw = () =>
+    Bun.stripANSI(ui.render([member], "Offline", 124, 20, now));
+  const automatic = screen();
+  expect(automatic.draw([member], 124)).not.toContain("CONTEXT");
+  expect(draw()).toMatch(/sample-group[^\n]*—/);
+  expect(draw()).toMatch(/sample-member[^\n]*80%/);
+  ui.key("left");
+  expect(draw()).not.toContain("80%");
+});
+
+test("colors context at the usage thresholds and gives focus precedence", () => {
+  const original = process.env.NO_COLOR;
+  try {
+    delete process.env.NO_COLOR;
+    for (const [used, percent, tone] of [
+      [799, "80%", "1;96"],
+      [800, "80%", "93"],
+      [949, "95%", "93"],
+      [950, "95%", "91"],
+    ] as const) {
+      const session = { ...active, contextWindow: { used, size: 1000 } };
+      const ui = createDashboard({ columns: ["session", "context"] });
+      expect(ui.render([session], "Offline", 78, 20, now)).toContain(
+        `\x1b[${tone}m${percent}\x1b[0m`,
+      );
+    }
+    const ui = createDashboard({ columns: ["context", "status"] });
+    const session = { ...active, contextWindow: { used: 100, size: 100 } };
+    const frame = ui.render([session], "Offline", 78, 20, now);
+    expect(frame).toContain("\x1b[1;4;96m100%\x1b[0m");
+    expect(frame).not.toContain("\x1b[91m100%\x1b[0m");
+    expect(session.status).toBe("running");
+  } finally {
+    if (original === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = original;
+  }
+});
+
 test("shows model and effort by default as space permits, with placeholders for old records", () => {
   const running = { ...active, model: "sample-v1", target: "codex" };
   const ui = screen();

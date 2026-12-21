@@ -298,6 +298,7 @@ const minimumWidths = {
   status: 4,
   model: 5,
   effort: 6,
+  context: 4,
   progress: 8,
   directory: 4,
 } as const;
@@ -446,6 +447,12 @@ function columnSizes(
   if (!names)
     sizes.sort(([a], [b]) => columnNames.indexOf(a) - columnNames.indexOf(b));
   room = reserveColumnSpace(sizes, room, width, timestamps, showDates);
+  const context = sizes.find(([name]) => name === "context");
+  if (context) {
+    const extra = Math.min(3, room);
+    context[1] += extra;
+    room -= extra;
+  }
   distributeColumnSpace(sizes, room);
   return sizes;
 }
@@ -613,6 +620,13 @@ function sessionColumn(
         title: "Effort",
         value: (s) => clean(s.effort ?? "—"),
       };
+    case "context":
+      return {
+        ...column,
+        title: cells >= 7 ? "Context" : "Ctx",
+        value: (s) =>
+          s.contextWindow ? contextFill(s.contextWindow).percent : "—",
+      };
     case "directory":
       return {
         ...column,
@@ -695,6 +709,12 @@ function groupName(text: string) {
   return text.replace(` ${mark} `, ` ${paint(mark, "accent")} `);
 }
 
+function sessionCellTone(name: ColumnName, session: MonitorSession) {
+  if (name === "project" || name === "harness") return name;
+  if (name === "context" && session.contextWindow)
+    return contextFill(session.contextWindow).tone;
+}
+
 function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
   const cells = layout.columns.map(
     ({ name, title, width, value, fit = clip }) => {
@@ -706,9 +726,8 @@ function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
       const focused = selected && name === layout.focusColumn;
       if (name === "status")
         return pad(statusCell(session, text, width, focused), width);
-      if (focused) return pad(paint(text, "focus"), width);
-      if (name === "project" || name === "harness")
-        return pad(paint(text, name), width);
+      const tone = focused ? "focus" : sessionCellTone(name, session);
+      if (tone) return pad(paint(text, tone), width);
       if (name === "session" && row.kind === "group")
         return pad(groupName(text), width);
       return pad(text, width);
@@ -872,12 +891,17 @@ const transcriptStatus = {
   error: "Unable to read session turns.",
 };
 
-function contextValues(context: NonNullable<MonitorSession["contextWindow"]>) {
+function contextFill(context: NonNullable<MonitorSession["contextWindow"]>) {
   const fraction = context.used / context.size;
   const percent = `${Math.round(fraction * 100)}%`;
-  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")}`;
   const tone =
     fraction >= 0.95 ? "failed" : fraction >= 0.8 ? "interrupted" : "accent";
+  return { fraction, percent, tone } as const;
+}
+
+function contextValues(context: NonNullable<MonitorSession["contextWindow"]>) {
+  const { fraction, percent, tone } = contextFill(context);
+  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")}`;
   function gauge(cells: number) {
     const filled = Math.round(Math.min(1, fraction) * cells);
     return (
