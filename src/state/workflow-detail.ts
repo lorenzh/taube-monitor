@@ -1,3 +1,4 @@
+import { graphMove, type SpreadWindow } from "./workflow-graph.ts";
 import { WorkflowJournal } from "./workflow-journal.ts";
 import type { WorkflowRun } from "./workflows.ts";
 export type WorkflowEvent = {
@@ -46,6 +47,7 @@ export class WorkflowDetail {
   value?: { path: string; preview: string };
   notice?: string;
   pageSize = 8;
+  window?: SpreadWindow;
   constructor(run: WorkflowRun) {
     this.run = run;
   }
@@ -128,12 +130,26 @@ export class WorkflowDetail {
     }
     this.view = views[(views.indexOf(this.view) + 1) % views.length];
   }
+  private graphKey(key: string) {
+    const next = graphMove(this, key);
+    if (!next) return;
+    this.selected = next.path;
+    this.manual = true;
+    this.value = undefined;
+    let parent = next.parent;
+    while (parent) {
+      this.folds.set(parent, false);
+      parent = this.steps.get(parent)?.parent;
+    }
+  }
+
   key(key: string) {
     if (key === "switchView") {
       this.switchView();
       return;
     }
     if (this.view === "Journal") return this.journal.key(this, key);
+    if (this.view === "Graph") return this.graphKey(key);
     const rows = this.visible();
     const index = rows.findIndex((s) => s.path === this.selected);
     const step = rows[index];

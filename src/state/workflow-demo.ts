@@ -69,6 +69,7 @@ export function openWorkflow(run: WorkflowRun) {
     fix.harness = "claude";
     fix.continues = "impl";
     fix.when = "open findings";
+    fix.reads = ["review"];
     if (n === 1) fix.sessionId = "sample-step-2";
   }
   sampleSpread(run, add);

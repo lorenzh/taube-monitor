@@ -11,24 +11,10 @@ import {
   terminalFrame,
   widthOf,
 } from "../terminal-chrome.ts";
+import { mark } from "./workflow-box.ts";
+import { graphCount, workflowGraph } from "./workflow-graph.ts";
 import { workflowJournal } from "./workflow-journal.ts";
-import { workflowGraph } from "./workflow-views.ts";
 
-function mark(status: string) {
-  switch (status) {
-    case "completed":
-      return "✓";
-    case "running":
-      return "●";
-    case "failed":
-    case "interrupted":
-      return "✗";
-    case "skipped":
-      return "–";
-    default:
-      return "○";
-  }
-}
 function gauge(n: number, max: number | undefined, width: number) {
   if (!max || !width) return "";
   const used = Math.min(width, Math.max(0, Math.round((n / max) * width)));
@@ -210,49 +196,19 @@ export function workflowFrame(detail: WorkflowDetail, options: Options) {
         row(clip(clean(s), inside)),
       ),
     );
-  const tabs =
-    ["Tree", "Graph", "Journal"]
-      .map((t) => (t === detail.view ? `[${t}]` : t))
-      .join("  ") +
-    "   " +
-    key("switchView");
-  const steps = detail.visible(true).filter((s) => s.kind !== "round");
-  const done = steps.filter((s) => s.status === "completed").length;
-  const isJournal = detail.view === "Journal";
-  const count = isJournal
-    ? journalSummary(detail)
-    : `${done} of ${steps.length} done`;
-  lines.push(
-    row(
-      inside < 55
-        ? clip(tabs, inside)
-        : sectionRule(
-            isJournal ? "Journal" : "Steps",
-            clip(count, Math.max(0, inside - widthOf(tabs) - 14)),
-            inside,
-            tabs,
-          ),
-    ),
-  );
+  lines.push(row(workflowSection(detail, inside, key)));
   const h = Math.max(0, height - lines.length - (framed ? 2 : 1));
   const renderer = {
     Tree: tree,
     Graph: workflowGraph,
     Journal: workflowJournal,
   }[detail.view];
+  if (detail.view === "Graph") detail.pageSize = h;
   const body = renderer(detail, inside, h, now);
   lines.push(...body.slice(0, h).map(row));
   while (lines.length < height - (framed ? 2 : 1)) lines.push(row(""));
   if (framed) lines.push(bottom());
-  const hints = isJournal
-    ? `Esc Back  ↑↓ Line  Enter Step  f Filter  End Latest  ${key("switchView")} View`
-    : "Esc Back  ↑↓ Select  ←→ Fold  " +
-      key("switchView") +
-      " View  " +
-      key("workflowValue") +
-      " Value" +
-      (detail.run.status === "running" ? `  ${key("workflowStop")} Stop` : "") +
-      "  ? Help";
+  const hints = workflowHints(detail, key);
   lines.push(footerLine(options.message ?? detail.notice ?? hints, width));
   return lines
     .slice(0, height)
@@ -294,4 +250,48 @@ function identity(detail: WorkflowDetail, width: number) {
 function journalSummary(detail: WorkflowDetail) {
   const j = detail.journal;
   return `${j.rows(detail.events).length} events · ${j.filter ?? "all"}${j.cursor === undefined ? "" : " · paused"}`;
+}
+
+function workflowSection(
+  detail: WorkflowDetail,
+  inside: number,
+  key: Options["key"],
+) {
+  const tabs =
+    ["Tree", "Graph", "Journal"]
+      .map((t) => (t === detail.view ? `[${t}]` : t))
+      .join("  ") +
+    "   " +
+    key("switchView");
+  const steps = detail.visible(true).filter((s) => s.kind !== "round");
+  const done = steps.filter((s) => s.status === "completed").length;
+  const isJournal = detail.view === "Journal";
+  const summary = isJournal
+    ? journalSummary(detail)
+    : `${done} of ${steps.length} done`;
+  const count =
+    detail.view === "Graph" ? graphCount(detail, summary, inside) : summary;
+  return inside < 55
+    ? clip(tabs, inside)
+    : sectionRule(
+        isJournal ? "Journal" : "Steps",
+        clip(count, Math.max(0, inside - widthOf(tabs) - 14)),
+        inside,
+        tabs,
+      );
+}
+function workflowHints(detail: WorkflowDetail, key: Options["key"]) {
+  return detail.view === "Journal"
+    ? `Esc Back  ↑↓ Line  Enter Step  f Filter  End Latest  ${key("switchView")} View`
+    : (detail.view === "Graph"
+        ? `Esc Back  ↑↓ Step  ←→ ${detail.window ? "Element" : "Branch"}  Enter Details  `
+        : "Esc Back  ↑↓ Select  ←→ Fold  ") +
+        key("switchView") +
+        " View  " +
+        key("workflowValue") +
+        " Value" +
+        (detail.run.status === "running"
+          ? `  ${key("workflowStop")} Stop`
+          : "") +
+        "  ? Help";
 }

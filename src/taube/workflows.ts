@@ -83,6 +83,7 @@ export function parseRun(value: unknown) {
     currentStep: isObject(value.current) ? text(value.current.path) : undefined,
     dispatches: count(value.totals.dispatches) ?? 0,
     maxDispatches: count(value.maxDispatches),
+    concurrency: count(value.concurrency),
     epoch: count(value.journalEpoch),
     file: text(workflow.file),
     callerHost: isObject(value.caller) ? text(value.caller.host) : undefined,

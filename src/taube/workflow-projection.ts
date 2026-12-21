@@ -35,6 +35,50 @@ function execution(
   return step;
 }
 
+// A live snapshot lists only elements already started. Reserve paths for
+// pending elements in index order without trusting an unbounded wire count.
+function elements(detail: WorkflowDetail, step: WorkflowStep, total: unknown) {
+  const n = count(total);
+  if (n === undefined || n > 4096) return;
+  for (let i = 0; i < n; i++)
+    detail.add(`${step.path}[${i}]`, "agent", step.path);
+}
+
+// Round executions contain only the steps reached so far. The static loop
+// children retain the plan, including conditional steps still to come.
+function planRound(
+  detail: WorkflowDetail,
+  loop: WorkflowStep,
+  round: WorkflowStep,
+) {
+  const planned: string[] = [];
+  for (const path of loop.children) {
+    const template = detail.steps.get(path);
+    if (!template || template.kind === "round") continue;
+    const scoped = round.path + path.slice(loop.path.length);
+    planned.push(execution(detail, scoped, template.kind, round.path).path);
+  }
+  round.children = [...new Set([...planned, ...round.children])];
+}
+function planLoops(detail: WorkflowDetail, loop: WorkflowStep) {
+  for (const path of loop.children) {
+    const child = detail.steps.get(path);
+    if (child?.kind === "round") planRound(detail, loop, child);
+  }
+}
+function structure(step: WorkflowStep, node: Record<string, unknown>) {
+  Object.assign(step, {
+    kind: text(node.kind) ?? step.kind,
+    when: text(node.when),
+    continues: text(node.continues),
+    until: text(node.until),
+    max: count(node.max),
+    minOk: count(node.minOk),
+    reads: Array.isArray(node.reads)
+      ? node.reads.flatMap((r) => text(r) ?? [])
+      : [],
+  });
+}
 function tree(detail: WorkflowDetail, nodes: unknown, replay = false) {
   if (!Array.isArray(nodes)) return;
   for (const node of nodes) {
@@ -45,18 +89,10 @@ function tree(detail: WorkflowDetail, nodes: unknown, replay = false) {
     const parent = path.match(/^(.+#\d+)\.[\w-]+$/)?.[1] ?? text(node.parent);
     const step = execution(detail, path, text(node.kind), parent);
     if (!replay) step.status = text(node.status) ?? "pending";
-    Object.assign(step, {
-      kind: text(node.kind) ?? step.kind,
-      when: text(node.when),
-      continues: text(node.continues),
-      until: text(node.until),
-      max: count(node.max),
-      minOk: count(node.minOk),
-      reads: Array.isArray(node.reads)
-        ? node.reads.flatMap((r) => text(r) ?? [])
-        : [],
-    });
+    structure(step, node);
+    if (step.kind === "spread") elements(detail, step, node.itemCount);
     tree(detail, node.children, replay);
+    if (step.kind === "loop") planLoops(detail, step);
   }
 }
 
@@ -101,6 +137,8 @@ function spread(
   path: string,
   { type, data }: WorkflowEvent,
 ) {
+  if (type === "spread_started")
+    elements(detail, execution(detail, path, "spread"), data.total);
   if (type === "spread_joined") {
     const step = execution(detail, path);
     const ok = count(data.ok) ?? 0,
@@ -130,8 +168,11 @@ function updateRound(
 ) {
   const n = count(data.round);
   if (n === undefined) return;
-  execution(detail, path, "loop").round = n;
+  const loop = execution(detail, path, "loop");
+  loop.round = n;
+  loop.max ??= count(data.max);
   const round = execution(detail, `${path}#${n}`, "round", path);
+  planRound(detail, loop, round);
   round.status = type === "round_finished" ? "completed" : "running";
   if (type === "round_started") round.startedAt = at;
   else if (round.startedAt)

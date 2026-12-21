@@ -44,10 +44,13 @@ reads Taube's session records from disk.
 | `src/taube/workflow-detail.ts` | Owns one scoped detail stream and loads bounded values on demand. |
 | `src/taube/workflow-projection.ts` | Projects the public tree and journal replay into execution rows. |
 | `src/view/workflow-page.ts` | Renders workflow headers, tabs, tree and selected step. |
-| `src/view/workflow-views.ts` | Renders workflow dependencies. |
 | `src/state/workflow-journal.ts` | Indexes public events by step and tracks navigation and retry evidence. |
 | `src/state/journal-demo.ts` | Supplies synthetic failed delivery and retry events. |
 | `src/view/workflow-journal.ts` | Renders the visible window of the workflow journal. |
+| `src/state/workflow-graph.ts` | Moves graph selection between steps, rounds and spread elements. |
+| `src/view/workflow-graph.ts` | Lays out the selected round, nested workflows and vertical viewport. |
+| `src/view/workflow-box.ts` | Draws step boxes, status marks and dependency edges. |
+| `src/view/workflow-spread.ts` | Draws spread windows, status strips and joins. |
 | `src/taube/source-frames.ts` | Source lifecycle notices and exact reads of committed rows, scoped by monitoring context, host, source lifetime and snapshot revision. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
@@ -70,6 +73,19 @@ through an outage until a replacement snapshot arrives. Removing a host
 clears its listed rows. The existing watch path uses host discovery for
 remote hosts and starts locally even when discovery is unavailable. The
 replacement remote transport depends on Taube #261 and its real-sshd checks.
+
+#### Workflow graph compatibility
+
+The locked Taube 0.7.1-next.203 contract lacks workflow stream types. Before
+signing off compatibility, exercise `workflow watch --id` against the released
+Taube CLI on a live run and on a completed run reopened from the journal.
+Check `kind`, `parent`, `children` and `status` for pending and skipped nodes
+and nested workflows. Edges and conditional labels use `reads`, `when` and
+`continues`. Loop frames need `until`, `max` and round events. Spread windows
+use `itemCount` or `spread_started.total` for pending elements, `minOk` for the
+join and the run's optional `concurrency` for the limit. The public item
+descriptor provides a type and size. The graph never requests raw values to
+infer filenames.
 
 ### Session state
 

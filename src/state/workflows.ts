@@ -12,6 +12,7 @@ export type WorkflowRun = {
   currentStep?: string;
   dispatches: number;
   maxDispatches?: number;
+  concurrency?: number;
   limit?: string;
   epoch?: number;
   file?: string;
