@@ -56,7 +56,7 @@ assert.deepEqual(
   ].map((value) => widthOf(value)),
   [2, 1, 2, 2, 2, 1, 2, 1, 3, 2, 0, 1, 1, 1, 2, 0],
 );
-assert.deepEqual(wrapText("界👩‍💻é abc", 4), ["界👩‍💻", "é ", "abc"]);
+assert.deepEqual(wrapText("界👩‍💻é abc", 4), ["界👩‍💻", "é", "abc"]);
 assert.equal(clip("👩‍💻界", 3), "👩‍💻…");
 assert.deepEqual(wrapText("👩‍💻é", 1), ["�", "é"]);
 assert.equal(clean("\x1b[31mred\x1b[0m\u202e"), "red ");
