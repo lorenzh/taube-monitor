@@ -61,6 +61,7 @@ import {
 import { resolveTaube } from "./taube/resolve.ts";
 import type { SourceNotice } from "./taube/source-frames.ts";
 import { isObject } from "./taube/values.ts";
+import { workflowReader } from "./taube/workflow-detail.ts";
 import { stopWorkflow, watchWorkflows } from "./taube/workflows.ts";
 import {
   cliSupportsCustomHome,
@@ -783,6 +784,11 @@ export async function runMonitor(
   let exitStatus = 0;
   let failure: string | undefined;
   const { promise: quit, resolve: stop } = Promise.withResolvers<void>();
+  const workflowDetails = workflowReader(
+    scope.kind === "demo" ? [] : scopeArgs(scope),
+    env,
+    redraw,
+  );
   const turns = createTurnReader(scope, redraw);
   const groupReaders = createGroupReaders(scope, redraw);
   function selectedRun(id: string) {
@@ -901,6 +907,7 @@ export async function runMonitor(
       try {
         snapshot ??= [...sessions.values()];
         dashboard.updateSessions(snapshot);
+        workflowDetails.sync(dashboard.workflowDetail());
         syncInspector();
         reply.validate();
         let frame = dashboard.render(
@@ -1077,9 +1084,21 @@ export async function runMonitor(
     return true;
   }
 
+  function workflowAction(action: ReturnType<typeof monitorKey>) {
+    const detail = dashboard.workflowDetail();
+    if (detail && !dashboard.isHelping() && action === "workflowValue") {
+      workflowDetails.value(detail);
+      return true;
+    }
+    if (detail && action === "workflowStop") {
+      sessionStop.open();
+      return true;
+    }
+    return !detail && openInput(action);
+  }
   // Run a dashboard action. Returns whether the screen needs a redraw.
   function actionKey(key: Key, action: ReturnType<typeof monitorKey>) {
-    if (openInput(action)) return true;
+    if (workflowAction(action)) return true;
     if (isFunctionKey(key, "f3")) sessionStop.open();
     else if (action === "quit") {
       if (!dashboard.isHelping()) stop();
@@ -1268,7 +1287,12 @@ export async function runMonitor(
     } finally {
       leaveTerminal();
       await Promise.all([turnsClosed, groupReaders.sync([], []), settingsIO]);
-      await Promise.all([live.close(), discovery?.close(), workflowWatch]);
+      await Promise.all([
+        live.close(),
+        discovery?.close(),
+        workflowDetails.close(),
+        workflowWatch,
+      ]);
       for (const signal of signals) process.off(signal, onSignal);
       stdin.off("error", onTerminalError);
       stdout.off("error", onTerminalError);

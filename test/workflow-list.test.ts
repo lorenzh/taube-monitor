@@ -107,6 +107,8 @@ test("folding, search, filters, reused sessions and navigation coexist with grou
   ui.key("enter");
   expect(draw()).toContain("Tree");
   ui.key("left");
+  expect(draw()).toContain("Tree");
+  ui.key("escape");
   expect(ui.inspectedWorkflow()?.workflow?.runId).toBe(run.runId);
   ui.key("down");
   ui.key("enter");

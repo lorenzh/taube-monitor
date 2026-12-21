@@ -138,5 +138,26 @@ On a step, F3 applies to that session.
 Press **w** to cycle through all rows, workflows, sessions outside workflows,
 groups and single sessions. **Alt+w** selects a workflow name. Use **/** to
 search a name or step, **f** to filter by status and **c** to clear filters.
+
+## Workflow details
+
+Press **Enter** on a workflow to open the tree. The monitor reads the selected
+run with `taube workflow watch --id RUN` in the current scope. This also works
+for a finished or interrupted run while its journal is available. **Esc** returns
+to the run in the list. **t** cycles Tree, Graph and Journal.
+
+The tree follows the active step until you move the selection with **↑** or
+**↓**. Use **Page Up**, **Page Down**, **Home** and **End** for long trees.
+**←** folds a branch or selects the parent of a leaf. **→** unfolds a branch.
+Completed rounds start folded. A failed run opens at the failed step when the
+journal identifies it. The panel below the tree shows session identifiers or
+failure details. The public watch stream describes inputs and spread items
+without exposing prompt or reply text.
+
+On a transform, loop or spread, **v** requests `taube workflow status RUN --values`.
+This command returns values for the whole run. The monitor displays only a
+preview of the selected value, limited to 400 terminal cells and the available
+line width. It rejects responses larger than 4 MiB. Press **v** again to hide
+the preview. **s** or **F3** asks for confirmation before stopping a live run.
 Your fold choices survive changes to the filters. An older CLI without this
 stream keeps the usual session and group views.

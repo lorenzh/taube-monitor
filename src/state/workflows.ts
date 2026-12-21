@@ -14,12 +14,27 @@ export type WorkflowRun = {
   maxDispatches?: number;
   limit?: string;
   epoch?: number;
+  file?: string;
+  callerHost?: string;
+  runTimeout?: number;
+  retries?: number;
+  corrections?: number;
+  failedPath?: string;
+  error?: string;
+  ms?: number;
+  demo?: boolean;
 };
 
 export function sampleWorkflows(now: number): WorkflowRun[] {
   const start = (age: number) => new Date(now - age * 1000).toISOString();
   const base = {
     dispatcher: "local",
+    demo: true,
+    callerHost: "claude",
+    file: ".taube/workflows/review-fix.yaml",
+    runTimeout: 7200,
+    retries: 0,
+    corrections: 1,
     cwd: "/work/catalog",
     startedAt: start(252),
     status: "running",
@@ -50,6 +65,8 @@ export function sampleWorkflows(now: number): WorkflowRun[] {
       runId: "demo-3",
       name: "release-check",
       status: "failed",
+      failedPath: "verify[1]",
+      error: "Dispatch budget exhausted",
       limit: "maxDispatches",
       progress: "limit maxDispatches 30",
       dispatches: 30,

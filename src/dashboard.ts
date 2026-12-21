@@ -45,6 +45,8 @@ import {
   listEntries,
 } from "./state/session-groups.ts";
 import { isFinished, runStart, sessionOrder } from "./state/session-order.ts";
+import { openWorkflow } from "./state/workflow-demo.ts";
+import type { WorkflowDetail } from "./state/workflow-detail.ts";
 import type { WorkflowRun } from "./state/workflows.ts";
 import {
   clean,
@@ -1574,6 +1576,7 @@ export function createDashboard(
   let viewIndex = 0;
   let workflows: WorkflowRun[] = [];
   let workflowName: string | undefined;
+  let detail: WorkflowDetail | undefined;
   let workflowPage: GroupEntry | undefined;
   const views = () => (workflows.length ? workflowViews : viewFilters);
   function selectedWorkflow() {
@@ -1988,8 +1991,11 @@ export function createDashboard(
   }
 
   function workflowRowKey(group: GroupEntry, key: string) {
-    if (key === "enter") workflowPage = group;
-    else if (key === "right" || key === "left") setOpen(group, key === "right");
+    if (key === "enter" && group.workflow) {
+      workflowPage = group;
+      detail = openWorkflow(group.workflow);
+    } else if (key === "right" || key === "left")
+      setOpen(group, key === "right");
     else return false;
     return true;
   }
@@ -2290,7 +2296,11 @@ export function createDashboard(
   }
 
   function workflowKey(key: string) {
-    if (key === "escape" || key === "left") workflowPage = undefined;
+    if (key === "escape") {
+      selectedId = workflowPage?.key;
+      workflowPage = undefined;
+      detail = undefined;
+    } else detail?.key(key);
   }
   function groupKeypress(key: string) {
     if (groupPage && !details) {
@@ -2404,6 +2414,10 @@ export function createDashboard(
         (e) => e.kind === "group" && e.group.key === workflowPage?.key,
       );
       workflowPage = selected?.kind === "group" ? selected.group : undefined;
+      const run = workflowPage?.workflow;
+      if (!run) detail = undefined;
+      else if (run.epoch !== detail?.run.epoch) detail = openWorkflow(run);
+      else if (detail) detail.run = run;
     }
   }
   function updateSessions(sessions: MonitorSession[]) {
@@ -2872,8 +2886,15 @@ export function createDashboard(
     now: number,
     stopControls?: StopControls,
   ) {
-    if (workflowPage)
-      return workflowFrame(workflowPage, frame.width, frame.height);
+    if (detail)
+      return workflowFrame(detail, {
+        width: frame.width,
+        height: frame.height,
+        now,
+        source,
+        key: guide.primary,
+        message: stopControls?.message(workflowPage?.summary),
+      });
     if (groupPage && !details)
       return groupPage.render(
         frame.width,
@@ -3030,6 +3051,7 @@ export function createDashboard(
     render,
     updateSessions,
     inspectedWorkflow: selectedWorkflow,
+    workflowDetail: () => detail,
     setWorkflows(next: WorkflowRun[]) {
       if (Boolean(next.length) !== Boolean(workflows.length)) viewIndex = 0;
       workflows = next;
@@ -3037,6 +3059,8 @@ export function createDashboard(
       previousSnapshot = undefined;
     },
     resetSourceContext() {
+      workflowPage = undefined;
+      detail = undefined;
       staleHosts.clear();
       details = false;
       groupPage = undefined;

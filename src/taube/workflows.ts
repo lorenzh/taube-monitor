@@ -9,12 +9,12 @@ import { spawnResolvedTaube } from "./process.ts";
 import { resolveTaube } from "./resolve.ts";
 import { isObject } from "./values.ts";
 
-function text(value: unknown) {
+export function text(value: unknown) {
   return typeof value === "string"
     ? clean(value).trim() || undefined
     : undefined;
 }
-function count(value: unknown) {
+export function count(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     ? value
     : undefined;
@@ -46,7 +46,16 @@ function progress(run: WorkflowRun, current: unknown) {
     .filter(Boolean)
     .join(" · ");
 }
-function parseRun(value: unknown) {
+function failure(error: unknown) {
+  if (isObject(error))
+    return {
+      failedPath: text(error.path),
+      error: [text(error.code), text(error.message)]
+        .filter(Boolean)
+        .join(" · "),
+    };
+}
+export function parseRun(value: unknown) {
   if (!isObject(value) || !isObject(value.workflow) || !isObject(value.totals))
     return;
   const { runId, workflow, observedHarnesses } = value;
@@ -72,6 +81,13 @@ function parseRun(value: unknown) {
     dispatches: count(value.totals.dispatches) ?? 0,
     maxDispatches: count(value.maxDispatches),
     epoch: count(value.journalEpoch),
+    file: text(workflow.file),
+    callerHost: isObject(value.caller) ? text(value.caller.host) : undefined,
+    runTimeout: count(value.runTimeout),
+    retries: count(value.totals.retries),
+    corrections: count(value.totals.schemaRetries),
+    ms: count(value.totals.ms),
+    ...failure(value.error),
     harnesses: Array.isArray(observedHarnesses)
       ? observedHarnesses.flatMap((h) => text(h) ?? [])
       : [],
