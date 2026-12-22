@@ -5,6 +5,7 @@ import {
   groupConversations,
   inspectedRuns,
 } from "../../src/state/session-lineage.ts";
+import { queueWaitMs } from "../../src/state/session-order.ts";
 
 function run(id: string, fields: Partial<MonitorSession> = {}): MonitorSession {
   return { id, target: "test", status: "running", ...fields };
@@ -20,6 +21,27 @@ function member(id: string, index = 1, fields: Partial<MonitorSession> = {}) {
 function stamp(seconds: number) {
   return new Date(seconds * 1000).toISOString();
 }
+
+test("admitted runs prefer the recorded wait, including zero", () => {
+  const session = run("admitted", {
+    queuedAt: stamp(1),
+    runStartedAt: stamp(4),
+  });
+  expect(queueWaitMs(session)).toBe(3000);
+  expect(queueWaitMs({ ...session, timing: { slotWaitMs: 0 } })).toBe(0);
+});
+
+test("runs stopped before admission prefer the time until they finished", () => {
+  const session = run("stopped", {
+    status: "interrupted",
+    queuedAt: stamp(1),
+    runStartedAt: null,
+    timing: { slotWaitMs: 0 },
+  });
+  expect(queueWaitMs({ ...session, finishedAt: stamp(6) })).toBe(5000);
+  expect(queueWaitMs(session)).toBe(0);
+  expect(queueWaitMs(run("legacy", { startedAt: stamp(1) }))).toBeUndefined();
+});
 
 function onlyGroup(sessions: readonly MonitorSession[]) {
   const [entry, ...rest] = listEntries(sessions);

@@ -44,7 +44,12 @@ import {
   type ListEntry,
   listEntries,
 } from "./state/session-groups.ts";
-import { isFinished, runStart, sessionOrder } from "./state/session-order.ts";
+import {
+  isFinished,
+  queueWaitMs,
+  runStart,
+  sessionOrder,
+} from "./state/session-order.ts";
 import { openWorkflow } from "./state/workflow-demo.ts";
 import type { WorkflowDetail } from "./state/workflow-detail.ts";
 import { workflowAgents, workflowContext } from "./state/workflow-sessions.ts";
@@ -1152,18 +1157,8 @@ function queueDetailFields(
       ["Waiting", elapsed(session, now)],
       ["Queue position", session.queue?.position],
     ] as const;
-  const waitEnd =
-    session.runStartedAt === null ? session.finishedAt : session.runStartedAt;
-  const sinceQueued =
-    waitEnd && session.queuedAt
-      ? Date.parse(waitEnd) - Date.parse(session.queuedAt)
-      : undefined;
   const waited =
-    queued || session.timing?.slotWaitMs
-      ? session.runStartedAt === null
-        ? (sinceQueued ?? session.timing?.slotWaitMs)
-        : (session.timing?.slotWaitMs ?? sinceQueued)
-      : undefined;
+    queued || session.timing?.slotWaitMs ? queueWaitMs(session) : undefined;
   return [
     ["Queued", queued],
     ["Waited", waited === undefined ? undefined : duration(waited)],
