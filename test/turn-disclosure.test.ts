@@ -559,3 +559,51 @@ test.each(["a\n\n", "a\r\n\r\n"])(
     expect(draw()).toMatch(/│ a +│\n│ +│\n│ ✓ completed/);
   },
 );
+
+test.each([80, 32])(
+  "facts follow the last informative header row at %i columns",
+  (width) => {
+    const ui = createDashboard();
+    const selected: MonitorSession = {
+      ...session,
+      status: "completed",
+      target: "codex",
+      model: "example",
+      effort: "medium",
+      contextWindow: {
+        used: 45606,
+        size: 1000000,
+        cost: { amount: 0.00421, currency: "uSd" },
+      },
+    };
+    const view = transcript(["Request"]);
+    view.turns[0].response = "One\nTwo\nThree\nFour\nFive\nSix";
+    const draw = (height: number) =>
+      Bun.stripANSI(ui.render([selected], "Offline", width, height, now, view));
+    const facts = /codex │ examp.* │ medium/;
+    draw(18);
+    ui.key("enter");
+
+    const spacer = draw(18);
+    expect(spacer.split("\n")[2]).toContain("Request");
+    expect(spacer).toMatch(facts);
+
+    ui.key("end");
+    const adjacent = draw(19);
+    expect(adjacent.split("\n")[2]).toContain("Duration");
+    expect(adjacent.split("\n")[3]).toMatch(/^│ +│$/);
+    expect(adjacent).not.toMatch(facts);
+
+    ui.key("end");
+    expect(draw(5)).not.toMatch(facts);
+
+    if (width === 32) {
+      ui.key("home");
+      const header = draw(40).split("\n");
+      expect(header[2]).toContain("Context");
+      expect(header[2]).not.toContain("uSd");
+      expect(header[3]).toContain("0.00421");
+      expect(header[4]).toContain("uSd");
+    }
+  },
+);

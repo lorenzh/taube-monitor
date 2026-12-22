@@ -2621,13 +2621,15 @@ export function createDashboard(
     const metadata = detailMetadata(selected, inside, now, timestamps, today);
     positionTranscript(layout.items, metadata.length, lines.length, view);
     const content = metadata.concat(layout.rows);
+    const lastMetadataRow = metadata.findLastIndex((row) =>
+      Bun.stripANSI(row).trim(),
+    );
     const maxWithoutFooter = Math.max(0, content.length - capacity);
     const bottom = detailBottom(
       frame,
       selected,
       replyRows(inside, capacity, reply) ??
-        (capacity >= 3 &&
-          Math.min(scroll, maxWithoutFooter) >= metadata.length),
+        (capacity >= 3 && Math.min(scroll, maxWithoutFooter) > lastMetadataRow),
     );
     const room = capacity - bottom.length;
     const reserve = fits && room > 2;
