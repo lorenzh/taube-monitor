@@ -1,13 +1,10 @@
 // Optional local workflow v1 stream. Older Taube versions can reject this
 // command without affecting the independent session watch.
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
 import type { WorkflowRun } from "../state/workflows.ts";
 import { runWithPrompt, safeArgument } from "../taube-cli.ts";
 import { clean } from "../terminal-chrome.ts";
-import { spawnResolvedTaube } from "./process.ts";
-import { resolveTaube } from "./resolve.ts";
 import { isObject } from "./values.ts";
+import { followWorkflow } from "./workflow-watch.ts";
 
 export function text(value: unknown) {
   return typeof value === "string"
@@ -121,38 +118,18 @@ export function applyWorkflowLine(
   return true;
 }
 
-export async function watchWorkflows(
+export function watchWorkflows(
   scope: string[],
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
   update: (runs: WorkflowRun[]) => void,
 ) {
   const runs = new Map<string, WorkflowRun>();
-  try {
-    const child = spawnResolvedTaube(
-      resolveTaube(env),
-      ["workflow", "watch", ...scope],
-      { env, signal, stderr: "ignore" },
-    );
-    try {
-      const lines = createInterface({
-        input: Readable.from(child.stdout),
-        crlfDelay: Infinity,
-      });
-      for await (const line of lines) {
-        if (signal.aborted) break;
-        if (line.trim() && applyWorkflowLine(runs, JSON.parse(line)))
-          update([...runs.values()]);
-      }
-    } finally {
-      child.kill("SIGKILL");
-      await child.exited;
-    }
-  } catch {
-    // No workflow protocol or unreadable stream. Keep the local sessions.
-  } finally {
-    if (!signal.aborted && runs.size) update([]);
-  }
+  return followWorkflow(scope, { env, signal }, (line) => {
+    if (!applyWorkflowLine(runs, line)) return false;
+    update([...runs.values()]);
+    return true;
+  });
 }
 
 export async function stopWorkflow(

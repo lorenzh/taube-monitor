@@ -1,47 +1,34 @@
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
 import type { WorkflowDetail } from "../state/workflow-detail.ts";
 import { clean, clip } from "../terminal-chrome.ts";
 import { spawnResolvedTaube } from "./process.ts";
 import { resolveTaube } from "./resolve.ts";
 import { isObject } from "./values.ts";
 import { applyDetailLine } from "./workflow-projection.ts";
+import { followWorkflow } from "./workflow-watch.ts";
 
-async function watch(
+function watch(
   detail: WorkflowDetail,
   scope: string[],
   options: { signal: AbortSignal; env: NodeJS.ProcessEnv },
   redraw: () => void,
 ) {
-  const { signal, env } = options;
-  try {
-    const child = spawnResolvedTaube(
-      resolveTaube(env),
-      ["workflow", "watch", "--id", detail.run.runId, ...scope],
-      { env, signal, stderr: "ignore" },
-    );
-    try {
-      for await (const line of createInterface({
-        input: Readable.from(child.stdout),
-        crlfDelay: Infinity,
-      })) {
-        if (signal.aborted) return;
-        if (!line.trim()) continue;
-        applyDetailLine(detail, JSON.parse(line));
+  return followWorkflow(
+    ["--id", detail.run.runId, ...scope],
+    {
+      ...options,
+      finished: () => detail.run.status !== "running",
+      unavailable() {
+        detail.notice = "Workflow stream unavailable";
         redraw();
-      }
-      if ((await child.exited) !== 0 || detail.run.status === "running")
-        throw Error();
-    } finally {
-      child.kill("SIGKILL");
-      await child.exited;
-    }
-  } catch {
-    if (!signal.aborted) {
-      detail.notice = "Workflow stream unavailable";
+      },
+    },
+    (line) => {
+      if (!applyDetailLine(detail, line)) return false;
+      detail.notice = undefined;
       redraw();
-    }
-  }
+      return true;
+    },
+  );
 }
 
 async function loadValue(

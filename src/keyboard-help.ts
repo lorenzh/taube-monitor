@@ -60,11 +60,11 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["callerFilter", "Cycle caller conversation"],
       [
         "search",
-        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree name or branch, group or member label",
+        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree, branch, group, member, workflow or step",
       ],
       [
         "viewFilter",
-        "Switch view: all rows, workflows, other sessions or groups",
+        "Switch view: all rows, workflows, others, groups, singles",
       ],
       ["clearFilters", "Clear all filters"],
       [["Backspace"], "Erase a character in search"],
@@ -115,7 +115,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       [["End"], "Journal · resume following the newest event"],
       [["Enter"], "Journal · return to the event’s step"],
       [["Esc"], "Leave workflow details"],
-      ["hostFilter", "Cycle configured host"],
+      ["hostFilter", "Cycle connected host"],
       ["hostOverview", "Show host overview"],
     ],
   ],

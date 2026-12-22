@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createDashboard } from "../src/dashboard.ts";
+import { scopedId, scopeSession } from "../src/hosts.ts";
 import { resolveMonitorConfig } from "../src/monitor-config.ts";
 import type { MonitorSession } from "../src/state/session.ts";
 import { sampleWorkflows } from "../src/state/workflows.ts";
@@ -105,21 +106,23 @@ test.each([
 test("execution order wins over list order and skips missing sessions without wrapping", () => {
   const members = sessions
     .filter((_, i) => i !== 2)
-    .map((s, i) => ({
-      ...s,
-      startedAt: new Date(now - i * 1000).toISOString(),
-      rawId: s.id,
-      id: `local/${s.id}`,
-    }));
+    .map((s, i) =>
+      scopeSession("local", {
+        ...s,
+        startedAt: new Date(now - i * 1000).toISOString(),
+      }),
+    );
   const { ui, draw } = setup("default", members);
+  expect(draw(160)).toContain("continues rounds#1.review");
   ui.key("enter");
   ui.key("enter");
-  expect(ui.inspectedSessionId()).toBe("local/sample-step-3");
+  expect(draw()).toContain("rounds#2.review · continues round 1");
+  expect(ui.inspectedSessionId()).toBe(scopedId("local", "sample-step-3"));
   ui.key("previoussession");
-  expect(ui.inspectedSessionId()).toBe("local/sample-step-1");
+  expect(ui.inspectedSessionId()).toBe(scopedId("local", "sample-step-1"));
   ui.key("previoussession");
   ui.key("previoussession");
-  expect(ui.inspectedSessionId()).toBe("local/sample-step-0");
+  expect(ui.inspectedSessionId()).toBe(scopedId("local", "sample-step-0"));
   ui.key("escape");
   expect(draw()).toContain("[Tree]");
   ui.key("end");

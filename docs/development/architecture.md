@@ -36,6 +36,8 @@ reads Taube's session records from disk.
 | Module | Owns |
 | --- | --- |
 | `src/hosts.ts` | Host discovery, scoped IDs, reconnects and host telemetry. The watch aggregate commits rows to the frame store before delivering snapshot notices and delta revisions. |
+| `src/shared/lines.ts` | Splits byte streams on line feeds before UTF-8 decoding. |
+| `src/taube/workflow-watch.ts` | Runs the local list and detail watches, skips malformed lines and reaps each child before retrying. |
 | `src/taube/workflows.ts` | Reads local workflow summaries and submits confirmed stops. |
 | `src/state/workflows.ts` | Workflow projections and sample runs for the demo. |
 | `src/state/workflow-detail.ts` | Stores execution paths, selection, folds and the active workflow view. |
@@ -73,6 +75,16 @@ through an outage until a replacement snapshot arrives. Removing a host
 clears its listed rows. The existing watch path uses host discovery for
 remote hosts and starts locally even when discovery is unavailable. The
 replacement remote transport depends on Taube #261 and its real-sshd checks.
+
+#### Workflow watch recovery
+
+Each workflow watch must receive a recognized v1 record before it retries.
+This keeps older CLIs that reject the command from restarting repeatedly.
+After a disconnect, the list keeps its rows until the next update. A running
+detail view keeps its journal and ignores replayed event sequences. Both
+watches retry after one second, doubling the delay up to 30 seconds. A watch
+that lasts 30 seconds resets the delay. Closing a view cancels its pending
+retry, and a finished run needs only one replay.
 
 #### Workflow graph compatibility
 

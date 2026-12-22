@@ -217,30 +217,29 @@ function append(detail: WorkflowDetail, event: WorkflowEvent) {
 }
 
 export function applyDetailLine(detail: WorkflowDetail, line: unknown) {
-  if (!isObject(line) || line.version !== 1) return;
+  if (!isObject(line) || line.version !== 1) return false;
   const id = detail.run.runId;
-  if (line.type === "tree" && line.runId === id) {
-    detail.throughSeq = count(line.throughSeq) ?? 0;
-    tree(detail, line.nodes);
-  }
   if (line.type === "run") {
     const run = parseRun(line.run);
-    if (run?.runId === id) detail.run = run;
-  }
-  if (
-    line.type === "end" &&
-    line.runId === id &&
-    typeof line.status === "string" &&
-    detail.run.status === "running"
-  ) {
-    detail.run = {
-      ...detail.run,
-      status: text(line.status) ?? detail.run.status,
-      currentStep: undefined,
-    };
+    if (run?.runId !== id) return false;
+    detail.run = run;
+    return true;
   }
   if (line.type === "event") {
     const event = eventOf(line.event, id);
-    if (event) append(detail, event);
+    if (!event) return false;
+    append(detail, event);
+    return true;
   }
+  if (line.runId !== id) return false;
+  if (line.type === "tree" && Array.isArray(line.nodes)) {
+    detail.throughSeq = count(line.throughSeq) ?? 0;
+    tree(detail, line.nodes);
+    return true;
+  }
+  const status = line.type === "end" && text(line.status);
+  if (!status) return false;
+  if (detail.run.status === "running")
+    detail.run = { ...detail.run, status, currentStep: undefined };
+  return true;
 }

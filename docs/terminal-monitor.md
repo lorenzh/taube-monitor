@@ -1,8 +1,8 @@
 ---
 title: Terminal monitor
-description: Install the terminal monitor, try the demo, choose a scope and find the guide for each task.
-tags: [terminal, sessions, install]
-keywords: [install, demo, scope, dispatcher, first steps, guides]
+description: Install the terminal monitor, try the demo, choose a scope and inspect local workflows.
+tags: [terminal, sessions, install, workflows]
+keywords: [install, demo, scope, dispatcher, first steps, guides, workflow runs, tree, graph, journal]
 ---
 
 # Terminal monitor
@@ -40,14 +40,16 @@ npx --yes github:lorenzh/taube-monitor --demo
 
 | Guide | What it covers |
 | --- | --- |
-| [Read sessions](reading-sessions.md) | Session list, remote hosts, groups, worktrees, session details and transcripts |
+| [Workflows](#workflow-runs-in-the-list) | Find runs, inspect the [tree, graph and journal](#workflow-details) and open [agent sessions](#sessions-in-workflows) |
+| [Read sessions](reading-sessions.md) | Session list, remote hosts, groups, worktrees, repository delivery, costs and transcripts |
 | [Act on sessions](acting-on-sessions.md) | Reply, interrupt and send, permission requests and stop |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Keys of the default preset |
 | [Settings](settings.md) | Taube home, settings file, keyboard presets, columns and themes |
 | [Export a report](reports.md) | Record watch events and make a summary |
+| [Claude Code plugin](claude-code-plugin.md) | Count sessions and preview turns in the current conversation |
 | [Troubleshooting](troubleshooting.md) | Messages, causes and remedies, and the Taube version each feature needs |
 
-The sections below moved to these guides. Each heading stays here so that old links still work.
+The short summaries below keep links to the older guides working.
 
 ## Session list
 
@@ -123,10 +125,10 @@ Report mode turns saved Taube watch events into a Markdown or JSON summary. See 
 
 ## Workflow runs in the list
 
-When the local CLI supports `taube workflow watch`, each run has a **⧉** row.
+When Taube supports `taube workflow watch`, each local workflow run has a **⧉** row.
 Its progress shows the current round or spread and dispatch budget when
-available. Completed runs show the dispatch count. Failed runs show the limit
-they reached. The header counts workflows and sessions separately. The Claude
+available. Finished runs show the dispatch count or the limit they reached.
+The header counts workflows and sessions separately. The Claude
 Code plugin still counts sessions.
 
 Running workflows start expanded. Finished workflows start folded. Press **←**
@@ -142,9 +144,11 @@ search a name or step, **f** to filter by status and **c** to clear filters.
 ## Workflow details
 
 Press **Enter** on a workflow to open the tree. The monitor reads the selected
-run with `taube workflow watch --id RUN` in the current scope. This also works
-for a finished or interrupted run while its journal is available. **Esc** returns
-to the run in the list. **t** cycles Tree, Graph and Journal.
+run with `taube workflow watch --id RUN` in the current scope. **t** cycles
+through Tree, Graph and Journal. **Esc** returns to the run in the list.
+
+Once the details show that a run has finished, a delayed list update cannot
+change its status back to running. A new execution can still start.
 
 The tree follows the active step until you move the selection with **↑** or
 **↓**. Use **Page Up**, **Page Down**, **Home** and **End** for long trees.
@@ -159,14 +163,16 @@ This command returns values for the whole run. The monitor displays only a
 preview of the selected value, limited to 400 terminal cells and the available
 line width. It rejects responses larger than 4 MiB. Press **v** again to hide
 the preview. **s** or **F3** asks for confirmation before stopping a live run.
-Your fold choices survive changes to the filters. An older CLI without this
-stream keeps the usual session and group views.
+Your fold choices survive changes to the filters. If workflow rows are missing,
+check the [Taube CLI requirements](troubleshooting.md#workflows).
 
 ### Workflow graph
 
 Use **↑** and **↓** to follow execution vertically. Use **←** and **→** to compare loop rounds or move across elements of a spread. When the spread is wider than the terminal, the window follows the selected element. The status strip summarizes the entire spread. Dashed boxes mark pending steps. Press **Enter** on a step with a session to inspect it.
 
 ### Workflow journal
+
+Opening a saved run replays its recorded events. You can inspect a finished or interrupted run as long as its journal is available.
 
 Press **t** in workflow details to reach Journal. The monitor follows incoming events. Scroll up to pause and use **End** to resume. **f** toggles between the selected step and all events. **Enter** on an event with a step returns to its exact path in the preceding view. Resizing keeps the selection.
 

@@ -69,6 +69,7 @@ On EOF, print a Markdown summary, or use --json for JSON output.
 The report command is optional when passing a file, --json or piped input.`;
 const monitorHelp = `${monitorUsage}
 With a terminal on stdin and stdout, watch all Taube sessions by default.
+Already connected hosts and local workflow runs appear when Taube supports them.
 Use --dispatcher ID or --mine to restrict the scope.
 Use --demo to play synthetic events offline.
 The legacy --monitor flag also starts the monitor.

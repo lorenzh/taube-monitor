@@ -30,7 +30,7 @@ Install [Node.js](https://nodejs.org/) 22.13 or newer, which includes npm and np
 npx @losoft/taube-monitor --demo
 ```
 
-The demo starts on a sample group. Press Enter to open it, Enter again to open the selected member, Esc to go back one step, or `q` to quit.
+The demo starts on a sample group. Press Enter to open it, Enter again to open the selected member, Esc to go back one step, or `q` to quit. From the list, press `w` to try the [sample workflows](docs/terminal-monitor.md#workflow-runs-in-the-list).
 
 ### 2. Watch your own agents
 
@@ -92,15 +92,15 @@ The footer always shows the keys of the current view, and `?` lists all of them.
 
 | Key | Action |
 | --- | --- |
-| ↑ / ↓ | Select a session or expandable timeline item |
+| ↑ / ↓ | Select a list row, workflow step or expandable timeline item |
 | PgUp / PgDn | Page through the list or the timeline |
-| Enter / Space | Open a group or session, or toggle a long message or tool group |
-| ⇧← / ⇧→ | Step to the previous or next session or group member while details stay open |
-| Home / End | Select the first or last row of the list, which can be a group, or jump to the top or the latest event in details |
-| ⇧↓ | Like End: in details, jump to the latest event and follow it |
+| Enter / Space | Open a workflow, group or session, or toggle a long message or tool group |
+| ⇧← / ⇧→ | Step to the previous or next session, group member or agent step while session details stay open |
+| Home / End | Select the first or last row of the list, or jump to the top or bottom of the current view |
+| ⇧↓ | Like End, jump to the latest event in a transcript or workflow journal and follow it |
 | Tab / Shift+Tab | Jump to your next or previous message |
 | Esc | Go back one step |
-| / | Search sessions |
+| / | Search sessions, groups, workflows and steps |
 | ? | Show the active shortcuts |
 | F2 | Change settings |
 | q | Quit from the list or details |
@@ -112,14 +112,21 @@ Use F2 to change the keyboard preset (default, vim or emacs), mouse control, the
 
 ## All features
 
-- Find running, queued and finished sessions. Queued rows show `WAIT`, their queue position when Taube reports it, and how long they have been waiting. Search the list or filter by status, agent, dispatcher or caller. Model and effort can appear as list columns (F2 → Columns). [Session list](docs/reading-sessions.md#session-list)
+- Find running, queued and finished sessions. Queued rows show `WAIT`, their queue position when Taube reports it, and how long they have been waiting. Running sessions show `quiet` five minutes after the last reported activity unless they are waiting for permission. [Session list](docs/reading-sessions.md#session-list)
+- Search the list or filter by status, agent, dispatcher or caller. Use F2 → Columns to show **Model**, **Effort** and **Context** (the percentage of the context window in use). [List columns](docs/settings.md#settings-file)
 - Browse local and remote sessions in one list. Groups and linked runs stay scoped to their host and dispatcher. [Read sessions across hosts](docs/reading-sessions.md#sessions-across-hosts)
 - See when a run stopped before it got a slot. Its details show the queue wait and finish time, with the run start and duration left blank. [Session timing](docs/reading-sessions.md#session-details)
 - See which sessions run in a git worktree: `⑂` and the worktree name mark the target directory. The `worktree` step of the status filter (`f`) lists them, and search (`/`) matches the worktree name and branch. Details show the path, branch, changes and worktree state, and `y` copies the path through OSC 52 if your terminal supports it. [Worktrees](docs/reading-sessions.md#session-details)
-- See a group dispatch as one row with its members indented below and their combined progress. Fold or unfold it with ← and →, and press `w` to show all rows, only groups or only single sessions. Search also matches the group name and member labels. [Groups](docs/reading-sessions.md#groups)
+- Check the repository source and delivery status in session details. See the result ref, pinned commit, partial results and delivery errors when Taube reports them. [Repository delivery](docs/reading-sessions.md#repository-delivery)
+- Browse local workflow runs and their steps. With workflows in the list, `w` cycles through all rows, workflows, sessions outside workflows, groups and single sessions. Alt+w filters by workflow name. [Workflow list](docs/terminal-monitor.md#workflow-runs-in-the-list)
+- Press Enter on a workflow to inspect it. Use `t` to cycle through Tree, Graph and Journal, `v` to preview a value and F3 to request a stop. Open an agent step to read its conversation. [Workflow details](docs/terminal-monitor.md#workflow-details)
+- Open a saved run to replay its [journal](docs/terminal-monitor.md#workflow-journal). If a live workflow watch disconnects, the monitor [reconnects automatically](docs/troubleshooting.md#workflows). Once details show a finished run, a delayed list update cannot mark that execution as running again.
+- See a group dispatch as one row with its members indented below and their combined progress. Fold or unfold it with ← and →. Search also matches the group name and member labels. [Groups](docs/reading-sessions.md#groups)
 - Open a group to compare its members. **Overview** shows each member's activity and usage; press `t` for **Compare**, the latest answers of the started members. A wide terminal shows them side by side; a narrow one shows one answer with tabs. Enter opens a member, whose details show its group position and the shared brief. ⇧← and ⇧→ step through the members in dispatch order without wrapping, also to members that a filter hides, and `g` (`o` in the vim preset) opens the group again. F3 in group details stops the group's running and queued members after you confirm. [Group details](docs/reading-sessions.md#group-details)
 - Open a session at its latest event. A running answer follows live; scroll up to keep your place, and press End or ⇧↓ to return. Press Home to see the caller, directories, the reported and confirmed model, effort, session mode and context usage. When the header scrolls away, a footer keeps harness, model, effort, status and context in view. Narrow terminals drop token counts, the gauge and then the status, and the reply input takes the footer's place while it is open. [Session details](docs/reading-sessions.md#session-details), [navigation](docs/reading-sessions.md#navigate-the-timeline)
-- Follow your messages, model and effort changes, tool calls with their status and duration, permission decisions, deliveries and answers in one timeline. Press `m` to switch between formatted and plain text. Linked runs share one conversation. [Transcript](docs/reading-sessions.md#read-a-transcript)
+- See adapter-reported costs in session details. Group **Overview** totals costs by unit and marks the totals as partial if any member lacks a report. [Group details](docs/reading-sessions.md#group-details)
+- Follow your messages, model and effort changes, tool calls with their status and duration, permission decisions, deliveries and answers in one timeline. Linked runs share that timeline and keep your place when a follow-up starts. The monitor skips unfamiliar lifecycle events while supported turn updates continue. [Transcript](docs/reading-sessions.md#read-a-transcript)
+- Press `m` to switch between formatted and plain text. Word wrapping drops spaces at the break and preserves explicit indentation. [Timeline navigation](docs/reading-sessions.md#navigate-the-timeline)
 - Reply to a session from its details: queue a follow-up for a running run, or resume or continue a finished one. [Reply](docs/acting-on-sessions.md#reply-to-a-session)
 - Redirect a running turn with **Interrupt and send** (`i`, Taube 0.7.0 or later). The list shows how many turns of a run were interrupted. The timeline shows for each turn who interrupted it, when, and whether the run was redirected or force-stopped, with a link to the replacement turn when there is one. In a plain terminal, set `TAUBE_DISPATCHER` to enable the action. [Interrupt](docs/acting-on-sessions.md#interrupt-and-send)
 - See pending permission requests in the list and the timeline. The monitor shows them read-only. [Permissions](docs/acting-on-sessions.md#permission-requests)
@@ -134,8 +141,9 @@ Read the manual online at [taube.losoft.dev/monitor](https://taube.losoft.dev/mo
 
 | Guide | What it covers |
 | --- | --- |
-| [Terminal monitor](docs/terminal-monitor.md) | Global install, demo and dispatcher selection |
-| [Read sessions](docs/reading-sessions.md) | Session list, remote hosts, groups, worktrees, details and transcripts |
+| [Terminal monitor](docs/terminal-monitor.md) | Global install, demo, dispatcher selection and local workflows |
+| [Workflows](docs/terminal-monitor.md#workflow-runs-in-the-list) | Find runs, inspect the [tree, graph and journal](docs/terminal-monitor.md#workflow-details) and open [agent sessions](docs/terminal-monitor.md#sessions-in-workflows) |
+| [Read sessions](docs/reading-sessions.md) | Session list, remote hosts, groups, worktrees, repository delivery, costs and transcripts |
 | [Act on sessions](docs/acting-on-sessions.md) | Reply, interrupt and send, permission requests and stop |
 | [Keyboard shortcuts](docs/keyboard-shortcuts.md) | Keys of the default preset |
 | [Settings](docs/settings.md) | Taube home (`LOSOFT_TAUBE_HOME`), keyboard presets, mouse, date/time format and columns |
