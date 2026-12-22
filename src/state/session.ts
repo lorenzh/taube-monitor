@@ -90,6 +90,7 @@ export type MonitorSession = Session & {
   // Turns of this run that an interrupt cancelled. Absent when none.
   interrupted?: { outcome?: string }[];
   contextWindow?: ContextWindow & { cost?: ReportedCost };
+  lastActivityAt?: string;
   startedAt?: string;
   queuedAt?: string;
   runStartedAt?: string | null;
