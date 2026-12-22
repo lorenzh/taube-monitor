@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.11.0
+
+<!-- release-pr minor 421c81d1829f859a0604af7b0868ef82a670ff44 bb8ad6df7aebbbe1653a0a16e19100eff25ee524 -->
+
+## Features
+
+- **details** · show repository provenance and result delivery \(#164\) (20dd4f62)
+- **list** · add an optional context column \(#166\) (3fae408b)
+- **details** · show adapter-reported session costs \(#167\) (8899c947)
+- **list** · mark quiet running sessions \(#168\) (21de82de)
+- **monitor** · follow local workflows and sessions on connected hosts \(#170\) (2917f28f)
+
+## Bug fixes
+
+- run with Node.js without Bun \(#161\) (cd93805b)
+- **turns** · accept additive lifecycle events at the stream boundary \(#162\) (0b3e3471)
+- **details** · keep the scroll position when a follow-up run starts \(#163\) (802c6bad)
+- **terminal** · drop separator spaces at soft wraps \(#165\) (8c917b1d)
+- **details** · show facts when only the header spacer remains \(#169\) (e4ed1b25)
+
+## Documentation
+
+- **monitor** · explain host filters and linked timelines \(#171\) (421c81d1)
+
+## Refactoring
+
+- **state** · extract session ordering, grouping and lineage \(#160\) (9e9e88fd)
+
 ## 0.10.0
 
 <!-- release-pr minor c246666fac864b69af546d4de5b908fcfe4be258 959e0fccf2b94c381373be3aad727dbd53446ea3 -->
