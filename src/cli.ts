@@ -102,7 +102,7 @@ Enter to accept or Esc to cancel.
 Actions: ${Object.keys(commands).join(", ")}.
 Columns (in any order): ${columnNames.join(", ")}.
 The session column shows the ACP ID. The alias column shows the request ID.
-The project column uses the recorded invocation location. The directory column shows the target cwd.
+The project column shows the project root or, if unavailable, the invocation directory. The directory column shows the target cwd.
 The caller column shows the recorded caller host and conversation ID.
 With default bindings, press ? to see shortcuts and q to quit.`;
 

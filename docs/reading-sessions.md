@@ -50,8 +50,10 @@ The session list combines the local watch and one watch per open Taube connectio
 applies across the hosts. Use the **Host** column to see where a session runs.
 If you use a custom column list, [add Host in Settings](settings.md#settings-file).
 
+Press **Alt+h** to cycle the host filter. Press **Alt+o** to compare hosts before starting a job. Check free slots alongside load per core and free memory in bytes. **Unbounded** means the slot pool has no limit. **Unknown** means the host did not report a measurement.
+
 Session and group IDs can repeat across hosts. Session rows stay separate by
-host. Groups and linked runs are also scoped to their dispatcher. If a watch
+host. Groups also stay separate by dispatcher. A linked timeline follows resume links between runs with the same ACP session ID on that host. If a watch
 disconnects, its last rows stay visible while the other hosts keep updating.
 A stale row no longer counts as live. Press **Alt+o** for the recovery command,
 for example `taube hosts connect berry`. Run it in your own terminal. The
@@ -239,6 +241,8 @@ Each finished turn ends with its status and a divider. Queued, discarded and unk
 Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. If you scroll up, the timeline keeps your place when a linked follow-up starts.
 
 ### Navigate the timeline
+
+Press **Tab** to jump to your next message or **Shift+Tab** to revisit the previous one. From the last message, Tab returns to the first. Shift+Tab wraps in the opposite direction.
 
 Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, [group member](#member-sessions) or [agent step](terminal-monitor.md#sessions-in-workflows).
 
