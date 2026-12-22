@@ -170,7 +170,7 @@ else if (args[0]==="sessions" && args[1]==="watch") {
         # exercises both forms. Node receives "sessions" as its script.
         shutil.copyfile(node, bin_dir / "taube.exe")
         Path("sessions").write_text((fixture / "capture.cjs").read_text()
-                                    .replace("slice(2)", "slice(1)")
+                                    .replace("process.argv.slice(2)", '[require("node:path").basename(process.argv[1]), ...process.argv.slice(2)]')
                                     .replace("ext-ok", "exe-ok"))
     literal = 'alpha "quoted" & | ^ %PATH% ! (test) < >'
     # Pass the dispatcher via Node's argv API to avoid a second layer of
@@ -192,7 +192,7 @@ import(require("node:url").pathToFileURL(cli));
         env["PATHEXT"] = ".EXE;.CMD"
         Path("captured.json").unlink()
         terminal([str(node), "launch.cjs", str(cli)], env, "exe-ok")
-        assert json.loads(Path("captured.json").read_text())[1:] == ["watch", "--dispatcher", literal]
+        assert json.loads(Path("captured.json").read_text()) == ["sessions", "watch", "--dispatcher", literal]
         evidence("Reversed PATHEXT selected taube.exe and preserved literal arguments")
 
 
