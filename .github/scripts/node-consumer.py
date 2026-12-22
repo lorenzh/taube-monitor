@@ -152,7 +152,7 @@ def external(directory, env, node, cli, npm, install_env):
     (fixture / "capture.cjs").write_text("""#!/usr/bin/env node
 const args=process.argv.slice(2);
 if (args[0]==="--version") console.log("0.5.0");
-else if (args[1]==="watch") {
+else if (args[0]==="sessions" && args[1]==="watch") {
   require("node:fs").writeFileSync("captured.json",JSON.stringify(args));
   console.log(JSON.stringify({type:"snapshot",sessions:[{id:"synthetic",target:"codex",acpSessionId:"ext-ok",status:"running"}]}));
   setInterval(()=>{},1000);
