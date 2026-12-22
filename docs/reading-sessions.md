@@ -19,6 +19,14 @@ in its harness (the agent it runs in). **Alias** shows the optional name from Ta
 `--request-id`. **Project** shows the recorded project root or the invocation
 directory if Taube recorded no root. **Harness** names the target agent.
 
+After five minutes since the last activity reported by Taube, a running
+session's **Status** shows `quiet 7m` (or `q7m` or `q` in a narrow cell).
+The mark updates with the display clock and clears when Taube reports recent
+activity. It applies to individual running sessions with a valid activity
+timestamp, excluding sessions waiting for permission. Older Taube records
+without that timestamp have no mark. Remote clock skew can affect the duration.
+The monitor ignores timestamps in the future.
+
 Use `/` to search or use `f`, `h`, `d` and `a` to filter with the default
 shortcuts. The status cycle includes `queued` and `worktree`.
 The `worktree` filter shows sessions with a worktree, regardless of status.
@@ -100,6 +108,9 @@ see its session, worktree, active tool and last message. Context usage is the
 number of tokens currently in the context window. The tool count includes the
 calls observed in the turn records. Missing values appear as `—`.
 Options shows the requested and applied session modes when Taube records them.
+Overview totals adapter-reported costs by unit across all group members,
+including members outside the visible rows. Each member contributes its
+current run once. Totals are marked partial when some members lack a report.
 
 Press `t` for **Compare**. Each started member has a column with its last
 answer. Use Shift+Left and Shift+Right to select a column and the up and down
@@ -192,6 +203,8 @@ the model that the adapter confirmed. If those values differ, the details also
 show **Confirmed**. If the harness reports context usage, the top of the
 details shows the percentage and exact token counts. A slim gauge appears
 alongside them when space permits.
+When the adapter reports a cost, the context line also shows the amount and
+its original unit. Older records without a cost report have no cost display.
 
 ![Session details showing the timestamped conversation and tool group](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
@@ -205,7 +218,7 @@ Each finished turn ends with its status and a divider. Queued, discarded and unk
 
 Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, or the previous or next [group member](#member-sessions).
 
-Each time you open details, the timeline starts at the bottom with the last focusable item selected. Use ↑/k and ↓/j to select the previous or next expandable item. At the first item, ↑/k scrolls up one line per press until you reach the session header. At the last item, ↓/j scrolls down one line per press until you reach the bottom. The edge item stays selected. If there are no expandable items, these keys scroll one line per press. Home jumps straight to the header. Once the whole header scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](acting-on-sessions.md#reply-to-a-session) is open, it takes the place of this line.
+Each time you open details, the timeline starts at the bottom with the last focusable item selected. Use ↑/k and ↓/j to select the previous or next expandable item. At the first item, ↑/k scrolls up one line per press until you reach the session header. At the last item, ↓/j scrolls down one line per press until you reach the bottom. The edge item stays selected. If there are no expandable items, these keys scroll one line per press. Home jumps straight to the header. Once the last informative header row scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](acting-on-sessions.md#reply-to-a-session) is open, it takes the place of this line.
 
 While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
 

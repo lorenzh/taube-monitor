@@ -472,7 +472,11 @@ test("renders Markdown and JSON fences in both roles and restores their plain so
 test("hard wraps long Unicode text without losing words, indentation or graphemes", () => {
   const prompt = "    sample text with    interior spaces   ";
   const response = "界👩‍💻e\u0301".repeat(15);
-  expect(transcriptText(prompt, 18).join("")).toBe(prompt);
+  expect(transcriptText(prompt, 18)).toEqual([
+    "    sample text",
+    "with    interior",
+    "spaces   ",
+  ]);
   const text = transcriptText(response, 18);
   expect(text.join("")).toBe(response);
   for (const line of text) {
@@ -1111,7 +1115,7 @@ test("bundled snapshot preserves setup-only runs, terminal states and selection 
 
 test("wraps at word boundaries and replaces graphemes wider than the row", () => {
   expect(wrapText("ab cd\n\n界e\u0301\n x  ", 3)).toEqual([
-    "ab ",
+    "ab",
     "cd",
     "",
     "界e\u0301",
@@ -1119,6 +1123,21 @@ test("wraps at word boundaries and replaces graphemes wider than the row", () =>
     " ",
   ]);
   expect(wrapText("👩‍💻e\u0301", 1)).toEqual(["�", "e\u0301"]);
+});
+
+test("drops ASCII separators at soft breaks and preserves hard-line indentation", () => {
+  expect(
+    wrapText(
+      "Looking at the catalog schema to see which rows are dropped.",
+      36,
+    ),
+  ).toEqual([
+    "Looking at the catalog schema to see",
+    "which rows are dropped.",
+  ]);
+  expect(wrapText("abcd   ef", 4)).toEqual(["abcd", "ef"]);
+  expect(wrapText("ab  cd", 4)).toEqual(["ab", "cd"]);
+  expect(wrapText("a  b\n\n  界  x", 4)).toEqual(["a  b", "", "  界", "x"]);
 });
 
 test("visible group readers load finished snapshots once and reap running children before replacement", async () => {

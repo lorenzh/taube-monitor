@@ -801,6 +801,79 @@ test("the continuation of a successful retry is the member while it runs", async
   expect(ui.inspectedSessionId()).toBe("followup");
 });
 
+test("group overview wraps sorted costs from current logical members, including offscreen rows", async () => {
+  const runs = retryTree("running").map((run) => ({
+    ...run,
+    group: { ...run.group, size: 7 },
+    contextWindow: {
+      used: 10,
+      size: 100,
+      cost: { amount: run.id === "followup" ? 0.1 : 9, currency: "USD" },
+    },
+  }));
+  const extra = [
+    { amount: 0.2, currency: "USD" },
+    { amount: 0, currency: "usd" },
+    { amount: Number.MAX_VALUE, currency: "adapter credits" },
+    { amount: Number.MAX_VALUE, currency: "adapter credits" },
+    undefined,
+  ].map((cost, index) => ({
+    ...runs[1],
+    id: `extra-${index}`,
+    group: { ...runs[1].group, index: index + 3, label: `extra-${index}` },
+    contextWindow: { used: 0, size: 100, cost },
+  }));
+  const sessions = await watched([...runs, ...extra]);
+  const { ui, draw } = screen();
+  draw(sessions);
+  ui.key("enter");
+  const overview = draw(sessions, 46, 14);
+  expect(overview).not.toContain("extra-4");
+  expect(
+    overview.split("\n").filter((line) => /Reported cost|0 usd/.test(line)),
+  ).toHaveLength(2);
+  expect(overview.replace(/[│\s]+/gu, " ")).toContain(
+    "Reported cost (partial, at least) 9.3 USD · overflow adapter credits · 0 usd",
+  );
+  expect(
+    overview.split("\n").every((line) => Bun.stringWidth(line) === 46),
+  ).toBe(true);
+  const complete = await watched([
+    ...runs,
+    ...extra.slice(0, -1),
+    {
+      ...extra[4],
+      contextWindow: {
+        used: 0,
+        size: 100,
+        cost: { amount: Number.MIN_VALUE, currency: "usd" },
+      },
+    },
+  ]);
+  expect(draw(complete)).toContain(
+    "Reported cost  9.3 USD · overflow adapter credits · 5e-324 usd",
+  );
+  ui.key("switchView");
+  expect(draw(sessions)).not.toContain("Reported cost");
+});
+
+test("group overview sums 0.1 USD and 0.2 USD without floating-point noise", async () => {
+  const sessions = await watched(
+    parser.map((run, index) => ({
+      ...run,
+      contextWindow: {
+        used: 0,
+        size: 100,
+        cost: { amount: [0.1, 0.2, 0, 0][index], currency: "USD" },
+      },
+    })),
+  );
+  const { ui, draw } = screen();
+  draw(sessions);
+  ui.key("enter");
+  expect(draw(sessions)).toContain("Reported cost  0.3 USD");
+});
+
 test("the completed continuation of a retry counts as done, not failed", async () => {
   const sessions = await watched(retryTree("completed"));
   const [entry] = listEntries(sessions);

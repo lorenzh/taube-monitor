@@ -33,7 +33,7 @@ These keys apply to the default preset.
 | p or click an expandable item | Toggle a long message or tool group, or show a permission request |
 | Tab / Shift+Tab | Jump to your next or previous message, wrapping at either end |
 | ⇧← / ⇧→ | Select the previous or next Compare member, step through the members of a member session without wrapping, or step through the filtered session list |
-| F2 | Open the settings dialog |
+| F2 | Open settings. Enable the optional **context** column under **Columns** |
 | F3 or click **F3 Stop** | Ask to stop the selected live run. In group details, F3 asks to stop the group |
 | ? | Open keyboard help for the active shortcuts |
 | q | Quit from the list or details. In help and the permission dialog `q` does nothing; in search and the reply input it is text |

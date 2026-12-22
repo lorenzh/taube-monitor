@@ -330,6 +330,60 @@ test("search maps editing keys and always allows Ctrl-C to quit", () => {
   expect(monitorKey(undefined, { name: "up" }, true)).toBeUndefined();
 });
 
+test("reads only canonical activity timestamps from raw records", () => {
+  const session = { id: "sample-session", target: "test", status: "running" };
+  const valid = "2026-01-01T10:00:00.123Z";
+  expect(
+    projectSession(session, { lastActivityAt: valid }).lastActivityAt,
+  ).toBe(valid);
+  for (const lastActivityAt of [
+    undefined,
+    null,
+    123,
+    "invalid",
+    "2026-01-01T10:00:00Z",
+    "2026-01-01T10:00:00.123+00:00",
+    "2026-02-30T10:00:00.123Z",
+    `${valid}\n`,
+    `\u001b[0m${valid}`,
+  ]) {
+    expect(projectSession(session, { lastActivityAt })).toEqual(session);
+  }
+});
+
+test("refreshes quiet status from watch activity and keeps it across snapshots", async () => {
+  const now = Date.parse("2026-01-01T10:07:00.000Z");
+  const session = { id: "sample-session", target: "test", status: "running" };
+  const old = { ...session, lastActivityAt: "2026-01-01T10:00:00.000Z" };
+  const current = { ...session, lastActivityAt: "2026-01-01T10:06:59.000Z" };
+  const future = { ...session, lastActivityAt: "2026-01-01T11:00:00.000Z" };
+  async function* input() {
+    for (const event of [
+      { type: "snapshot", sessions: [old] },
+      { type: "snapshot", sessions: [old] },
+      { type: "status", session: current },
+      { type: "status", session: future },
+      { type: "snapshot", sessions: [session] },
+    ])
+      yield Buffer.from(`${JSON.stringify(event)}\n`);
+  }
+  const sessions = new Map<string, ReturnType<typeof projectSession>>();
+  const dashboard = createDashboard();
+  const frames = [];
+  for await (const event of readEvents(input(), projectSession)) {
+    applyEvent(sessions, event);
+    frames.push(
+      Bun.stripANSI(
+        dashboard.render([...sessions.values()], "Test", 130, 20, now),
+      ),
+    );
+  }
+  expect(frames).toHaveLength(5);
+  expect(frames[0]).toContain("quiet 7m");
+  expect(frames[1]).toContain("quiet 7m");
+  for (const frame of frames.slice(2)) expect(frame).not.toContain("quiet");
+});
+
 test("projects reported context occupancy and preserves unknown or zero usage", () => {
   const session = {
     id: "sample-session",
@@ -347,9 +401,49 @@ test("projects reported context occupancy and preserves unknown or zero usage", 
     { used: 3, size: 0 },
     { used: -1, size: 10 },
     { used: 0.1, size: 100 },
+    { used: Number.MAX_SAFE_INTEGER + 1, size: 100 },
+    { used: 0, size: Number.MAX_SAFE_INTEGER + 1 },
   ]) {
     expect(
       projectSession(session, { contextWindow }).contextWindow,
     ).toBeUndefined();
   }
+});
+
+test("validates cost independently for each context snapshot", () => {
+  const session = { id: "sample-cost", target: "test", status: "running" };
+  const snapshot = (cost: unknown, used = 10) =>
+    projectSession(session, { contextWindow: { used, size: 100, cost } })
+      .contextWindow;
+  for (const cost of [
+    { amount: 0.421, currency: "USD" },
+    { amount: 0, currency: "Crédits_1.-" },
+    { amount: 1, currency: "x".repeat(16) },
+  ]) {
+    expect(snapshot(cost)).toEqual({ used: 10, size: 100, cost });
+  }
+  for (const cost of [
+    undefined,
+    null,
+    [],
+    {},
+    ...[-1, NaN, Infinity, -Infinity, "1"].map((amount) => ({
+      amount,
+      currency: "USD",
+    })),
+    ...[
+      "",
+      " ",
+      " USD",
+      "USD ",
+      "USD\n",
+      "US\x1bD",
+      "US$",
+      "x".repeat(17),
+      3,
+    ].map((currency) => ({ amount: 1, currency })),
+  ]) {
+    expect(snapshot(cost)).toEqual({ used: 10, size: 100 });
+  }
+  expect(snapshot({ amount: 1, currency: "USD" }, -1)).toBeUndefined();
 });

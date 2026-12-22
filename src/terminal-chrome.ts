@@ -153,8 +153,8 @@ export function footerLine(text: string, width: number) {
   );
 }
 
-// Preserve whitespace, including empty paragraphs and indentation. Prefer a
-// word boundary, then wrap an oversized word at terminal grapheme boundaries.
+// Preserve hard breaks and indentation. Drop inter-word spaces at soft breaks,
+// then wrap oversized words at terminal grapheme boundaries.
 export function wrapText(value: string, width: number) {
   const rows: string[] = [];
   for (const text of value.split("\n")) {
@@ -182,8 +182,14 @@ function wrapParagraph(text: string, width: number, rows: string[]) {
       used += size;
     }
   }
-  for (const [part] of text.matchAll(/ +|[^ ]+/gu)) {
+  for (const { 0: part, 1: nextWord, index } of text.matchAll(
+    / +(?=([^ ]+))| +|[^ ]+/gu,
+  )) {
     const cells = widthOf(part);
+    if (index > 0 && nextWord && used + cells + widthOf(nextWord) > width) {
+      flush();
+      continue;
+    }
     if (used && used + cells > width && part[0] !== " ") flush();
     if (used + cells <= width) {
       line += part;

@@ -323,6 +323,7 @@ const minimumWidths = {
   status: 4,
   model: 5,
   effort: 6,
+  context: 4,
   progress: 8,
   directory: 4,
 } as const;
@@ -482,6 +483,12 @@ function columnSizes(
   if (!names)
     sizes.sort(([a], [b]) => columnNames.indexOf(a) - columnNames.indexOf(b));
   room = reserveColumnSpace(sizes, room, width, timestamps, showDates);
+  const context = sizes.find(([name]) => name === "context");
+  if (context) {
+    const extra = Math.min(3, room);
+    context[1] += extra;
+    room -= extra;
+  }
   distributeColumnSpace(sizes, room);
   return sizes;
 }
@@ -639,7 +646,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
-        value: (s) => statusCellLabel(s, cells),
+        value: (s, row) => statusCellLabel(s, cells, now, row),
       };
     case "model":
       return {
@@ -653,6 +660,13 @@ function sessionColumn(
         ...column,
         title: "Effort",
         value: (s) => clean(s.effort ?? "—"),
+      };
+    case "context":
+      return {
+        ...column,
+        title: cells >= 7 ? "Context" : "Ctx",
+        value: (s) =>
+          s.contextWindow ? contextFill(s.contextWindow).percent : "—",
       };
     case "directory":
       return {
@@ -670,12 +684,48 @@ export function permissionMark() {
 // A wide status cell also carries the status symbol before its text.
 const markedWidth = 13;
 
+function statusLabelRoom(width: number) {
+  return width >= markedWidth ? width - 2 : width;
+}
+
+function quietStatusLabel(
+  session: MonitorSession,
+  room: number,
+  now: number,
+  mark: string,
+) {
+  if (session.status !== "running" || session.permissionPending) return;
+  const minutes = Math.floor(
+    (now - Date.parse(session.lastActivityAt ?? "")) / 60_000,
+  );
+  if (!(minutes >= 5)) return;
+  const suffix = mark ? ` ${mark}` : "";
+  const duration = `${minutes}m`;
+  return [
+    `running quiet ${duration}${suffix}`,
+    `quiet ${duration}${suffix}`,
+    `RUN q${duration}${suffix}`,
+    `q${duration}${suffix}`,
+    `q${duration}${mark}`,
+    `q${mark}`,
+  ].find((label) => widthOf(label) <= room);
+}
+
 // Keep the interrupt count visible in every cell width. A narrow cell trades
 // the status word for its symbol, so the column never grows.
-function statusCellLabel(session: MonitorSession, width: number) {
+function statusCellLabel(
+  session: MonitorSession,
+  width: number,
+  now: number,
+  row?: ListRow,
+) {
   const mark = interruptMark(session);
+  const room = statusLabelRoom(width);
+  if (row?.kind !== "group") {
+    const quiet = quietStatusLabel(session, room, now, mark);
+    if (quiet) return quiet;
+  }
   if (!mark) return statusLabel(session, width);
-  const room = width >= markedWidth ? width - 2 : width;
   for (const cells of [width, Math.min(width, 10)]) {
     const label = `${statusLabel(session, cells)} ${mark}`;
     if (widthOf(label) <= room) return label;
@@ -737,6 +787,12 @@ function groupName(text: string) {
   return text.replace(` ${mark} `, ` ${paint(mark, "accent")} `);
 }
 
+function sessionCellTone(name: ColumnName, session: MonitorSession) {
+  if (name === "project" || name === "harness") return name;
+  if (name === "context" && session.contextWindow)
+    return contextFill(session.contextWindow).tone;
+}
+
 function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
   const cells = layout.columns.map(
     ({ name, title, width, value, fit = clip }) => {
@@ -748,9 +804,8 @@ function sessionRow(layout: SessionLayout, row?: ListRow, selected = false) {
       const focused = selected && name === layout.focusColumn;
       if (name === "status")
         return pad(statusCell(session, text, width, focused), width);
-      if (focused) return pad(paint(text, "focus"), width);
-      if (name === "project" || name === "harness")
-        return pad(paint(text, name), width);
+      const tone = focused ? "focus" : sessionCellTone(name, session);
+      if (tone) return pad(paint(text, tone), width);
       if (name === "session" && row.kind === "group")
         return pad(groupName(text), width);
       return pad(text, width);
@@ -914,12 +969,17 @@ const transcriptStatus = {
   error: "Unable to read session turns.",
 };
 
-function contextValues(context: NonNullable<MonitorSession["contextWindow"]>) {
+function contextFill(context: NonNullable<MonitorSession["contextWindow"]>) {
   const fraction = context.used / context.size;
   const percent = `${Math.round(fraction * 100)}%`;
-  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")}`;
   const tone =
     fraction >= 0.95 ? "failed" : fraction >= 0.8 ? "interrupted" : "accent";
+  return { fraction, percent, tone } as const;
+}
+
+function contextValues(context: NonNullable<MonitorSession["contextWindow"]>) {
+  const { fraction, percent, tone } = contextFill(context);
+  const count = `${context.used.toLocaleString("en-US")} / ${context.size.toLocaleString("en-US")}`;
   function gauge(cells: number) {
     const filled = Math.round(Math.min(1, fraction) * cells);
     return (
@@ -937,7 +997,8 @@ function contextSummary(
   if (!context) return wrapText("Context  —", width);
   const { percent, count, tone, gauge } = contextValues(context);
   const label = "Context  ";
-  const tokens = `${count} tokens`;
+  const cost = context.cost;
+  const tokens = `${count} tokens${cost ? ` · ${cost.amount} ${cost.currency}` : ""}`;
   const available = width - widthOf(label + percent + tokens) - 4;
   if (available < 8) {
     return wrapText(`${label}${percent}  ${tokens}`, width).map((line) =>
@@ -2834,13 +2895,15 @@ export function createDashboard(
     positionTranscript(layout.items, metadata.length, lines.length, view);
     focusWorkflowPrompt(selected, capacity);
     const content = metadata.concat(layout.rows);
+    const lastMetadataRow = metadata.findLastIndex((row) =>
+      stripAnsi(row).trim(),
+    );
     const maxWithoutFooter = Math.max(0, content.length - capacity);
     const bottom = detailBottom(
       frame,
       selected,
       replyRows(inside, capacity, reply) ??
-        (capacity >= 3 &&
-          Math.min(scroll, maxWithoutFooter) >= metadata.length),
+        (capacity >= 3 && Math.min(scroll, maxWithoutFooter) > lastMetadataRow),
     );
     const room = capacity - bottom.length;
     const reserve = fits && room > 2;

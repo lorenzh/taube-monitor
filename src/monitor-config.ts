@@ -31,6 +31,7 @@ export const columnNames = [
   "status",
   "model",
   "effort",
+  "context",
   "progress",
   "dispatcher",
   "caller",

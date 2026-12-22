@@ -27,6 +27,8 @@ export type WorktreeChanges = WireWorktreeChanges;
 
 export type GroupMembership = WireGroup;
 
+export type ReportedCost = { amount: number; currency: string };
+
 export type RepositoryProvenance = {
   id?: string;
   source?: string;
@@ -94,7 +96,8 @@ export type MonitorSession = Session & {
   permissionPending?: SessionRecord["permissionPending"];
   // Turns of this run that an interrupt cancelled. Absent when none.
   interrupted?: { outcome?: string }[];
-  contextWindow?: ContextWindow;
+  contextWindow?: ContextWindow & { cost?: ReportedCost };
+  lastActivityAt?: string;
   startedAt?: string;
   queuedAt?: string;
   runStartedAt?: string | null;

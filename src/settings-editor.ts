@@ -35,7 +35,7 @@ type Row = {
 
 const actions = Object.keys(commands) as ShortcutAction[];
 const automaticColumns: readonly ColumnName[] = columnNames.filter(
-  (column) => column !== "caller",
+  (column) => column !== "caller" && column !== "context",
 );
 const tabs = ["General", "Columns", "Shortcuts"] as const;
 type Tab = (typeof tabs)[number];

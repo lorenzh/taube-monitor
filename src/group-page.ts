@@ -10,7 +10,7 @@ import {
   worktreeRows,
 } from "./session-presentation.ts";
 import type { MonitorSession } from "./state/session.ts";
-import type { GroupEntry } from "./state/session-groups.ts";
+import { type GroupEntry, groupCosts } from "./state/session-groups.ts";
 import {
   clean,
   clip,
@@ -45,6 +45,27 @@ const status = (s: MonitorSession) => `${mark(s)} ${clean(s.status)}`;
 const firstLine = (s: string) => clean(s.split(/\r?\n/u)[0]) || "—";
 const usage = (s: MonitorSession) =>
   s.contextWindow?.used.toLocaleString("en-US") ?? "—";
+
+function costRows(group: GroupEntry, width: number, height: number) {
+  if (height <= 0) return [];
+  const { totals, partial } = groupCosts(group);
+  if (!totals.length) return [];
+  const amounts = totals
+    .sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
+    .map(
+      ([currency, amount]) =>
+        `${Number.isFinite(amount) ? amount : "overflow"} ${currency}`,
+    );
+  const wrapped = wrapText(
+    `Reported cost${partial ? " (partial, at least)" : ""}  ${amounts.join(" · ")}`,
+    width,
+  );
+  if (wrapped.length <= height) return wrapped;
+  return [
+    ...wrapped.slice(0, height - 1),
+    clip(`${wrapped[height - 1]} …`, width),
+  ];
+}
 
 function answerText(turn: Turn) {
   return (
@@ -575,6 +596,10 @@ export function createGroupPage(initial: GroupEntry) {
       times,
     ))
       add(clean(line));
+    if (!compare) {
+      const costRoom = bodyRows - lines.length - notices.length - 3;
+      costRows(group, f.inside, costRoom).forEach(add);
+    }
     const room = bodyRows - lines.length - notices.length;
     for (const line of content(f.inside, room, now, views, primary).slice(
       0,

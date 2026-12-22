@@ -94,6 +94,19 @@ test("mouse control defaults on and can be re-enabled with the keyboard", () => 
   expect(restored.draft().mouseEnabled).toBe(true);
 });
 
+test("the context column is available in settings and excluded from automatic layouts", () => {
+  const editor = createSettingsEditor({});
+  click(editor, "Columns");
+  expect(frameLines(editor).join("\n")).toContain("[ ] context");
+  expect(editor.draft().columns).toBeUndefined();
+  click(editor, "[ ] context");
+  expect(editor.key("Ctrl+s")).toBe("save");
+  expect(editor.draft().columns?.at(-1)).toBe("context");
+  click(editor, "Restore automatic columns");
+  expect(frameLines(editor).join("\n")).toContain("[ ] context");
+  expect(editor.draft().columns).toBeUndefined();
+});
+
 test("mouse wheels and rendered arrows reorder columns in compact and framed settings", () => {
   for (const [width, height] of [
     [24, 4],
@@ -275,6 +288,7 @@ test("invalid drafts stay editable and can be corrected after a failed save", ()
   click(editor, "Columns");
   click(editor, "[ ] caller");
   expect(editor.draft().columns).toContain("caller");
+  click(editor, "[ ] context");
   for (const column of columnNames) click(editor, `[x] ${column}`);
   expect(editor.draft().columns).toEqual([]);
   expect(click(editor, "[Save")).toBeUndefined();

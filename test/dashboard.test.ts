@@ -368,6 +368,178 @@ test("prioritizes project beside harness and keeps ACP identity on compact scree
   expect(selectedRow(ui.draw([running], 32, 18))).toMatch(/acp-z +codex +RUN/);
 });
 
+test("marks quiet sessions on clock redraw at five minutes", () => {
+  const ui = createDashboard();
+  const session = {
+    ...active,
+    lastActivityAt: new Date(now).toISOString(),
+  };
+  const draw = (elapsed: number) =>
+    selectedRow(
+      Bun.stripANSI(ui.render([session], "Offline", 130, 20, now + elapsed)),
+    );
+  expect(draw(299_999)).toContain("running");
+  expect(draw(299_999)).not.toContain("quiet");
+  expect(draw(300_000)).toContain("quiet 5m");
+  expect(draw(420_000)).toContain("quiet 7m");
+  ui.key("right");
+  const details = Bun.stripANSI(
+    ui.render([session], "Offline", 130, 20, now + 420_000),
+  );
+  expect(details).toMatch(/Status +running/);
+  expect(details).not.toContain("quiet");
+});
+
+test("fits quiet status at narrow widths with the interrupt count", () => {
+  const session = {
+    ...active,
+    lastActivityAt: new Date(now - 420_000).toISOString(),
+  };
+  const ui = screen();
+  expect(selectedRow(ui.draw([session], 32))).toMatch(/\bq7m\b/);
+  const interrupted = { ...session, interrupted: [{ outcome: "redirected" }] };
+  for (const [width, label] of [
+    [32, /\bq[↻~]1/],
+    [130, /quiet 7m [↻~]1/],
+  ] as const) {
+    const frame = ui.draw([interrupted], width);
+    expect(selectedRow(frame)).toMatch(label);
+    expect(
+      frame.split("\n").every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+  }
+});
+
+test("shows quiet for eligible members and excludes other statuses and group summaries", () => {
+  const lastActivityAt = new Date(now - 420_000).toISOString();
+  const ui = screen();
+  for (const session of [
+    done,
+    queued,
+    { ...active, status: "failed" },
+    { ...active, status: "interrupted" },
+    { ...active, status: "unknown" },
+    { ...active, permissionPending: true as const },
+  ]) {
+    expect(ui.draw([{ ...session, lastActivityAt }], 130)).not.toContain(
+      "quiet",
+    );
+  }
+  const member = {
+    ...active,
+    group: { id: "sample-group", label: "sample-member", index: 1, size: 2 },
+    lastActivityAt,
+  };
+  const frame = ui.draw([member], 130);
+  expect(frame).toMatch(/sample-member[^\n]*quiet 7m/);
+  expect(frame).not.toMatch(/sample-group[^\n]*quiet/);
+});
+
+test("fits the optional context column and leaves automatic layouts unchanged", () => {
+  const ui = createDashboard({ columns: ["session", "harness", "context"] });
+  const running = { ...active, contextWindow: { used: 366, size: 1000 } };
+  for (const [width, heading] of [
+    [21, "CTX"],
+    [23, "CTX"],
+    [28, "CONTEXT"],
+    [124, "CONTEXT"],
+  ] as const) {
+    const frame = Bun.stripANSI(
+      ui.render([running, done], "Offline", width, 20, now),
+    );
+    expect(frame).toContain(heading);
+    if (heading === "CTX") expect(frame).not.toContain("CONTEXT");
+    expect(selectedRow(frame)).toMatch(/acp-z[^\n]*37%/);
+    expect(frame).toMatch(/acp-a[^\n]*—/);
+    expect(
+      frame.split("\n").every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+  }
+  const defaults = screen();
+  for (const width of [78, 124]) {
+    expect(defaults.draw([running, done], width)).toBe(
+      defaults.draw([active, done], width),
+    );
+  }
+});
+
+test("shows context for group members and a dash for the group summary", () => {
+  const ui = createDashboard({ columns: ["session", "context"] });
+  const member = {
+    ...active,
+    group: { id: "sample-group", label: "sample-member", index: 1, size: 2 },
+    contextWindow: { used: 80, size: 100 },
+  };
+  const draw = () =>
+    Bun.stripANSI(ui.render([member], "Offline", 124, 20, now));
+  const automatic = screen();
+  expect(automatic.draw([member], 124)).not.toContain("CONTEXT");
+  expect(draw()).toMatch(/sample-group[^\n]*—/);
+  expect(draw()).toMatch(/sample-member[^\n]*80%/);
+  ui.key("left");
+  expect(draw()).not.toContain("80%");
+});
+
+test("shows adapter cost in the context header and keeps list output identical", () => {
+  const contextWindow = { used: 45606, size: 1000000 };
+  const running = projectSession(active, {
+    ...active,
+    contextWindow: {
+      ...contextWindow,
+      cost: { amount: 0.00421, currency: "uSd" },
+    },
+  });
+  for (const width of [32, 124]) {
+    const ui = screen();
+    const list = ui.draw([running], width, 30);
+    const withoutCost = { ...running, contextWindow };
+    expect(list).toBe(ui.draw([withoutCost], width, 30));
+    ui.key("right");
+    ui.draw([running], width, 30);
+    ui.key("home");
+    const detail = ui.draw([running], width, 30);
+    expect(detail.replace(/[│\s]+/gu, " ")).toMatch(/tokens · 0\.00421 uSd/);
+    expect(
+      detail.split("\n").every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+    for (const cost of [undefined, { amount: -1, currency: "uSd" }]) {
+      const without = projectSession(active, {
+        ...active,
+        contextWindow: { ...contextWindow, cost },
+      });
+      expect(ui.draw([without], width, 30)).not.toContain("uSd");
+    }
+  }
+});
+
+test("colors context at the usage thresholds and gives focus precedence", () => {
+  const original = process.env.NO_COLOR;
+  try {
+    delete process.env.NO_COLOR;
+    for (const [used, percent, tone] of [
+      [799, "80%", "1;96"],
+      [800, "80%", "93"],
+      [949, "95%", "93"],
+      [950, "95%", "91"],
+    ] as const) {
+      const session = { ...active, contextWindow: { used, size: 1000 } };
+      const ui = createDashboard({ columns: ["session", "context"] });
+      expect(ui.render([session], "Offline", 78, 20, now)).toContain(
+        `\x1b[${tone}m${percent}\x1b[0m`,
+      );
+    }
+    const ui = createDashboard({ columns: ["context", "status"] });
+    const session = { ...active, contextWindow: { used: 100, size: 100 } };
+    const frame = ui.render([session], "Offline", 78, 20, now);
+    expect(frame).toContain("\x1b[1;4;96m100%\x1b[0m");
+    expect(frame).not.toContain("\x1b[91m100%\x1b[0m");
+    expect(session.status).toBe("running");
+  } finally {
+    if (original === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = original;
+  }
+});
+
 test("shows model and effort by default as space permits, with placeholders for old records", () => {
   const running = { ...active, model: "sample-v1", target: "codex" };
   const ui = screen();
