@@ -2622,7 +2622,7 @@ export function createDashboard(
     positionTranscript(layout.items, metadata.length, lines.length, view);
     const content = metadata.concat(layout.rows);
     const lastMetadataRow = metadata.findLastIndex((row) =>
-      Bun.stripANSI(row).trim(),
+      stripAnsi(row).trim(),
     );
     const maxWithoutFooter = Math.max(0, content.length - capacity);
     const bottom = detailBottom(
