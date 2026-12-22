@@ -95,6 +95,17 @@ function timestamp(value: unknown) {
     : undefined;
 }
 
+function activityTimestamp(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
+  )
+    return;
+  const date = new Date(value);
+  if (Number.isFinite(date.getTime()) && date.toISOString() === value)
+    return value;
+}
+
 function nonnegativeInteger(value: unknown) {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
     return value;
@@ -280,6 +291,7 @@ export function projectSession(
     permissionPending: record.permissionPending === true ? true : undefined,
     interrupted: recordedInterrupts(record.interrupted),
     contextWindow: contextWindow(record.contextWindow),
+    lastActivityAt: activityTimestamp(record.lastActivityAt),
     startedAt: timestamp(record.startedAt),
     finishedAt: timestamp(record.finishedAt),
     exitCode:

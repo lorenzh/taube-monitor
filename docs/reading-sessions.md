@@ -19,6 +19,14 @@ in its harness (the agent it runs in). **Alias** shows the optional name from Ta
 `--request-id`. **Project** shows the recorded project root or the invocation
 directory if Taube recorded no root. **Harness** names the target agent.
 
+After five minutes since the last activity reported by Taube, a running
+session's **Status** shows `quiet 7m` (or `q7m` or `q` in a narrow cell).
+The mark updates with the display clock and clears when Taube reports recent
+activity. It applies to individual running sessions with a valid activity
+timestamp, excluding sessions waiting for permission. Older Taube records
+without that timestamp have no mark. Remote clock skew can affect the duration.
+The monitor ignores timestamps in the future.
+
 Use `/` to search or use `f`, `h`, `d` and `a` to filter with the default
 shortcuts. The status cycle includes `queued` and `worktree`.
 The `worktree` filter shows sessions with a worktree, regardless of status.

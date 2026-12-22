@@ -605,7 +605,7 @@ function sessionColumn(
       return {
         ...column,
         title: cells >= 6 ? "Status" : "Stat",
-        value: (s) => statusCellLabel(s, cells),
+        value: (s, row) => statusCellLabel(s, cells, now, row),
       };
     case "model":
       return {
@@ -643,12 +643,48 @@ export function permissionMark() {
 // A wide status cell also carries the status symbol before its text.
 const markedWidth = 13;
 
+function statusLabelRoom(width: number) {
+  return width >= markedWidth ? width - 2 : width;
+}
+
+function quietStatusLabel(
+  session: MonitorSession,
+  room: number,
+  now: number,
+  mark: string,
+) {
+  if (session.status !== "running" || session.permissionPending) return;
+  const minutes = Math.floor(
+    (now - Date.parse(session.lastActivityAt ?? "")) / 60_000,
+  );
+  if (!(minutes >= 5)) return;
+  const suffix = mark ? ` ${mark}` : "";
+  const duration = `${minutes}m`;
+  return [
+    `running quiet ${duration}${suffix}`,
+    `quiet ${duration}${suffix}`,
+    `RUN q${duration}${suffix}`,
+    `q${duration}${suffix}`,
+    `q${duration}${mark}`,
+    `q${mark}`,
+  ].find((label) => widthOf(label) <= room);
+}
+
 // Keep the interrupt count visible in every cell width. A narrow cell trades
 // the status word for its symbol, so the column never grows.
-function statusCellLabel(session: MonitorSession, width: number) {
+function statusCellLabel(
+  session: MonitorSession,
+  width: number,
+  now: number,
+  row?: ListRow,
+) {
   const mark = interruptMark(session);
+  const room = statusLabelRoom(width);
+  if (row?.kind !== "group") {
+    const quiet = quietStatusLabel(session, room, now, mark);
+    if (quiet) return quiet;
+  }
   if (!mark) return statusLabel(session, width);
-  const room = width >= markedWidth ? width - 2 : width;
   for (const cells of [width, Math.min(width, 10)]) {
     const label = `${statusLabel(session, cells)} ${mark}`;
     if (widthOf(label) <= room) return label;

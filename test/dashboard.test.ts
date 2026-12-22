@@ -368,6 +368,73 @@ test("prioritizes project beside harness and keeps ACP identity on compact scree
   expect(selectedRow(ui.draw([running], 32, 18))).toMatch(/acp-z +codex +RUN/);
 });
 
+test("marks quiet sessions on clock redraw at five minutes", () => {
+  const ui = createDashboard();
+  const session = {
+    ...active,
+    lastActivityAt: new Date(now).toISOString(),
+  };
+  const draw = (elapsed: number) =>
+    selectedRow(
+      Bun.stripANSI(ui.render([session], "Offline", 130, 20, now + elapsed)),
+    );
+  expect(draw(299_999)).toContain("running");
+  expect(draw(299_999)).not.toContain("quiet");
+  expect(draw(300_000)).toContain("quiet 5m");
+  expect(draw(420_000)).toContain("quiet 7m");
+  ui.key("right");
+  const details = Bun.stripANSI(
+    ui.render([session], "Offline", 130, 20, now + 420_000),
+  );
+  expect(details).toMatch(/Status +running/);
+  expect(details).not.toContain("quiet");
+});
+
+test("fits quiet status at narrow widths with the interrupt count", () => {
+  const session = {
+    ...active,
+    lastActivityAt: new Date(now - 420_000).toISOString(),
+  };
+  const ui = screen();
+  expect(selectedRow(ui.draw([session], 32))).toMatch(/\bq7m\b/);
+  const interrupted = { ...session, interrupted: [{ outcome: "redirected" }] };
+  for (const [width, label] of [
+    [32, /\bq[↻~]1/],
+    [130, /quiet 7m [↻~]1/],
+  ] as const) {
+    const frame = ui.draw([interrupted], width);
+    expect(selectedRow(frame)).toMatch(label);
+    expect(
+      frame.split("\n").every((line) => Bun.stringWidth(line) === width),
+    ).toBe(true);
+  }
+});
+
+test("shows quiet for eligible members and excludes other statuses and group summaries", () => {
+  const lastActivityAt = new Date(now - 420_000).toISOString();
+  const ui = screen();
+  for (const session of [
+    done,
+    queued,
+    { ...active, status: "failed" },
+    { ...active, status: "interrupted" },
+    { ...active, status: "unknown" },
+    { ...active, permissionPending: true as const },
+  ]) {
+    expect(ui.draw([{ ...session, lastActivityAt }], 130)).not.toContain(
+      "quiet",
+    );
+  }
+  const member = {
+    ...active,
+    group: { id: "sample-group", label: "sample-member", index: 1, size: 2 },
+    lastActivityAt,
+  };
+  const frame = ui.draw([member], 130);
+  expect(frame).toMatch(/sample-member[^\n]*quiet 7m/);
+  expect(frame).not.toMatch(/sample-group[^\n]*quiet/);
+});
+
 test("fits the optional context column and leaves automatic layouts unchanged", () => {
   const ui = createDashboard({ columns: ["session", "harness", "context"] });
   const running = { ...active, contextWindow: { used: 366, size: 1000 } };
