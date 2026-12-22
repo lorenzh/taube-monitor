@@ -17,14 +17,14 @@ import { taubeCliEnv } from "./taube-home.ts";
 export type WatchScope = (
   | { kind: "all" | "mine" }
   | { kind: "dispatcher"; id: string }
-) & { host?: string };
+) & { host?: string; masterGeneration?: string };
 
 export function scopeArgs(scope: WatchScope) {
   const args =
     scope.kind === "dispatcher"
       ? ["--dispatcher", scope.id]
       : [`--${scope.kind}`];
-  return [...args, ...hostArgs(scope.host)];
+  return [...args, ...hostArgs(scope.host, scope.masterGeneration)];
 }
 
 type Kind<Type extends WireEvent["type"]> = Extract<WireEvent, { type: Type }>;
@@ -494,6 +494,15 @@ async function watchTurns(
 const parserBrief =
   "Find why the catalog parser drops numeric IDs and fix it. Add a regression test.";
 const sampleMessages: Record<string, [string, string][]> = {
+  "sample-step-0": [["Implement the parser.", "Added input validation."]],
+  "sample-step-1": [
+    ["Review the diff. Round 1.", "Three findings."],
+    ["Report the findings as JSON.", '{"findings":3}'],
+  ],
+  "sample-step-2": [["Fix the findings.", "Addressed all three."]],
+  "sample-step-3": [
+    ["Review the diff again. Round 2.", "Checking the parser tests."],
+  ],
   "sample-cmp-parser-1": [
     [
       parserBrief,
@@ -640,6 +649,19 @@ export function sampleTranscript(session: MonitorSession): Transcript {
   };
 }
 
+function sampleConversation(
+  session: MonitorSession,
+  ids: string[],
+  sessions: readonly MonitorSession[],
+) {
+  if (!session.workflow || ids.length < 2) return sampleTranscript(session);
+  const views = new Map(
+    sessions
+      .filter((s) => ids.includes(s.id))
+      .map((s) => [s.id, sampleTranscript(s)]),
+  );
+  return combinedTranscript(session.id, ids, views, false, sessions);
+}
 function combinedTranscript(
   sessionId: string,
   ids: string[],
@@ -763,7 +785,7 @@ export function createTurnReader(
     view = undefined;
     if (!session || !next) return;
     if (scope.kind === "demo") {
-      view = sampleTranscript(session);
+      view = sampleConversation(session, next.ids, sessions ?? [session]);
       redraw();
       return;
     }
@@ -797,7 +819,11 @@ export function createTurnReader(
         if (current.signal.aborted) return;
         try {
           await watchTurns(
-            { ...scope, host: session.host },
+            {
+              ...scope,
+              host: session.host,
+              masterGeneration: session.masterGeneration,
+            },
             records.get(id)?.rawId ?? id,
             current.signal,
             (snapshot) => publish({ ...snapshot, sessionId: id }),

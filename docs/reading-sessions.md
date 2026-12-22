@@ -46,15 +46,29 @@ the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `
 
 ### Sessions across hosts
 
-The session list combines the local watch and watches from configured,
-reachable Taube hosts with a compatible protocol. The same dispatcher scope
+The session list combines the local watch and one watch per open Taube connection. The same dispatcher scope
 applies across the hosts. Use the **Host** column to see where a session runs.
 If you use a custom column list, [add Host in Settings](settings.md#settings-file).
 
 Session and group IDs can repeat across hosts. Session rows stay separate by
 host. Groups and linked runs are also scoped to their dispatcher. If a watch
 disconnects, its last rows stay visible while the other hosts keep updating.
-The host overview shows which watches are stale. See
+A stale row no longer counts as live. Press **Alt+o** for the recovery command,
+for example `taube hosts connect berry`. Run it in your own terminal. The
+monitor never opens SSH connections or prompts for credentials. The details
+show **Origin** when Taube reports the initiating hostname.
+
+Every 15 seconds the monitor checks `taube hosts --connected --json`.
+Remote watches and actions use `--connected-only` and the observed
+`--master-generation`. If Taube lacks this capability, only local sessions
+are available. A broken stream retries after a delay of 1 to 30 seconds,
+a fresh connection check and a new snapshot.
+
+An active watch prevents the shared SSH connection from timing out while
+idle. Close the monitor before running `taube hosts disconnect NAME` or
+the command can wait for the watch. Using `--force` also interrupts other
+users of that connection. When the socket disappears from the inventory,
+the monitor stops its watch. See
 [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Groups
@@ -80,10 +94,15 @@ the group. Press `→` or Enter on a member to open its session details.
 Running and queued groups start unfolded and finished groups start folded.
 A folded group counts as one row. In the section heading, a group counts once
 in the totals, also when it is unfolded. The vim preset uses `h` and `l` the same way.
-Press `w` to switch the view between all rows, only groups and only single
-sessions. Search, status, harness, dispatcher and caller filters apply to the
+
+With [workflow runs](terminal-monitor.md#workflow-runs-in-the-list) in the list,
+`w` cycles through all rows, workflows, sessions outside workflows, groups and
+single sessions. Without workflow runs, it skips the two workflow views.
+Use Alt+w to filter by workflow name.
+
+Search, status, harness, dispatcher and caller filters apply to the
 members. A group shows when at least one member matches. Search also matches
-the group name and member labels. Without groups, the list looks as before.
+the group name and member labels.
 With `LC_ALL=C`, the monitor shows `||`, `v` and `>` instead of `∥`, `▾` and `▸`.
 
 ### Group details
@@ -128,7 +147,8 @@ member in dispatch order, also a member that a list filter hides. They stop
 at the first and last member. The list keeps its filters when you return.
 Details of a hidden member stay open while the member is in the watch
 snapshot, even when no row matches the filters any more.
-Outside a group they step through the filtered session list.
+In [workflow sessions](terminal-monitor.md#sessions-in-workflows) they move
+between agent steps. Otherwise they step through the filtered session list.
 
 Opened from group details, the key line reads `← back to cmp-parser`, and `←`
 returns to the group details in the same view with the stepped-to member
@@ -157,6 +177,7 @@ these fields as follows.
 | Caller / dispatcher | Caller host, caller ID, caller source and dispatcher |
 | Directories | Project, invocation directory and target working directory |
 | Worktree | Branch, starting commit and ref, changes and worktree state |
+| [Repository delivery](#repository-delivery) | Repository source, result and delivery status |
 
 On a wide terminal, **Session / run** and **Caller / dispatcher** sit side by side.
 On a narrower terminal they stack. Missing caller and invocation data appear as
@@ -194,15 +215,32 @@ its original unit. Older records without a cost report have no cost display.
 
 ![Session details showing the timestamped conversation and tool group](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
+### Repository delivery
+
+A session can finish successfully even if delivery fails. When Taube reports
+repository details, check **Delivery** for the status and mode, such as
+`failed (push)` or `ready (host)`. **Updated** shows the last delivery update.
+
+- **Repository** shows the source (`local` or `URL`) and repository ID. `dirty source` means the source checkout had uncommitted changes.
+- **Result ref** names the Git ref. **Pinned OID** identifies the pinned result commit and **Head OID** identifies the worktree’s HEAD.
+- **Uncommitted** counts uncommitted changes. **Result** shows `Partial` for an incomplete result.
+- **Delivery error** and **Dispatch error** show error codes. The monitor omits repository URLs and suggested repair commands, which can contain private information.
+
 ## Read a transcript
 
 The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. One blank line separates blocks. Blank lines inside messages and answers are preserved. Trailing blank lines do not count toward the three-line preview. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
 
-Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. The header shows when the current selection took effect if Taube supplies that time.
+When text wraps between words, the monitor drops the spaces at the break. It keeps indentation after an explicit line break.
+
+The timeline accepts full turn snapshots and incremental updates. It skips unfamiliar lifecycle events from newer Taube versions and continues to show supported events as they arrive.
+
+Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. The header shows when the current selection took effect if Taube supplies that time.
+
+Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. If you scroll up, the timeline keeps your place when a linked follow-up starts.
 
 ### Navigate the timeline
 
-Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, or the previous or next [group member](#member-sessions).
+Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, [group member](#member-sessions) or [agent step](terminal-monitor.md#sessions-in-workflows).
 
 Each time you open details, the timeline starts at the bottom with the last focusable item selected. Use ↑/k and ↓/j to select the previous or next expandable item. At the first item, ↑/k scrolls up one line per press until you reach the session header. At the last item, ↓/j scrolls down one line per press until you reach the bottom. The edge item stays selected. If there are no expandable items, these keys scroll one line per press. Home jumps straight to the header. Once the last informative header row scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](acting-on-sessions.md#reply-to-a-session) is open, it takes the place of this line.
 

@@ -24,19 +24,19 @@ Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or bl
   "preset": "vim",
   "mouseEnabled": true,
   "theme": "dark",
-  "bindings": { "transcriptMode": ["m", "v"] },
+  "bindings": { "transcriptMode": ["m", "M"] },
   "columns": ["project", "caller", "harness", "alias", "session", "status", "context", "duration", "directory"]
 }
 ```
 
-Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. With groups in the list, the automatic layout shows **Name / member**, **Progress** and **Target cwd** instead. Add `progress` to a saved column list to show it there. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
+Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. With groups or workflows in the list, it shows **Name / member** (or **Name / step** for workflows), **Progress** and **Target cwd** instead. Add `progress` to a saved column list to show it there. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
 
 Enable **context** in **F2 → Columns** or add `"context"` to `columns`.
 It shows the rounded percentage of the session's context window in use, or **—**
-when usage is unavailable or the row represents a group. The header reads **Ctx**
+when usage is unavailable or the row represents a group or workflow. The header reads **Ctx**
 when space is tight. The column is off in automatic layouts.
 
-The automatic layout includes **Host** when remote hosts are configured. In a
+The automatic layout includes **Host** when the monitor watches connected remote hosts. In a
 custom layout, enable **Host** under **F2 → Columns** or add `"host"` to
 `columns` in the settings file. **Host** identifies where Taube runs the
 session. **Caller** identifies the agent and conversation that dispatched it.

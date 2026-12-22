@@ -43,12 +43,12 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["pageDown", "Move ahead one page of sessions or scroll down a page"],
       ["firstLine", "Jump to first list row or first line"],
       ["lastLine", "Jump to last list row or last line"],
-      ["openDetails", "Open at latest event, or unfold a group, then open it"],
-      ["toggleDetails", "Open a group or session, or toggle the focused item"],
+      ["openDetails", "Open at latest event, or unfold a group or workflow"],
       [
-        "back",
-        "Return to the previous view, fold a group or select a member's group",
+        "toggleDetails",
+        "Open a workflow, group or step session, or toggle the focused item",
       ],
+      ["back", "Return to the previous view, fold a group or workflow"],
     ],
   ],
   [
@@ -60,11 +60,11 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["callerFilter", "Cycle caller conversation"],
       [
         "search",
-        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree name or branch, group or member label",
+        "Search ACP ID, Taube ID, alias, caller, dispatcher or harness, worktree, branch, group, member, workflow or step",
       ],
       [
         "viewFilter",
-        "Switch view: all rows, only groups or only single sessions",
+        "Switch view: all rows, workflows, others, groups, singles",
       ],
       ["clearFilters", "Clear all filters"],
       [["Backspace"], "Erase a character in search"],
@@ -76,7 +76,7 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
     "Details",
     [
       ["switchView", "Switch group details between Overview and Compare"],
-      ["openGroup", "Open the group details of a member session"],
+      ["openGroup", "Open the group details or workflow of a session"],
       ["copyPath", "Copy worktree path"],
       ["reply", "Reply: Enter sends, Alt+Enter or Ctrl+O adds a line"],
       [
@@ -93,9 +93,9 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       ["previousPrompt", "Jump to your previous message"],
       [
         "previousSession",
-        "Show the previous session, group member or Compare member",
+        "Show the previous session, group member or workflow step",
       ],
-      ["nextSession", "Show the next session, group member or Compare member"],
+      ["nextSession", "Show the next session, group member or workflow step"],
     ],
   ],
   [
@@ -107,7 +107,15 @@ const groups: readonly (readonly [string, readonly Shortcut[]])[] = [
       [["F3"], "Stop the selected live run, or the group in its details"],
       ["quit", "Quit from the dashboard or details"],
       [["Ctrl+C"], "Quit anytime"],
-      ["hostFilter", "Cycle configured host"],
+      ["workflowFilter", "Cycle workflow name"],
+      ["switchView", "Workflow details · Tree, Graph or Journal"],
+      ["workflowValue", "Show or hide a workflow value"],
+      ["workflowStop", "Confirm stopping this workflow"],
+      [["f"], "Journal · filter by selected step or show all"],
+      [["End"], "Journal · resume following the newest event"],
+      [["Enter"], "Journal · return to the event’s step"],
+      [["Esc"], "Leave workflow details"],
+      ["hostFilter", "Cycle connected host"],
       ["hostOverview", "Show host overview"],
     ],
   ],

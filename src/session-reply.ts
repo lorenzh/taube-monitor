@@ -83,7 +83,7 @@ export function replyArgs(session: MonitorSession, deny: boolean) {
     "--detach",
     "--output",
     "json",
-    ...hostArgs(session.host),
+    ...hostArgs(session.host, session.masterGeneration),
     ...(deny ? ["--permission-mode", "deny"] : []),
   ];
 }

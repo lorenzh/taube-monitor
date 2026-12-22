@@ -40,10 +40,27 @@ If `taube` is on your PATH, the monitor uses it, also when it is older than the 
 
 | Message | Cause | Remedy |
 | --- | --- | --- |
-| `No active sessions` and `No finished sessions` | No Taube session matches the scope yet. `--mine` shows only sessions owned by the calling dispatcher, and `--dispatcher ID` shows one dispatcher | Start `taube-monitor` with no scope flag to show all dispatchers across the configured hosts. Check that `LOSOFT_TAUBE_HOME` names the [Taube home](settings.md#taube-home) that your agents use |
+| `No active sessions` and `No finished sessions` | No Taube session matches the scope yet. `--mine` shows only sessions owned by the calling dispatcher, and `--dispatcher ID` shows one dispatcher | Start `taube-monitor` with no scope flag to show all dispatchers across the connected hosts. Check that `LOSOFT_TAUBE_HOME` names the [Taube home](settings.md#taube-home) that your agents use |
 | `No matching sessions` | A search, a filter or the view hides all sessions of the section | Press `c` in the list to clear the filters and the view |
 | `Taube watch ended` | The source watch exited. Its last rows stay visible and its mutations are disabled until a fresh snapshot arrives | The monitor reconnects automatically. Open the host overview with Alt+o to check reachability, compatibility and watch freshness |
 | `Monitor requires a terminal on stdin and stdout.` | A monitor flag such as `--mine`, `--dispatcher` or `--demo` was used while stdin or stdout was redirected | Run the monitor in a terminal. With redirected streams, use [report mode](reports.md) |
+
+## Workflows
+
+[Workflow runs](terminal-monitor.md#workflow-runs-in-the-list) are local and optional.
+If the list shows only sessions and groups, press `c` to clear filters and check
+that the local Taube CLI supports `taube workflow watch`. Older CLIs without
+this command keep the usual session and group views.
+
+If the workflow list or a running workflow’s details stop updating after
+receiving data, the monitor keeps the last view and retries automatically.
+The session list continues to update independently.
+
+| Symptom | What to check |
+| --- | --- |
+| `Workflow stream unavailable` | Details need `taube workflow watch --id RUN` and an available journal for that run |
+| `Value unavailable` | Previews need `taube workflow status RUN --values` and a recorded value for the selected transform, loop or spread |
+| `Value response too large` | The response for the whole run exceeds the 4 MiB preview limit |
 
 ## Colours, symbols and mouse
 
@@ -86,4 +103,5 @@ The monitor uses the `taube` on your PATH, or else the included Taube CLI.
 | Reading journals that Taube 0.7.0 wrote | 0.7.0 or later |
 | [Transcripts](reading-sessions.md#read-a-transcript) | A Taube CLI with `taube sessions turns`. No version is stated |
 | [Stop a run](acting-on-sessions.md#stop-a-run) | A Taube CLI with `taube sessions stop`. No version is stated |
-| Remote hosts | A CLI with `taube hosts --json` discovery and named-host routing, and a remote host compatible with protocol 1 |
+| Remote hosts | A CLI with `taube hosts --connected --json` discovery and `capabilities.generationBoundSessions: true`, and a remote host compatible with protocol 1 |
+| [Local workflows](#workflows) | A CLI with `taube workflow watch` for the list, `--id RUN` for details, `taube workflow status RUN --values` for previews and `taube workflow stop RUN` to stop a run |

@@ -8,9 +8,11 @@ import {
   runStart,
   sessionOrder,
 } from "./session-order.ts";
+import type { WorkflowRun } from "./workflows.ts";
 
 export type GroupEntry = {
   key: string;
+  workflow?: WorkflowRun;
   name: string;
   size: number;
   members: MonitorSession[];
@@ -105,6 +107,8 @@ function groupSummary(
     target: `${size} ${size === 1 ? "agent" : "agents"}`,
     status,
     host: first.host,
+    masterGeneration: first.masterGeneration,
+    stale: first.stale,
     dispatcher: first.dispatcher,
     caller: first.caller,
     dispatcherProject: first.dispatcherProject,
@@ -231,13 +235,58 @@ function entrySession(entry: ListEntry) {
   return entry.kind === "group" ? entry.group.summary : entry.session;
 }
 
+function workflowEntry(
+  run: WorkflowRun,
+  members: MonitorSession[],
+): GroupEntry {
+  const key = `workflow:${run.runId}`;
+  const targets = [
+    ...new Set([...run.harnesses, ...members.map((m) => m.target)]),
+  ];
+  const target =
+    targets.length > 1 ? `${targets.length} agents` : (targets[0] ?? "—");
+  members.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  return {
+    key,
+    name: run.name,
+    workflow: run,
+    members,
+    size: members.length,
+    summary: {
+      id: `${key}:${run.epoch ?? 0}`,
+      rawId: run.runId,
+      requestId: run.name,
+      dispatcher: run.dispatcher,
+      status: run.status,
+      target,
+      startedAt: run.startedAt,
+      finishedAt: run.finishedAt,
+      cwd: run.cwd,
+    },
+  };
+}
+
 // Members of one group dispatch become one entry. Older records stay single.
 // Group members build their resume tree from the raw runs. Single sessions
 // collapse conversations as before.
-export function listEntries(sessions: readonly MonitorSession[]): ListEntry[] {
+export function listEntries(
+  sessions: readonly MonitorSession[],
+  runs: readonly WorkflowRun[] = [],
+): ListEntry[] {
+  const workflows = new Map(
+    runs.map((run) => [run.runId, [] as MonitorSession[]]),
+  );
   const singles: MonitorSession[] = [];
   const groups = new Map<string, MonitorSession[]>();
   for (const session of sessions) {
+    const workflow =
+      session.workflow &&
+      (session.host ?? "local") === "local" &&
+      workflows.get(session.workflow.runId);
+    if (workflow) {
+      workflow.push(session);
+      continue;
+    }
     const key = groupKey(session);
     const members = key === undefined ? undefined : groups.get(key);
     if (key === undefined) singles.push(session);
@@ -250,5 +299,10 @@ export function listEntries(sessions: readonly MonitorSession[]): ListEntry[] {
   }));
   for (const [key, members] of groups)
     entries.push({ kind: "group", group: groupEntry(key, members) });
+  for (const run of runs)
+    entries.push({
+      kind: "group",
+      group: workflowEntry(run, workflows.get(run.runId) ?? []),
+    });
   return entries.sort((a, b) => sessionOrder(entrySession(a), entrySession(b)));
 }

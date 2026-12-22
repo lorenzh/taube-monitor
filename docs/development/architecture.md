@@ -36,6 +36,23 @@ reads Taube's session records from disk.
 | Module | Owns |
 | --- | --- |
 | `src/hosts.ts` | Host discovery, scoped IDs, reconnects and host telemetry. The watch aggregate commits rows to the frame store before delivering snapshot notices and delta revisions. |
+| `src/shared/lines.ts` | Splits byte streams on line feeds before UTF-8 decoding. |
+| `src/taube/workflow-watch.ts` | Runs the local list and detail watches, skips malformed lines and reaps each child before retrying. |
+| `src/taube/workflows.ts` | Reads local workflow summaries and submits confirmed stops. |
+| `src/state/workflows.ts` | Workflow projections and sample runs for the demo. |
+| `src/state/workflow-detail.ts` | Stores execution paths, selection, folds and the active workflow view. |
+| `src/state/workflow-sessions.ts` | Resolves sessions in execution order and attributes prompts to steps and schema corrections. |
+| `src/state/workflow-demo.ts` | Creates sample rounds, spread elements and a nested workflow. |
+| `src/taube/workflow-detail.ts` | Owns one scoped detail stream and loads bounded values on demand. |
+| `src/taube/workflow-projection.ts` | Projects the public tree and journal replay into execution rows. |
+| `src/view/workflow-page.ts` | Renders workflow headers, tabs, tree and selected step. |
+| `src/state/workflow-journal.ts` | Indexes public events by step and tracks navigation and retry evidence. |
+| `src/state/journal-demo.ts` | Supplies synthetic failed delivery and retry events. |
+| `src/view/workflow-journal.ts` | Renders the visible window of the workflow journal. |
+| `src/state/workflow-graph.ts` | Moves graph selection between steps, rounds and spread elements. |
+| `src/view/workflow-graph.ts` | Lays out the selected round, nested workflows and vertical viewport. |
+| `src/view/workflow-box.ts` | Draws step boxes, status marks and dependency edges. |
+| `src/view/workflow-spread.ts` | Draws spread windows, status strips and joins. |
 | `src/taube/source-frames.ts` | Source lifecycle notices and exact reads of committed rows, scoped by monitoring context, host, source lifetime and snapshot revision. |
 | `src/events.ts` | The parser for `taube sessions watch` output: NDJSON lines, `snapshot` and `status` events, and the session map they update. Report mode and monitor mode share it. |
 | `src/taube/values.ts` | The boundary for values of Taube's streams: the record guard, the five contract statuses, the watch event types and optional fields. A value it does not know comes back as `{ kind: "unknown", raw }`, never as an error. The monitor and the plugin share it ([why the plugin has a copy](#claude-code-plugin)). |
@@ -58,6 +75,29 @@ through an outage until a replacement snapshot arrives. Removing a host
 clears its listed rows. The existing watch path uses host discovery for
 remote hosts and starts locally even when discovery is unavailable. The
 replacement remote transport depends on Taube #261 and its real-sshd checks.
+
+#### Workflow watch recovery
+
+Each workflow watch must receive a recognized v1 record before it retries.
+This keeps older CLIs that reject the command from restarting repeatedly.
+After a disconnect, the list keeps its rows until the next update. A running
+detail view keeps its journal and ignores replayed event sequences. Both
+watches retry after one second, doubling the delay up to 30 seconds. A watch
+that lasts 30 seconds resets the delay. Closing a view cancels its pending
+retry, and a finished run needs only one replay.
+
+#### Workflow graph compatibility
+
+The locked Taube 0.7.1-next.203 contract lacks workflow stream types. Before
+signing off compatibility, exercise `workflow watch --id` against the released
+Taube CLI on a live run and on a completed run reopened from the journal.
+Check `kind`, `parent`, `children` and `status` for pending and skipped nodes
+and nested workflows. Edges and conditional labels use `reads`, `when` and
+`continues`. Loop frames need `until`, `max` and round events. Spread windows
+use `itemCount` or `spread_started.total` for pending elements, `minOk` for the
+join and the run's optional `concurrency` for the limit. The public item
+descriptor provides a type and size. The graph never requests raw values to
+infer filenames.
 
 ### Session state
 
@@ -124,7 +164,7 @@ command.
 1. `src/cli.ts` selects monitor mode and calls `runMonitor` in
    `src/monitor.ts`.
 2. `runMonitor` starts `taube sessions watch` with `--all`, `--mine` or
-   `--dispatcher ID` locally and for each configured remote host.
+   `--dispatcher ID` locally and for each connected remote host.
 3. `readEvents` in `src/events.ts` parses each stdout line. A `snapshot`
    replaces that host’s session map. A `status` event adds or updates one session.
    The monitor skips other event types. Report mode rejects them.

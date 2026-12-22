@@ -18,22 +18,22 @@ async function waitFor(path) {
 }
 function emit(value) { console.log(JSON.stringify(value)); }
 if (args[0]==="hosts") {
-  emit({schemaVersion:1,checkedAt:"2026-01-01T00:00:00Z",hosts:["local","worker"].map(name=>({
-    name,reachable:true,compatible:true,description:name+" machine",labels:["test"],
+  emit({schemaVersion:1,capabilities:{generationBoundSessions:true},checkedAt:"2026-01-01T00:00:00Z",hosts:["local","worker"].map(name=>({
+    name,connection:"open",masterGeneration:"gen1",reachable:true,compatible:true,description:name+" machine",labels:["test"],
     status:{slots:{used:1,free:null},loadPerCore:1,freeMemoryBytes:4000}
   }))});
-} else if (args[1]==="watch") {
+} else if (args[1]==="list") {
   if (process.env.TEST_WATCH_LOSS && host && args.includes("--dispatcher") && !existsSync(loss)) {
     writeFileSync(loss, "");
     await waitFor(recovered);
-    emit({type:"snapshot",sessions:[session]});
-  } else {
+  }
+  emit({host,sessions:[session]});
+} else if (args[1]==="watch") {
     const restarted = process.env.TEST_WATCH_LOSS && host && existsSync(loss);
     if (restarted) session.group.label = "recovered";
     emit({type:"snapshot",sessions:[session]});
     if (process.env.TEST_WATCH_LOSS && host && !restarted) await waitFor(loss);
     else await Bun.sleep(20000);
-  }
 } else if (args[1]==="turns") {
   emit({host,sessionId:"shared",available:true,turns:[]});
 } else if (args[1]==="stop") {
@@ -115,21 +115,31 @@ for (const [cols, rows, outage] of [
             .trim()
             .split("\n")
             .map((line) => JSON.parse(line));
-          expect(calls).toContainEqual(["hosts", "--json"]);
+          expect(calls).toContainEqual(["hosts", "--connected", "--json"]);
           expect(calls).toContainEqual([
             "sessions",
             "watch",
             "--all",
             "--host",
             "worker",
+            "--connected-only",
+            "--master-generation",
+            "gen1",
+            "--output",
+            "json",
           ]);
           expect(calls).toContainEqual([
             "sessions",
-            "watch",
+            "list",
             "--dispatcher",
             "desk",
             "--host",
             "worker",
+            "--connected-only",
+            "--master-generation",
+            "gen1",
+            "--output",
+            "json",
           ]);
           expect(calls).toContainEqual([
             "sessions",
@@ -139,12 +149,15 @@ for (const [cols, rows, outage] of [
             "desk",
             "--host",
             "worker",
+            "--connected-only",
+            "--master-generation",
+            "gen1",
           ]);
           expect(calls.filter((argv) => argv[1] === "stop")).toHaveLength(1);
           if (outage)
             expect(
               calls.filter(
-                (argv) => argv[1] === "watch" && argv.includes("--dispatcher"),
+                (argv) => argv[1] === "list" && argv.includes("--dispatcher"),
               ),
             ).toHaveLength(2);
         } finally {

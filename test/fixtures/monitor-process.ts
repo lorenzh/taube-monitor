@@ -33,7 +33,7 @@ const args=process.argv.slice(2);
 fs.appendFileSync(process.env.LOG,JSON.stringify([process.env.LOSOFT_TAUBE_HOME,fs.readFileSync(0,"utf8"),...args])+"\\n");
 console.error("ignored diagnostic");
 console.log(JSON.stringify(args[0]==="hosts"
- ? {schemaVersion:1,checkedAt:"now",hosts:[${JSON.stringify(host)}]}
+ ? {schemaVersion:1,capabilities:{generationBoundSessions:true},checkedAt:"now",hosts:[${JSON.stringify(host)}]}
  : {type:"snapshot",sessions:[]}));
 `,
     { mode: 0o755 },
@@ -48,7 +48,7 @@ console.log(JSON.stringify(args[0]==="hosts"
     events.push(event.type);
   assert.deepEqual(events, ["snapshot"]);
   assert.deepEqual(calls(), [
-    [directory, "", "hosts", "--json"],
+    [directory, "", "hosts", "--connected", "--json"],
     [
       directory,
       "",

@@ -1,4 +1,5 @@
 import type { SessionEvent as WatchEvent } from "@losoft/taube/contract";
+import { byteLines } from "./shared/lines.ts";
 import type { Session } from "./state/session.ts";
 import { isObject, parseEventType, parseStatus } from "./taube/values.ts";
 
@@ -58,30 +59,6 @@ export function applyEvent<T extends Session>(
   }
 }
 
-// Split on LF before decoding so malformed UTF-8 has an exact line number,
-// even when a multibyte character crosses a stream chunk boundary.
-async function* lines(
-  input: AsyncIterable<Uint8Array>,
-): AsyncGenerator<Buffer> {
-  let parts: Buffer[] = [];
-  for await (const chunk of input) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    let start = 0;
-    for (
-      let end = bytes.indexOf(10);
-      end !== -1;
-      end = bytes.indexOf(10, start)
-    ) {
-      parts.push(bytes.subarray(start, end));
-      yield Buffer.concat(parts);
-      parts = [];
-      start = end + 1;
-    }
-    if (start < bytes.length) parts.push(bytes.subarray(start));
-  }
-  if (parts.length) yield Buffer.concat(parts);
-}
-
 // Keep parser diagnostics independent of the contents of the stream.
 export class InvalidEventError extends Error {
   readonly lineNumber: number;
@@ -137,7 +114,7 @@ export async function* readEvents<T extends Session>(
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let lineNumber = 0;
-  for await (const bytes of lines(input)) {
+  for await (const bytes of byteLines(input)) {
     lineNumber++;
     let event: SessionEvent<T> | undefined;
     try {
