@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+<!-- release-pr patch 1decf9b17c8b9c37ed7334ae42f12a6060e28ca2 1decf9b17c8b9c37ed7334ae42f12a6060e28ca2 -->
+
+No changes yet.
+
 ## 0.11.0
 
 <!-- release-pr minor 421c81d1829f859a0604af7b0868ef82a670ff44 bb8ad6df7aebbbe1653a0a16e19100eff25ee524 -->
