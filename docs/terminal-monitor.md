@@ -9,28 +9,29 @@ keywords: [install, demo, scope, dispatcher, first steps, guides, workflow runs,
 
 ## Install and choose a scope
 
-The [quick start](../README.md#quick-start) uses the published npm package.
-You can also install it globally to run `taube-monitor` directly.
+The [quick start](../README.md#quick-start) runs the published npm package with
+npx. If you use the monitor often, install it globally.
 
 ```sh
 npm install --global @losoft/taube-monitor
 ```
 
-With no arguments, the monitor shows dispatchers across local and connected remote hosts when both stdin and
-stdout are terminals. If either stream is redirected, it reads stdin and prints
-a [report](reports.md) at end of input. The legacy `--monitor` flag also
-starts the live monitor in a terminal. Use `--mine` for sessions
-owned by the calling dispatcher. Use `--dispatcher review` for a dispatcher
-named `review`.
+Then choose which sessions you want to see. A dispatcher is the identity that
+owns a run.
 
-```sh
-taube-monitor
-taube-monitor --mine
-taube-monitor --dispatcher review
-```
+| Command | Sessions |
+| --- | --- |
+| `taube-monitor` | All dispatchers, on this machine and on connected remote hosts |
+| `taube-monitor --mine` | Only the calling dispatcher |
+| `taube-monitor --dispatcher review` | Only the dispatcher named `review` |
 
-To try the current GitHub version, use `--yes` to skip npm’s install prompt.
-The `--demo` flag plays sample Markdown and JSON conversations in your terminal.
+The monitor needs a terminal on stdin and stdout. If you start `taube-monitor`
+without arguments and one of them is redirected, it reads stdin and prints a
+[report](reports.md) at the end of the input. The legacy `--monitor` flag also
+starts the live monitor.
+
+To try the current GitHub version, run the demo from there. It plays sample
+Markdown and JSON conversations. `--yes` skips the install prompt of npm.
 
 ```sh
 npx --yes github:lorenzh/taube-monitor --demo
@@ -46,7 +47,7 @@ npx --yes github:lorenzh/taube-monitor --demo
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Keys of the default preset |
 | [Settings](settings.md) | Taube home, settings file, keyboard presets, columns and themes |
 | [Export a report](reports.md) | Record watch events and make a summary |
-| [Claude Code plugin](claude-code-plugin.md) | Count sessions and preview turns in the current conversation |
+| [Claude Code plugin](claude-code-plugin.md) (experimental) | Count sessions and preview turns in the current conversation |
 | [Troubleshooting](troubleshooting.md) | Messages, causes and remedies, and the Taube version each feature needs |
 
 The short summaries below keep links to the older guides working.
@@ -125,70 +126,104 @@ Report mode turns saved Taube watch events into a Markdown or JSON summary. See 
 
 ## Workflow runs in the list
 
-When Taube supports `taube workflow watch`, each local workflow run has a **⧉** row.
-Its progress shows the current round or spread and dispatch budget when
-available. Finished runs show the dispatch count or the limit they reached.
-The header counts workflows and sessions separately. The Claude
-Code plugin still counts sessions.
+A workflow is a file that tells Taube which steps to run, for example one agent
+that implements and another that reviews. Each local run has its own **⧉** row in
+the list, with its steps below. You need a Taube CLI with `taube workflow watch`.
+If the rows are missing, see [Troubleshooting](troubleshooting.md#workflows).
 
-Running workflows start expanded. Finished workflows start folded. Press **←**
-to fold or **→** to expand. Press **Enter** on a run to open its tree and
-**Esc** to return. Press **Enter** on an indented step to inspect its session.
-**F3** on a running workflow asks for confirmation before `taube workflow stop`.
-On a step, F3 applies to that session.
+While a workflow runs, the row shows the current round or spread and the dispatch
+budget, if Taube reports them. A spread is a step that runs once for each element
+of a list. When the run has finished, the row shows the number of dispatches or
+the limit it reached. The header counts workflows and sessions separately.
 
-Press **w** to cycle through all rows, workflows, sessions outside workflows,
-groups and single sessions. **Alt+w** selects a workflow name. Use **/** to
-search a name or step, **f** to filter by status and **c** to clear filters.
+Running workflows start unfolded and finished ones folded.
+
+| Key | Action |
+| --- | --- |
+| **←** / **→** | Fold or unfold the run |
+| **Enter** | On a run, open its tree. On an indented step, open its session |
+| **F3** | On a running workflow, stop it after you confirm (`taube workflow stop`). On a step, stop only its session |
+| **w** | Cycle through all rows, workflows, sessions outside workflows, groups and single sessions |
+| **Alt+w** | Filter by workflow name |
+| **/** | Search for a name or step |
+| **f** | Filter by status |
+| **c** | Clear the filters |
+
+The runs you folded or unfolded stay that way when you change the filters.
+
+The Claude Code plugin counts sessions, not workflows.
 
 ## Workflow details
 
-Press **Enter** on a workflow to open the tree. The monitor reads the selected
-run with `taube workflow watch --id RUN` in the current scope. **t** cycles
-through Tree, Graph and Journal. **Esc** returns to the run in the list.
+Press **Enter** on a workflow to open its details. **t** cycles through Tree,
+Graph and Journal, and **Esc** returns to the run in the list.
 
-Once the details show that a run has finished, a delayed list update cannot
-change its status back to running. A new execution can still start.
+The tree follows the active step until you move the selection with **↑** or **↓**.
+**Page Up**, **Page Down**, **Home** and **End** help in long trees. **←** folds a
+branch, or selects the parent if the step has no children. **→** unfolds a branch.
+Completed rounds start folded. A failed run opens at the failed step if the
+journal names it.
 
-The tree follows the active step until you move the selection with **↑** or
-**↓**. Use **Page Up**, **Page Down**, **Home** and **End** for long trees.
-**←** folds a branch or selects the parent of a leaf. **→** unfolds a branch.
-Completed rounds start folded. A failed run opens at the failed step when the
-journal identifies it. The panel below the tree shows session identifiers or
-failure details. The public watch stream describes inputs and spread items
-without exposing prompt or reply text.
+The panel below the tree shows session identifiers or details of a failure. The
+public watch stream describes inputs and spread items, but it doesn't contain the
+text of prompts or replies.
 
-On a transform, loop or spread, **v** requests `taube workflow status RUN --values`.
-This command returns values for the whole run. The monitor displays only a
-preview of the selected value, limited to 400 terminal cells and the available
-line width. It rejects responses larger than 4 MiB. Press **v** again to hide
-the preview. **s** or **F3** asks for confirmation before stopping a live run.
-Your fold choices survive changes to the filters. If workflow rows are missing,
-check the [Taube CLI requirements](troubleshooting.md#workflows).
+Press **s** or **F3** to stop a live run. The monitor asks you to confirm first.
+
+The monitor reads the run with `taube workflow watch --id RUN` in the current
+scope. Once the details show that a run has finished, a late list update can't set
+it back to running. A new execution can still start.
+
+### Preview a value
+
+Select a transform, loop or spread and press **v** to see its value. Press **v**
+again to hide it. You see up to 400 terminal cells, or less if the line is
+shorter.
+
+The monitor runs `taube workflow status RUN --values` for this. The command
+returns the values of the whole run, and the monitor rejects a response larger
+than 4 MiB.
 
 ### Workflow graph
 
-Use **↑** and **↓** to follow execution vertically. Use **←** and **→** to compare loop rounds or move across elements of a spread. When the spread is wider than the terminal, the window follows the selected element. The status strip summarizes the entire spread. Dashed boxes mark pending steps. Press **Enter** on a step with a session to inspect it.
+Use **↑** and **↓** to follow the run from step to step. Use **←** and **→** to
+compare the rounds of a loop or move across the elements of a spread. Press
+**Enter** on a step with a session to open it.
+
+If a spread is wider than the terminal, you see only a part of it, and that part
+follows the selected element. The status strip summarizes the whole spread.
+Dashed boxes are steps that are pending or were skipped.
 
 ### Workflow journal
 
-Opening a saved run replays its recorded events. You can inspect a finished or interrupted run as long as its journal is available.
+The journal lists the recorded events of a run. When you open a saved run, the
+monitor replays them. This also works for a finished or interrupted run, as long
+as its journal is available.
 
-Press **t** in workflow details to reach Journal. The monitor follows incoming events. Scroll up to pause and use **End** to resume. **f** toggles between the selected step and all events. **Enter** on an event with a step returns to its exact path in the preceding view. Resizing keeps the selection.
+Press **t** in workflow details until you reach Journal. The monitor follows new
+events. Scroll up to pause, and press **End** to follow again. **f** switches
+between the events of the selected step and all events. Press **Enter** on an event
+with a step to go to that step in the view you came from. Resizing keeps the
+selection.
 
-The journal shows public event metadata. A retry says that the previous prompt was undelivered only when the earlier attempt at that step explicitly recorded it. Below 100 columns the details column is hidden.
+You see public event metadata only. A retry says that the previous prompt was not
+delivered only if the earlier attempt at that step recorded exactly that. The
+details column needs a terminal with at least 102 columns.
 
 ## Sessions in workflows
 
-Press **Enter** on an agent in Tree or Graph to inspect its session. The
-breadcrumb shows the workflow and the full step path. Linked runs share a
-timeline. Step paths and schema corrections appear beside prompt timestamps
-when Taube supplies the corresponding records.
+Press **Enter** on an agent in Tree or Graph to open its session. The breadcrumb
+shows the workflow and the full path of the step. The prompt of that
+step is selected in the timeline.
 
-**Shift+←** and **Shift+→** move between agent steps in execution order. They
-skip steps without a session and stop at either end. **←** or **Esc** returns
-to the original workflow view and selection, even after visiting other steps.
+**Shift+←** and **Shift+→** move between agent steps in execution order. They skip
+steps without a session and stop at both ends. **←** or **Esc** returns to the
+view and selection you came from, even after you visited other steps.
 
-From a session opened in the list, press **g** (**o** with Vim bindings) to
-open the workflow at that step. This uses the same configurable `openGroup`
-action as a group member. The Vim preset keeps **g** for the first line.
+Linked runs share a timeline. Step paths and schema corrections appear beside the
+time of a prompt if Taube recorded them. A schema correction is a prompt that
+asks the agent to fix its JSON answer.
+
+If you opened the session from the list, press **g** (**o** in the vim preset) to
+open the workflow at that step. This is the same `openGroup` action as for a group
+member, so you can change its key. The vim preset keeps **g** for the first line.

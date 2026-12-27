@@ -9,169 +9,209 @@ keywords: [session list, groups, group details, worktree, session details, trans
 
 ## Session list
 
-The overview separates active and finished sessions. Queued sessions show
-`◌ WAIT` under **Active sessions**, oldest queued first. Their **Started** cell
-is empty and **Duration** shows the time spent waiting. If Taube reports a
-queue position, the cell adds it when it fits, such as `◌ WAIT #1`. Once a queued session
-starts, **Duration** measures run time. Sessions with an unfamiliar status
-also appear under **Active sessions**. **ACP ID** identifies the session
-in its harness (the agent it runs in). **Alias** shows the optional name from Taube’s
-`--request-id`. **Project** shows the recorded project root or the invocation
-directory if Taube recorded no root. **Harness** names the target agent.
+The list has two sections, **Active sessions** and **Finished sessions**. Select
+a session and press Enter to read it. These columns need an explanation:
 
-After five minutes since the last activity reported by Taube, a running
-session's **Status** shows `quiet 7m` (or `q7m` or `q` in a narrow cell).
-The mark updates with the display clock and clears when Taube reports recent
-activity. It applies to individual running sessions with a valid activity
-timestamp, excluding sessions waiting for permission. Older Taube records
-without that timestamp have no mark. Remote clock skew can affect the duration.
-The monitor ignores timestamps in the future.
+| Column | What it shows |
+| --- | --- |
+| **ACP ID** | The ID of the session in its harness, the agent it runs in |
+| **Harness** | The agent that got the task |
+| **Alias** | The optional name from Taube's `--request-id` |
+| **Project** | The recorded project root, or the directory Taube was called from if no root was recorded |
 
-Use `/` to search or use `f`, `h`, `d` and `a` to filter with the default
-shortcuts. The status cycle includes `queued` and `worktree`.
-The `worktree` filter shows sessions with a worktree, regardless of status.
-Their **Target cwd** cells show `⑂` and the worktree name.
-If your terminal font lacks `⑂`, start the monitor with `LC_ALL=C` to show `wt:`.
-Search also matches the worktree name and branch.
-The [shortcut table](keyboard-shortcuts.md) lists the available filters.
+You choose the columns in [Settings](settings.md#columns).
 
-A run with turns that were [interrupted](acting-on-sessions.md#interrupt-and-send) shows `↻` and
-their number beside its status, such as `running ↻2`. The list shows only this
-count; the [timeline](#interrupted-turns) shows who interrupted each turn, when,
-and whether the run was redirected or force-stopped, with a link to the
-replacement turn when there is one. The run keeps its own
-status: a redirected run stays running, and the section totals count runs by
-their final status only. In a narrow status column, the status symbol replaces
-the word, such as `●↻2`. With `LC_ALL=C`, the monitor shows `~` instead of `↻`.
+### Search and filter
+
+Press `/` to search, or filter with `f` (status), `h` (harness), `d` (dispatcher)
+and `a` (caller). `c` clears all filters. The
+[shortcut table](keyboard-shortcuts.md) lists every filter.
+
+`f` also cycles through `queued` and `worktree`. The `worktree` filter shows all
+sessions that run in a Git worktree, whatever their status is. Their
+**Target cwd** cells show `⑂` and the worktree name. Search matches the worktree
+name and branch too. If your terminal font lacks `⑂`, start the monitor with
+`LC_ALL=C`. It then shows `wt:`.
+
+### Queued sessions
+
+A queued session waits for a free slot. It shows `◌ WAIT` under **Active
+sessions**, with the oldest first. If Taube reports the queue position, you see
+it when it fits, such as `◌ WAIT #1`. **Started** is empty, and **Duration** shows
+how long the session has been waiting. Once it starts, **Duration** measures the
+run time.
+
+### Quiet sessions
+
+If Taube has reported no activity of a running session for five minutes, its
+**Status** shows `quiet 7m` (`q7m` or `q` in a narrow cell). The mark disappears
+when Taube reports activity again.
+
+Sessions that wait for permission don't get the mark, and neither do groups.
+Older Taube records have no activity time, so they have no mark either. If the
+clock of a remote host is wrong, the duration can be off. The monitor ignores
+times in the future.
+
+### Other marks in the status column
+
+- `↻2` beside the status means that two turns of the run were
+  [interrupted](acting-on-sessions.md#interrupt-and-send). The run keeps its own
+  status. A redirected run stays running, and the section totals count runs only
+  by their final status. In a narrow column, a symbol replaces the word, such as
+  `●↻2`. With `LC_ALL=C` you see `~` instead of `↻`. The
+  [timeline](#interrupted-turns) shows who interrupted each turn.
+- `⚑` means that the run waits for
+  [permission](acting-on-sessions.md#permission-requests).
+- A status that the monitor doesn't know appears as it is, under **Active
+  sessions**.
 
 ### Sessions across hosts
 
-The session list combines the local watch and one watch per open Taube connection. The same dispatcher scope
-applies across the hosts. Use the **Host** column to see where a session runs.
-If you use a custom column list, [add Host in Settings](settings.md#settings-file).
+If Taube is connected to other machines, their sessions appear in the same list.
+The same dispatcher scope applies to all hosts. The **Host** column shows where a
+session runs. If you use your own column list,
+[add Host in Settings](settings.md#columns). Taube marks remote hosts as
+experimental.
 
-Press **Alt+h** to cycle the host filter. Press **Alt+o** to compare hosts before starting a job. Check free slots alongside load per core and free memory in bytes. **Unbounded** means the slot pool has no limit. **Unknown** means the host did not report a measurement.
+Press **Alt+h** to cycle the host filter. Press **Alt+o** to compare the hosts, for
+example before you start a job. You see free slots, load per core and free memory
+in bytes. `unbounded` means that the host has no slot limit. `unknown` means that
+the host reported no value.
 
-Session and group IDs can repeat across hosts. Session rows stay separate by
-host. Groups also stay separate by dispatcher. A linked timeline follows resume links between runs with the same ACP session ID on that host. If a watch
-disconnects, its last rows stay visible while the other hosts keep updating.
-A stale row no longer counts as live. Press **Alt+o** for the recovery command,
-for example `taube hosts connect berry`. Run it in your own terminal. The
-monitor never opens SSH connections or prompts for credentials. The details
-show **Origin** when Taube reports the initiating hostname.
+Two hosts can use the same session or group ID. The monitor keeps their rows
+apart, and groups are also separate for each dispatcher. A linked timeline follows
+the resume links between runs with the same ACP session ID on one host. The
+details show **Origin** if Taube reports the hostname that started the run.
 
-Every 15 seconds the monitor checks `taube hosts --connected --json`.
-Remote watches and actions use `--connected-only` and the observed
-`--master-generation`. If Taube lacks this capability, only local sessions
-are available. A broken stream retries after a delay of 1 to 30 seconds,
-a fresh connection check and a new snapshot.
+**If a host disconnects,** its last rows stay visible while the other hosts keep
+updating. Its rows no longer count as live. Press **Alt+o** to see the command
+that reconnects it, for example `taube hosts connect berry`, and run it in your
+own terminal. The monitor never opens SSH connections and never asks for
+credentials.
 
-An active watch prevents the shared SSH connection from timing out while
-idle. Close the monitor before running `taube hosts disconnect NAME` or
-the command can wait for the watch. Using `--force` also interrupts other
-users of that connection. When the socket disappears from the inventory,
-the monitor stops its watch. See
-[Keyboard shortcuts](keyboard-shortcuts.md).
+**Close the monitor before you run `taube hosts disconnect NAME`.** Its watch keeps
+the shared SSH connection from timing out while idle, and the command can wait
+for that watch. `--force` doesn't wait, but it also interrupts everyone else who
+uses the connection.
+
+What happens in the background:
+
+- Every 15 seconds the monitor checks `taube hosts --connected --json`. If a
+  connection is gone from that list, the monitor stops its watch.
+- Remote watches and actions use `--connected-only` and the observed
+  `--master-generation`. If Taube lacks this capability, you see only local
+  sessions.
+- After a broken stream, the monitor waits 1 to 30 seconds, checks the connection
+  again and loads a new snapshot.
 
 ### Groups
 
-A group dispatch sends one brief to several targets (`taube dispatch --group`).
-Taube 0.6.0 and later mark each member's session with its group. The list shows
-the group as one row marked `∥`, with its members indented below it. The monitor
-treats a group as one group if the host, dispatcher and group name match. So
-groups with the same name from two dispatchers stay apart.
+A group dispatch sends one brief to several agents (`taube dispatch --group`). The
+list shows it as one row marked `∥`, with its members below. You need Taube 0.6.0
+or later.
 
 | Row | Name / member | Harness | Progress | Target cwd |
 | --- | --- | --- | --- | --- |
 | Group | `▾ ∥` or `▸ ∥` and the group name | Number of agents | Completed, failed and interrupted members, such as `1/4 done · 1 failed` | Shared working directory |
 | Member | The member's label, such as `codex` or `claude-2` | Member harness | Model and effort | Member worktree, `⑂` and its name |
 
-The group row shows a combined status. It is running while a member runs and
-queued while a member waits. A member that waits for a slot shows `◌ WAIT`
-without a start time. The group finishes when all members finished. Members
-appear in the order of the dispatch. A resumed member stays one row.
+Press `→` to unfold a group and `←` to fold it. On a member, `←` selects the
+group. Press `→` or Enter on a member to open its session details. The vim preset
+uses `l` and `h` the same way. Running and queued groups start unfolded, finished
+groups start folded.
 
-Press `→` to unfold a group and `←` to fold it. On a member row, `←` selects
-the group. Press `→` or Enter on a member to open its session details.
-Running and queued groups start unfolded and finished groups start folded.
-A folded group counts as one row. In the section heading, a group counts once
-in the totals, also when it is unfolded. The vim preset uses `h` and `l` the same way.
+The group row shows a combined status. The group is running while a member runs,
+and queued while a member waits. It finishes when all members have finished. A
+member that waits for a slot shows `◌ WAIT` without a start time. Members appear
+in the order of the dispatch, and a resumed member stays one row.
 
-With [workflow runs](terminal-monitor.md#workflow-runs-in-the-list) in the list,
-`w` cycles through all rows, workflows, sessions outside workflows, groups and
-single sessions. Without workflow runs, it skips the two workflow views.
-Use Alt+w to filter by workflow name.
+In the section heading, a group counts once, folded or not. Two groups with the
+same name stay apart if their host or dispatcher differs.
 
-Search, status, harness, dispatcher and caller filters apply to the
-members. A group shows when at least one member matches. Search also matches
-the group name and member labels.
+The search and the status, harness, dispatcher and caller filters look at the
+members. You see a group when at least one member matches. Search also finds the
+group name and the member labels.
+
+`w` changes what the list shows: all rows, groups or single sessions. With
+[workflow runs](terminal-monitor.md#workflow-runs-in-the-list) in the list, it also
+offers workflows and sessions outside workflows, and Alt+w filters by workflow
+name.
+
 With `LC_ALL=C`, the monitor shows `||`, `v` and `>` instead of `∥`, `▾` and `▸`.
 
 ### Group details
 
-Press Enter on a group row, or press `→` on an unfolded group. **Overview**
-lists the members in dispatch order. Use `↑` and `↓` to select a row and
-see its session, worktree, active tool and last message. Context usage is the
-number of tokens currently in the context window. The tool count includes the
-calls observed in the turn records. Missing values appear as `—`.
-Options shows the requested and applied session modes when Taube records them.
-Overview totals adapter-reported costs by unit across all group members,
-including members outside the visible rows. Each member contributes its
-current run once. Totals are marked partial when some members lack a report.
+Press Enter on a group row to open its details. `→` does the same on an unfolded
+group. There are two views, and `t` switches between them.
 
-Press `t` for **Compare**. Each started member has a column with its last
-answer. Use Shift+Left and Shift+Right to select a column and the up and down
-arrows to scroll its answer. At 78 columns, tabs share one column. Queued
-members appear in the section heading until they start. Live turn readers
-follow the selected Overview preview or visible running Compare columns.
+**Overview** lists the members in dispatch order. Select one with `↑` and `↓` to
+see its session, worktree, active tool and last message below the table.
 
-Enter opens the selected session. Press `←` to return to the same member
-and view, then `←` again to return to the list. All presets bind `switchView`
-to `t`. If another action already uses `t`, assign a key in **F2 → Shortcuts**.
+- Context is the number of tokens in the context window right now.
+- Tools counts the calls that the turn records contain.
+- Options shows the requested and applied session modes if Taube recorded them.
+  It appears on a wide terminal.
+- Reported cost adds up the costs that the adapters reported, by unit. It includes
+  all members, also those outside the visible rows. Each member counts once, with
+  its current run. The total is marked as partial if a member reported no cost.
+- `—` means that a value is missing.
+
+**Compare** shows the last answer of each started member. With at least 104 columns
+you see the answers side by side. On a narrower terminal you see one answer, with
+tabs for the others. Shift+Left and Shift+Right select a member, and the up and
+down arrows scroll its answer. Queued members appear in the section heading until
+they start.
+
+The monitor reads turns live only for what you see: the selected member in
+Overview, or the visible running members in Compare.
+
+Enter opens the selected session. `←` brings you back to the same member and view,
+and `←` again to the list. In all presets, `t` is bound to `switchView`. If another
+action already uses `t`, assign a key in **F2 → Shortcuts**.
+
+To stop a live group, press F3 and confirm with Enter. The monitor loads the group
+again and asks Taube to stop each running or queued run, using its recorded
+dispatcher. The page shows which members failed to stop. F3 needs a recorded
+dispatcher for the group and for each active member.
 
 ### Member sessions
 
-The session details of a group member show where the session belongs. The
-section title is a breadcrumb such as `Group cmp-parser › claude › Session
-details`. On a narrow terminal the breadcrumb first drops the mode badge, then
-shortens to `Group cmp-parser › claude` and `cmp-parser › claude`, and only
-then falls back to `Session details`. **Session / run** adds the group and the member position, such as
-`cmp-parser · member 2 of 4`. A member with a worktree also shows the worktree
-path and its branch below the session block, such as
-`.worktrees/cmp-parser.claude on taube/cmp-parser.claude`. The path is
-relative to the project. A worktree outside the project shows its full path.
-**Worktree** below keeps the branch start and the changes. The first prompt is the brief that all
-members received. Its time line ends with `· group brief`. A session without a
-group looks as before.
+The session details of a group member tell you which group it belongs to.
 
-In a member session, Shift+Left and Shift+Right open the previous or next
-member in dispatch order, also a member that a list filter hides. They stop
-at the first and last member. The list keeps its filters when you return.
-Details of a hidden member stay open while the member is in the watch
-snapshot, even when no row matches the filters any more.
-In [workflow sessions](terminal-monitor.md#sessions-in-workflows) they move
-between agent steps. Otherwise they step through the filtered session list.
+- **The title** is a breadcrumb such as `Group cmp-parser › claude › Session
+  details`. On a narrow terminal it first drops the mode badge, then shortens to
+  `Group cmp-parser › claude` and `cmp-parser › claude`, and finally falls back to
+  `Session details`.
+- **Session / run** adds the group and position, such as
+  `cmp-parser · member 2 of 4`.
+- **The worktree path and branch** follow below, such as
+  `.worktrees/cmp-parser.claude on taube/cmp-parser.claude`. The path is relative
+  to the project. A worktree outside the project shows its full path. The start of
+  the branch and the changes are further down under **Worktree**.
+- **The first prompt** is the brief that all members received. Its time line ends
+  with `· group brief`.
 
-Opened from group details, the key line reads `← back to cmp-parser`, and `←`
-returns to the group details in the same view with the stepped-to member
-selected. A queued member has no Compare column, so Compare marks it in
-brackets in its member bar, such as `[claude-2] queued`. When the queued
-names do not fit, the selected name stays whole and the others that do not
-fit count as `+N more`. Opened from the list, `←` returns to the list. Press `g` to open the
-group details of the member session from either place. The vim preset uses
-`o`, because `g` jumps to the first line there. If another action already uses
-the preset's key, **Open group** (`openGroup`) starts unbound. Assign a key in
-**F2 → Shortcuts**.
+Shift+Left and Shift+Right open the previous or next member in dispatch order,
+also one that a list filter hides. They stop at the first and last member. The
+list keeps its filters when you return. The details of a hidden member stay open
+as long as Taube still lists it. In
+[workflow sessions](terminal-monitor.md#sessions-in-workflows) the same keys move
+between agent steps, and in all other sessions through the filtered list.
 
-In a live group, press F3 and confirm with Enter to stop its active members.
-The monitor refreshes the group and requests a stop for each current running
-or queued run using its recorded dispatcher. The page shows failures by
-member. F3 requires a recorded dispatcher for the group and each active member.
+`←` goes back to where you came from. From the list, that's the list. From group
+details, the key line reads `← back to cmp-parser`, and you return to the same view
+with the current member selected. A queued member has no column in Compare, so
+Compare marks it in brackets in its member bar, such as `[claude-2] queued`. If
+the queued names don't fit, the selected one stays whole and the others count as
+`+N more`.
+
+Press `g` to open the group details from any member session. The vim preset uses
+`o`, because `g` jumps to the first line there. If another action already uses this
+key, **Open group** (`openGroup`) has no key. Assign one in **F2 → Shortcuts**.
 
 ## Session details
 
-Details show the session’s directories, model and effort when available. They group
-these fields as follows.
+The top of the details tells you where a session came from and where it works.
 
 | Group | Fields |
 | --- | --- |
@@ -181,96 +221,135 @@ these fields as follows.
 | Worktree | Branch, starting commit and ref, changes and worktree state |
 | [Repository delivery](#repository-delivery) | Repository source, result and delivery status |
 
-On a wide terminal, **Session / run** and **Caller / dispatcher** sit side by side.
-On a narrower terminal they stack. Missing caller and invocation data appear as
-unknown. Times use your local time zone.
+On a wide terminal, the first two groups sit side by side. Missing caller and
+invocation data appear as unknown. Times use your local time zone.
 
-For worktree sessions, **Target cwd** shows the full worktree path.
-**Worktree** shows the branch and its starting point. After the run ends, it
-shows `not merged` if Taube reports that state. It shows `removed` if the
-worktree is gone. **Changes** updates from Taube's watch stream as the run
-progresses. It shows `—` before Taube reports a sample.
-**Started with uncommitted changes** means the original checkout had
-uncommitted changes that the worktree did not inherit.
+**Worktree.** **Target cwd** shows the full worktree path. **Worktree** shows the
+branch and where it started. After the run ends, you see `not merged` if Taube
+reports that, and `removed` if the worktree is gone. **Changes** updates while the
+run works, and shows `—` until Taube reports a first sample. **Started with
+uncommitted changes** means that the original checkout had uncommitted changes
+that are missing in the worktree.
 
-Press `y` in the details to copy the worktree path through OSC 52.
-Your terminal must support clipboard writes through OSC 52.
-Change **Copy path** under **F2 → Shortcuts** in any preset.
-If another action already uses `y`, **Copy path** starts unbound.
+Press `y` to copy the worktree path. Your terminal has to support clipboard writes
+through OSC 52. You can change the key of **Copy path** under **F2 → Shortcuts**. If
+another action already uses `y`, **Copy path** has no key.
 
-If Taube reports session modes, **Session mode** shows the requested and applied
-values. An unknown value appears as `—`.
+**Model and mode.** **Model** shows the model that the agent reported
+(`reportedModel`), or else the one that the adapter confirmed. If the two differ,
+you also see **Confirmed**. **Session mode** shows the requested and applied mode if
+Taube reports them, with `—` for an unknown value.
 
-For queued sessions, details show **Queued** and **Waiting**, and **Queue
-position** if Taube recorded one. After admission, they show the run's
-**Started** time and the time it **Waited** for a slot. A session stopped before
-admission shows its queue wait and finish time in the details. Its run start and
-duration stay blank in both the list and details.
+**Queue and time.** A queued session shows **Queued**, **Waiting** and, if Taube
+recorded it, **Queue position**. Once it has a slot, you see when it **Started** and
+how long it **Waited**. If it was stopped before it got a slot, you see the wait and
+the finish time. Its start and duration stay empty, in the list too.
 
-The **Model** field uses `reportedModel` if Taube recorded one. Otherwise, it uses
-the model that the adapter confirmed. If those values differ, the details also
-show **Confirmed**. If the harness reports context usage, the top of the
-details shows the percentage and exact token counts. A slim gauge appears
-alongside them when space permits.
-When the adapter reports a cost, the context line also shows the amount and
-its original unit. Older records without a cost report have no cost display.
+**Context and cost.** If the harness reports context usage, the first line shows
+the percentage and the exact token counts, with a slim gauge if there is room. If
+the adapter reports a cost, the same line shows the amount in its original unit.
+Older records have no cost.
 
 ![Session details showing the timestamped conversation and tool group](https://raw.githubusercontent.com/lorenzh/taube-monitor/main/docs/details.png)
 
 ### Repository delivery
 
-A session can finish successfully even if delivery fails. When Taube reports
-repository details, check **Delivery** for the status and mode, such as
-`failed (push)` or `ready (host)`. **Updated** shows the last delivery update.
+A session can finish successfully although its result was never delivered. If
+Taube reports repository details, check **Delivery**. It shows the status and mode,
+such as `failed (push)` or `ready (host)`. **Updated** shows the last delivery
+update.
 
 - **Repository** shows the source (`local` or `URL`) and repository ID. `dirty source` means the source checkout had uncommitted changes.
 - **Result ref** names the Git ref. **Pinned OID** identifies the pinned result commit and **Head OID** identifies the worktree’s HEAD.
 - **Uncommitted** counts uncommitted changes. **Result** shows `Partial` for an incomplete result.
-- **Delivery error** and **Dispatch error** show error codes. The monitor omits repository URLs and suggested repair commands, which can contain private information.
+- **Delivery error** and **Dispatch error** show error codes. The monitor leaves out repository URLs and suggested repair commands, because they can contain private information.
 
 ## Read a transcript
 
-The timeline shows each message, selection change, permission request, tool group and answer in journal order, with its local time above it. One blank line separates blocks. Blank lines inside messages and answers are preserved. Trailing blank lines do not count toward the three-line preview. Your messages start with `┃ ›`. Messages longer than three displayed lines show a hidden-line count. Tool groups start collapsed. Expand one to see individual call statuses, titles, durations and times. A running group shows the current call and elapsed time.
+Below the details you read the conversation as a timeline. It shows each message,
+tool group, permission request, answer and change of model or effort in the order
+of the journal, with the local time above it.
 
-When text wraps between words, the monitor drops the spaces at the break. It keeps indentation after an explicit line break.
+- **Your messages** start with `┃ ›`. A message with more than three displayed
+  lines is shortened and shows how many lines are hidden.
+- **Tool groups** start collapsed. Expand one to see the status, title, duration
+  and time of each call. A running group shows the current call and how long it
+  has been running.
+- **Each finished turn** ends with its status and a divider.
+- **Queued, discarded and unknown deliveries** follow after the turns.
 
-The timeline accepts full turn snapshots and incremental updates. It skips unfamiliar lifecycle events from newer Taube versions and continues to show supported events as they arrive.
+To expand something, select it with ↑/↓ and press Enter.
 
-Each finished turn ends with its status and a divider. Queued, discarded and unknown deliveries appear after the turns. Older journals show the prompt and answer at the turn start time. The header shows when the current selection took effect if Taube supplies that time.
+A follow-up in a new run continues the same timeline. This works for runs with the
+same ACP session ID and a resume link (`resumedFromSessionId`), even if the target
+name changes. They keep their setup events. If you have scrolled up, the timeline
+keeps your place when a follow-up starts.
 
-Runs with the same ACP session ID and a resume link (`resumedFromSessionId`) share one timeline and keep their setup events, even if the target name changes. If you scroll up, the timeline keeps your place when a linked follow-up starts.
+If a line wraps between words, the monitor drops the spaces at the break. It keeps
+the indentation after a real line break and the blank lines inside messages and
+answers. Trailing blank lines don't count toward the three-line preview.
+
+Older journals show the prompt and answer at the start time of the turn. If Taube
+supplies the time, the header shows since when the current model and effort apply.
+The timeline reads full turn snapshots and incremental updates. If a newer Taube
+sends lifecycle events that the monitor doesn't know, it skips them and keeps
+showing the rest.
 
 ### Navigate the timeline
 
-Press **Tab** to jump to your next message or **Shift+Tab** to revisit the previous one. From the last message, Tab returns to the first. Shift+Tab wraps in the opposite direction.
+| Key | Action |
+| --- | --- |
+| **Tab** / **Shift+Tab** | Jump to your next or previous message. After the last one, it starts again at the first, and the other way round |
+| ↑/k and ↓/j | Select the previous or next expandable item |
+| Page Up / Page Down, mouse wheel | Scroll |
+| Home | Jump to the header |
+| ⇧↓ or End | Jump to the latest event and follow it |
+| `m` | Switch between formatted and plain text |
+| Shift+Left / Shift+Right | Open the previous or next session in the filtered list, [group member](#member-sessions) or [agent step](terminal-monitor.md#sessions-in-workflows) |
 
-Press `m` to switch between formatted and plain text. Page Up, Page Down and the mouse wheel scroll the timeline. Leaving details resets expanded items. Shift+Left and Shift+Right show the previous or next session in the filtered list, [group member](#member-sessions) or [agent step](terminal-monitor.md#sessions-in-workflows).
+When you open details, you start at the bottom, with the last item selected that
+you can focus. In a workflow session, the prompt of its step is selected instead.
+When you leave the details, expanded items collapse again.
 
-Each time you open details, the timeline starts at the bottom with the last focusable item selected. Use ↑/k and ↓/j to select the previous or next expandable item. At the first item, ↑/k scrolls up one line per press until you reach the session header. At the last item, ↓/j scrolls down one line per press until you reach the bottom. The edge item stays selected. If there are no expandable items, these keys scroll one line per press. Home jumps straight to the header. Once the last informative header row scrolls out of view, a line above the bottom border shows the harness, model, effort, status and context usage. At narrower widths it drops token counts, the gauge and then status. While the [reply input](acting-on-sessions.md#reply-to-a-session) is open, it takes the place of this line.
+At the first item, ↑/k scrolls up one line at a time until you reach the header. At
+the last item, ↓/j scrolls down until you reach the bottom. The item at the edge
+stays selected. If there is nothing to expand, these keys simply scroll.
 
-While you read the end of a running answer, details follow new text. After you scroll up, the view keeps its place and shows a centered **⇧↓ latest** hint above the bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow again.
+While you read the end of a running answer, the view follows new text. Once you
+scroll up, it keeps its place and shows a centered **⇧↓ latest** hint above the
+bottom edge. Press ⇧↓ or End, or click the hint, to jump to the end and follow
+again.
+
+When the header has scrolled out of view, a line at the bottom shows the harness,
+model, effort, status and context usage. A narrow terminal first drops the token
+counts, then the gauge, then the status. The
+[reply input](acting-on-sessions.md#reply-to-a-session) takes the place of this line
+while it is open.
 
 ### Interrupted turns
 
-`taube sessions send --interrupt` (Taube 0.7.0 and later) cancels the running
-turn and starts a new message as the next turn of the same run. The timeline
-ends such a turn in a muted color:
+An [interrupt](acting-on-sessions.md#interrupt-and-send) (Taube 0.7.0 and later)
+cancels the running turn and starts a new message as the next turn of the same
+run. The end of the cancelled turn, in a muted color, tells you what happened:
 
 | End of the turn | Meaning |
 | --- | --- |
-| `↻ turn 1 cancelled by interrupt · redirected` | The run went on. The line below names who interrupted and when. `→ continued in turn 2` links the next turn, whose time line reads `↻ redirects turn 1` |
+| `↻ turn 1 cancelled by interrupt · redirected` | The run went on. The line below names who interrupted and when. `→ continued in turn 2` points to the next turn, whose time line reads `↻ redirects turn 1` |
 | `■ turn 1 cancelled by interrupt · forced stop` | The turn ignored the interrupt, so Taube stopped the run. The discarded message follows. No turn continues it |
 | `– interrupted` | The turn was interrupted without a recorded interrupt, for example by a stop or a lost runner |
 
-The prompt and the partial output of a cancelled turn stay. Output longer than
-three lines starts collapsed. Open tool calls of the turn count as
-`cancelled by interrupt`. Discarded messages show their reason,
-`discarded · reason: interrupt` or `discarded · reason: forced_stop`.
-Permission requests that the interrupt cancelled show
-`cancelled (interrupt)`. The details of the run add **Interrupts** with the
-number of redirected and force-stopped turns. Records and journals from older
-Taube versions have none of these fields and look as before.
+**Edits that a cancelled turn already made stay in the working tree.**
 
-Edits that a cancelled turn already made stay in the working tree. If two Taube
-versions share one home, read journals written by Taube 0.7.0 with Taube 0.7.0
-or later.
+The prompt and the partial output of a cancelled turn stay visible too. Output
+longer than three lines starts collapsed. Other parts of the timeline show the
+interrupt like this:
+
+- Tool calls that were still open count as `cancelled by interrupt`.
+- Discarded messages show their reason, `discarded · reason: interrupt` or
+  `discarded · reason: forced_stop`.
+- Permission requests that the interrupt cancelled show `cancelled (interrupt)`.
+- **Interrupts** in the details counts the redirected and force-stopped turns.
+
+Records and journals from older Taube versions have none of this. If two Taube
+versions share one home, read journals written by Taube 0.7.0 with Taube 0.7.0 or
+later.
