@@ -7,18 +7,20 @@ keywords: [reply, interrupt, interrupt and send, permissions, permission request
 
 # Act on sessions
 
-Reply, **Interrupt and send**, and stop use the selected run's host and
-dispatcher scope. If that host's watch disconnects, its last rows stay visible
-and these actions become available again after a fresh snapshot. Actions on
-hosts with fresh watches can still proceed. Use the
-[host overview](keyboard-shortcuts.md) to check watch freshness.
+You can reply to a session, redirect it while it works, or stop it. The monitor
+sends each action to the host and dispatcher of the selected run. A dispatcher
+is the identity that owns a run.
+
+If the watch of a host disconnects, its last rows stay visible, but you can't
+act on them until the monitor has a fresh snapshot. Sessions on other hosts
+aren't affected. The
+[host overview](reading-sessions.md#sessions-across-hosts) (Alt+o) shows which
+watches are fresh.
 
 ## Reply to a session
 
-Press `r` in session details to open the reply input. It replaces the facts
-line at the bottom of the details. While the input is open, every key goes to
-it: navigation keys, F2 and F3 do nothing, and only Ctrl+C still quits the
-monitor.
+Open the session and press `r`. The reply input appears at the bottom of the
+details. Type your message and press Enter.
 
 | Key | Action |
 | --- | --- |
@@ -27,17 +29,15 @@ monitor.
 | Backspace | Erase the last character |
 | Esc | Close the input without sending |
 
-The monitor turns on bracketed paste. Pasted text keeps its line breaks, and a
-Return inside a paste adds a line instead of sending.
+You can paste text with line breaks. A Return inside a paste adds a line and
+doesn't send.
 
-Every reply runs one command, with the reply text on stdin:
+While the input is open, every key goes to it. Navigation keys, F2 and F3 do
+nothing, and only Ctrl+C still quits the monitor. If mouse control is on, the
+wheel still scrolls the timeline.
 
-```sh
-taube dispatch --session ID --dispatcher DISPATCHER --detach --output json
-```
-
-`DISPATCHER` is the dispatcher that Taube recorded for the run. The footer of
-the input names the expected effect:
+What your reply does depends on the status of the run. The footer of the input
+tells you what to expect:
 
 | Status of the selected run | Footer | Effect |
 | --- | --- | --- |
@@ -45,59 +45,94 @@ the input names the expected effect:
 | completed | resume (new run) | Taube resumes the conversation in a new run |
 | failed, interrupted | continue (new run) | Taube continues the conversation in a new run |
 
-Taube picks the effect again when it reads the reply, so its receipt decides.
+Taube decides again when it reads the reply, so its receipt counts, not the
+footer.
+
+### After you send
+
 A queued reply appears at once in the timeline as your message with `queued`.
-When Taube reports the message, the timeline shows its delivery. If an older
-Taube returns no message ID, the monitor reports that Taube accepted the reply
-and the timeline shows the delivery when it arrives. A reply that starts a new
-run shows the new run ID.
+The timeline shows the delivery as soon as Taube reports it. An older Taube may
+return no message ID. Then the monitor only says that Taube accepted the reply,
+and the timeline shows the delivery when it arrives. If the reply starts a new
+run, you see the new run ID.
 
-Before it sends, the monitor checks the latest run of the conversation again.
-If Taube rejects the reply, for example because the run ended meanwhile, the
-input shows the error and keeps your text. After the Taube watch ends, the
-monitor keeps your text and refuses to send, because the run status on screen
-may be out of date.
+Right before it sends, the monitor checks the latest run of the conversation
+again. If Taube rejects the reply, for example because the run has ended in the
+meantime, the input shows the error and keeps your text. It also keeps your
+text and doesn't send after the Taube watch has ended, because the status on
+screen may be out of date.
 
-The reply is unavailable for a queued run ("Reply available after start"), for
-an unknown status, for a run without an ACP ID and for a run without a recorded
-dispatcher. Press `r` on such a run to see the reason.
+### When you can't reply
 
-A run that Taube dispatched with `--permission-mode caller` sends its
-permission requests to the caller that dispatched it. A new run from the
-monitor would send them to the monitor, where nobody answers. So a reply to a
-completed, failed or interrupted caller-mode run adds `--permission-mode deny`,
-and the footer says "permission requests will be denied unless the run's
-allowances cover them". A reply to a running caller-mode run keeps the run's
-mode, because Taube does not allow a mode change for a running session.
+Press `r` anyway to see the reason. You can't reply to a run that
 
-Replies need the live monitor. In the demo, the input opens but sends nothing.
+- is still queued ("Reply available after start")
+- has an unknown status
+- has no ACP ID (the ID of the session in its harness)
+- has no recorded dispatcher
+
+In the demo, the input opens but sends nothing.
+
+### Permission requests after a reply
+
+A run that was dispatched with `--permission-mode caller` sends its permission
+requests to the caller that dispatched it. If the monitor starts a new run, it
+becomes the caller, and nobody answers there. That's why a reply to a completed,
+failed or interrupted caller-mode run adds `--permission-mode deny`. The footer
+then says "permission requests will be denied unless the run's allowances cover
+them".
+
+A reply to a running caller-mode run keeps the mode of the run, because Taube
+doesn't allow a mode change for a running session.
+
+### The command behind a reply
+
+Every reply runs this command, with your text on stdin:
+
+```sh
+taube dispatch --session ID --dispatcher DISPATCHER --detach --output json
+```
+
+`DISPATCHER` is the dispatcher that Taube recorded for the run. For a session on
+a remote host, the monitor adds the flags for that host.
 
 ## Interrupt and send
 
-Press `i` in the details of a running session to redirect it. The reply input
-opens in interrupt mode, and Enter asks for a confirmation because the running
-turn will be cancelled. Press Enter again to send, or Esc to return to your
-text. The monitor then runs this command with your text on stdin:
+Use this when an agent is on the wrong track and you don't want to wait for the
+end of its turn. It cancels the running turn and starts your message as the next
+one. You need Taube 0.7.0 or later.
 
-```sh
-taube sessions send ID --interrupt SCOPE
-```
+1. Open the running session and press `i`. The reply input opens in interrupt
+   mode.
+2. Type your message and press Enter. The monitor asks for a confirmation,
+   because the running turn will be cancelled.
+3. Press Enter again to send, or Esc to go back to your text.
 
-`SCOPE` is the Taube flag for the monitor's scope: `--all` when you started the
-monitor without a scope flag, `--mine` with `--mine`, and `--dispatcher ID` with
-`--dispatcher ID`. `taube-monitor` itself has no `--all` flag and rejects it.
+| Result | What the monitor does |
+| --- | --- |
+| Delivered | Closes the input. Your message is the next turn |
+| Queued | Closes the input. No turn was running, or it ended first, so your message waits as an ordinary follow-up |
+| Forced stop | Keeps your text and reports that the run ended and the message was discarded |
+| Error | Keeps your text and explains the Taube error, such as another pending interrupt or a run that does not support interrupt |
 
-The monitor acts as the dispatcher of its own environment, whatever sessions it
-watches: `TAUBE_DISPATCHER`, or else the Codex or Claude Code session ID when
-exactly one is set. Without either, if a Codex, Claude Code or Grok
-conversation ID is set, it asks `taube surfaces --caller` for the harness that
-runs it, which ignores IDs inherited from a parent process. Without such an ID
-it does not ask. A detected caller owns no run, so the action needs `--force`.
-In a plain terminal there is no identity, so set one to enable the action:
+If the monitor can't read a result, it doesn't know whether the message arrived.
+Check the timeline before you send again.
+
+The action needs a running run with an ACP ID. Press `i` to see why it isn't
+available. If the run ends or changes owner while you confirm, the monitor drops
+the confirmation and keeps your text. In the demo, the confirmation opens but
+sends nothing.
+
+### Tell Taube who you are
+
+Taube wants to know who interrupts. A plain terminal has no identity, so set one
+when you start the monitor:
 
 ```sh
 TAUBE_DISPATCHER=review taube-monitor
 ```
+
+If you interrupt a run of another dispatcher, you confirm twice:
 
 | Owner of the run | Confirmations | Command |
 | --- | --- | --- |
@@ -105,45 +140,64 @@ TAUBE_DISPATCHER=review taube-monitor
 | Another dispatcher | Two, with `owned by NAME – needs --force` | Adds `--force` |
 | None recorded | Two, with `no owner recorded – needs --force` | Uses `--all --force` |
 
-The action is available only for a running run with an ACP ID. Press `i` to see
-why it is unavailable. If the run ends or changes owner while you confirm, the
-monitor drops the confirmation and keeps your text.
+Your identity comes from the environment of the monitor. It doesn't matter which
+sessions you watch. The monitor looks in this order:
 
-| Result | What the monitor does |
+1. `TAUBE_DISPATCHER`.
+2. The Codex or Claude Code session ID, if exactly one of them is set.
+3. If a Codex, Claude Code or Grok conversation ID is set, it asks
+   `taube surfaces --caller` which harness runs it. Taube ignores IDs that were
+   inherited from a parent process. A caller found this way owns no run, so the
+   action needs `--force`.
+
+If none of the three IDs is set, the monitor doesn't ask Taube, and the action
+stays unavailable.
+
+### The command behind an interrupt
+
+The monitor runs this command with your text on stdin:
+
+```sh
+taube sessions send ID --interrupt SCOPE
+```
+
+`SCOPE` depends on how you started the monitor:
+
+| Start | `SCOPE` |
 | --- | --- |
-| Delivered | Closes the input. Your message is the next turn |
-| Queued | No turn was running, or it ended first. The message waits as an ordinary follow-up |
-| Forced stop | Keeps your text and reports that the run ended and the message was discarded |
-| Error | Keeps your text and explains the Taube error, such as another pending interrupt or a run that does not support interrupt |
+| No scope flag | `--all` |
+| `--mine` | `--mine` |
+| `--dispatcher ID` | `--dispatcher ID` |
 
-If the monitor cannot read a result, delivery is unknown. Check the timeline
-before you send again. Interrupt requires Taube 0.7.0 or later. In the demo,
-the confirmation opens but sends nothing.
+`--all` is a flag of Taube. `taube-monitor` itself doesn't have it and rejects
+it. For a session on a remote host, the monitor adds the flags for that host.
 
 ## Permission requests
 
-A ⚑ in the status column marks a run with a pending permission request
-(`!perm` with `LC_ALL=C`). The
-timeline shows each request as a permission block with its outcome. Select the
-block with ↑/↓ and press Enter, Space or `p` to see the description that Taube
-recorded in the turn journal, the status and the request ID. If the
-description is longer than the dialog, the keys for moving up and down, paging
-and jumping to the first or last line scroll it, and so does the mouse wheel
-when mouse control is on. With the default bindings these are ↑/↓, Page
-Up/Page Down and Home/End. The bottom line of the dialog shows the keys of
-your active bindings. Esc closes the dialog.
-
-Permissions are read-only in the monitor. It does not answer them and makes no
+A ⚑ in the status column means that a run waits for permission (`!perm` with
+`LC_ALL=C`). The monitor shows the request, but it can't answer it and makes no
 permission-channel calls. The caller that dispatched the run decides.
+
+The timeline shows each request as a block with its outcome. Select the block
+with ↑/↓ and press Enter, Space or `p`. A dialog shows the description from the
+turn journal, the status and the request ID. Esc closes it.
+
+If the description is longer than the dialog, scroll with ↑/↓, Page Up/Page Down
+and Home/End, or with the mouse wheel when mouse control is on. These are the
+default keys. The bottom line of the dialog shows yours.
 
 ## Stop a run
 
-To stop a running or queued session, select it and press F3. If you are
-reading an earlier turn, the dialog still shows the latest Taube run ID.
-Press Enter to confirm or Esc to cancel. If the run changes while you confirm,
-the monitor cancels the request. When Taube reports the final status, the
-monitor shows it in the session list.
+Select a running or queued session and press F3. The dialog shows the latest
+Taube run ID, also when you are reading an earlier turn. Press Enter to stop the
+run or Esc to cancel. If the run changes while you confirm, the monitor cancels
+the request. The session list shows the final status as soon as Taube reports it.
 
-Stop requires a Taube CLI with `taube sessions stop` support. It is available
-only in the live terminal monitor. Press q or Ctrl+C to quit the monitor and
-leave Taube runs active.
+To stop a whole group, press F3 in its
+[group details](reading-sessions.md#group-details). For workflows, see
+[Workflow details](terminal-monitor.md#workflow-details).
+
+You need a Taube CLI with `taube sessions stop`. In the demo, F3 does nothing.
+
+If you only want to close the monitor, press q or Ctrl+C. Your Taube runs keep
+going.

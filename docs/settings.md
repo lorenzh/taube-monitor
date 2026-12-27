@@ -7,17 +7,55 @@ keywords: [settings, Taube home, LOSOFT_TAUBE_HOME, config.json, keyboard preset
 
 # Settings
 
-Press F2 to open settings over the current view. Use Tab or click a tab to switch between **General** (preset, mouse control, theme and date/time format), **Columns**, and **Shortcuts**. Ctrl-S saves and applies changes, except while **Add key** or **Replace keys** waits for a key: then Ctrl+S becomes the new key. Esc cancels and returns to the previous view.
+Press F2 to open settings over the current view. There are three tabs. Switch
+between them with Tab or a click.
 
-In **F2 → General → Date/time format**, choose **System default**, **English (US)**, **English (UK)** or **German**. The default is the system format, taken from `LC_ALL`, `LC_TIME` or `LANG`. You can also set `"dateTimeFormat"` in `monitor/config.json` to `system`, `en-US`, `en-GB` or `de-DE`. Times stay in your local time zone. A timestamp from an earlier day includes the date when it fits.
+| Tab | What you can change |
+| --- | --- |
+| **General** | Keyboard preset, mouse control, theme and date/time format |
+| **Columns** | Which columns the list shows, and their order (← and →) |
+| **Shortcuts** | The keys of each action |
 
-Press ? for keyboard help. Scroll the shortcut list with ↑/↓ or Page Up/Page Down. Esc returns to the same session and scroll position.
+Ctrl+S saves and applies your changes. Esc cancels and returns to the previous
+view. While **Add key** or **Replace all keys** waits for a key, Ctrl+S becomes
+the new key instead.
+
+Mouse control is on by default. The keyboard presets are `default`, `vim` and
+`emacs`. To use another preset for one run, start the monitor with
+`--preset default`, `--preset vim` or `--preset emacs`. This overrides the saved
+preset.
+
+Press ? to see the active keys. Scroll with ↑/↓ or Page Up/Page Down. Esc returns
+to the same session and scroll position. See also
+[Keyboard shortcuts](keyboard-shortcuts.md).
+
+## Date and time
+
+By default, dates and times follow your system. The monitor reads `LC_ALL`, then
+`LC_TIME`, then `LANG`. To change the format, open
+**F2 → General → Date/time format** and choose **System default**,
+**English (US)**, **English (UK)** or **German**. In the settings file, set
+`"dateTimeFormat"` to `system`, `en-US`, `en-GB` or `de-DE`.
+
+Times always use your local time zone. A timestamp from another day includes the
+date when it fits.
 
 ## Taube home
 
-Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or blank, the monitor and plugin check the legacy `LOSOFT_TABE_HOME` variable, then fall back to `~/.taube`. The monitor and the plugin resolve relative paths from their working directories. Published Taube versions from 0.1.9 onward support custom homes. Other builds must report the configured path with `taube --print-home`. The monitor saves settings to `monitor/config.json` inside Taube home.
+Taube home is the directory where Taube keeps its data. The monitor saves its
+settings there too, in `monitor/config.json`. The default is `~/.taube`.
+
+Set `LOSOFT_TAUBE_HOME` to use another directory. If it is unset or blank, the
+monitor and the plugin check the legacy variable `LOSOFT_TABE_HOME`, and then
+fall back to `~/.taube`. They resolve a relative path from their own working
+directory.
+
+A custom home needs a published Taube version from 0.1.9 onward. Any other build
+must report the configured path with `taube --print-home`.
 
 ## Settings file
+
+You can also edit `monitor/config.json` yourself. All properties are optional.
 
 ```json
 {
@@ -29,27 +67,67 @@ Set `LOSOFT_TAUBE_HOME` to choose the Taube home directory. If it is unset or bl
 }
 ```
 
-Enable **Caller** in **F2 → Columns** to show the caller host and conversation ID in the overview. Use **F2 → Shortcuts** to remap the caller filter (`callerFilter`). List columns in priority order. The monitor drops the rightmost columns when the terminal gets narrow. Omit `columns` for the automatic layout. The automatic layout includes **Model** and **Effort** when the terminal is wide enough. With groups or workflows in the list, it shows **Name / member** (or **Name / step** for workflows), **Progress** and **Target cwd** instead. Add `progress` to a saved column list to show it there. A saved column list keeps its own selection, so add `model` and `effort` there if you want those columns. Pass `--preset default`, `--preset vim` or `--preset emacs` to override the saved preset for one run.
+| Property | Value | Default |
+| --- | --- | --- |
+| `preset` | `default`, `vim` or `emacs` | `default` |
+| `mouseEnabled` | `true` or `false` | `true` |
+| `theme` | A built-in or [custom theme](#themes) | `dark` |
+| `dateTimeFormat` | `system`, `en-US`, `en-GB` or `de-DE` | `system` |
+| `bindings` | Keys per action: one key or a nonempty array. They replace the preset keys of the action | The keys of the preset |
+| `columns` | A nonempty list of [columns](#columns) | The automatic layout |
 
-Enable **context** in **F2 → Columns** or add `"context"` to `columns`.
-It shows the rounded percentage of the session's context window in use, or **—**
-when usage is unavailable or the row represents a group or workflow. The header reads **Ctx**
-when space is tight. The column is off in automatic layouts.
+`taube-monitor --help` lists all action names, key names and columns. If the file
+contains any other property, the monitor doesn't start.
 
-The automatic layout includes **Host** when the monitor watches connected remote hosts. In a
-custom layout, enable **Host** under **F2 → Columns** or add `"host"` to
-`columns` in the settings file. **Host** identifies where Taube runs the
-session. **Caller** identifies the agent and conversation that dispatched it.
+If Taube home has no settings file yet, the monitor reads the old
+`taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME`
+(normally `~/.config`). Once you save in F2, your settings move to Taube home.
 
-If there is no config in Taube home, the monitor reads the old `taube-monitor/config.json` or `flugbuch/config.json` under `XDG_CONFIG_HOME` (normally `~/.config`). Saving in F2 migrates your settings to Taube home.
+### Columns
+
+Without `columns`, the monitor picks a layout that fits your terminal:
+
+- **Model** and **Effort** appear when the terminal is wide enough.
+- With groups or workflows in the list, you see **Name / member** (or
+  **Name / step** for workflows), **Progress** and **Target cwd** instead.
+- **Host** appears when the monitor watches connected remote hosts.
+
+If you choose your own columns, the list stays as you saved it. Put the most
+important column first, because the monitor drops the rightmost ones when the
+terminal gets narrow. You can choose from `session`, `host`, `alias`, `project`,
+`harness`, `status`, `model`, `effort`, `context`, `progress`, `dispatcher`,
+`caller`, `started`, `finished`, `duration` and `directory`.
+
+Three of them need a few words:
+
+- `context` shows how much of the context window a session uses, as a rounded
+  percentage. You see **—** if the usage is unavailable or the row is a group or
+  workflow. The header reads **Ctx** when space is tight. The automatic layout
+  never includes it.
+- `caller` shows the host and conversation ID of the agent that dispatched the
+  session. The automatic layout never includes it either. You can remap its
+  filter (`callerFilter`) in **F2 → Shortcuts**.
+- `host` shows where Taube runs the session. Don't confuse it with the caller.
 
 ## Themes
 
-In **F2 → General → Theme**, press Enter or Space to preview the next palette. Ctrl-S saves the selection and Esc restores the previous one. The live monitor and demo both start with **dark** unless you have saved a theme. Choose **default** to use your terminal's colors and background. **light** and **dark** set both the text and the background. Projects and harnesses have matching colors in the table and session details. Your messages have a colored bar, and keyboard shortcuts are highlighted in gold in the light and dark themes. The monitor respects `NO_COLOR`.
+The monitor and the demo start with **dark** unless you have saved another theme.
+In **F2 → General → Theme**, press Enter or Space to preview the next one. Ctrl+S
+saves it and Esc restores the previous one.
 
-To add a theme, create a JSON, YAML or YML file in the `themes/` directory inside Taube home (`~/.taube/themes/` by default). Reopen F2 to discover it. The filename without its extension is the name in the picker. Choose a unique name that starts with an ASCII letter or digit. The remaining characters can be ASCII letters, digits, underscores or hyphens. The three built-in names are reserved.
+| Theme | Colors |
+| --- | --- |
+| **default** | The colors and background of your terminal |
+| **light**, **dark** | Their own text and background colors |
 
-Save this example as `themes/lagoon.yaml` in Taube home.
+Projects and harnesses have the same colors in the table and in session details.
+Your messages have a colored bar. The light and dark themes show keyboard
+shortcuts in gold. If `NO_COLOR` is set, the monitor uses no colors.
+
+### Add your own theme
+
+Create a JSON, YAML or YML file in the `themes/` directory inside Taube home
+(`~/.taube/themes/` by default). For example, save this as `themes/lagoon.yaml`:
 
 ```yaml
 extends: dark
@@ -59,4 +137,17 @@ colors:
   running: "#79dcc8"
 ```
 
-JSON uses the same fields. `extends` accepts a built-in name and defaults to `default`. The available colors are `background`, `foreground`, `muted`, `accent`, `project`, `harness`, `prompt`, `answer`, `shortcut`, `value` (settings values), `running`, `queued`, `completed`, `failed`, `interrupted` and `redirected` (interrupt markers and cancelled turns). Use a quoted `#RRGGBB` value for each override.
+Then reopen F2. The picker shows the filename without its extension, here
+`lagoon`. The name has to be unique and start with an ASCII letter or digit. After
+that you can use ASCII letters, digits, underscores and hyphens. You can't reuse
+the three built-in names.
+
+`extends` takes a built-in name and defaults to `default`. In `colors`, list only
+the colors you want to change, each as a quoted `#RRGGBB` value. JSON files use
+the same fields. These colors are available:
+
+- `background`, `foreground`, `muted`, `accent`
+- `project`, `harness`, `prompt`, `answer`
+- `shortcut`, `value` (settings values)
+- `running`, `queued`, `completed`, `failed`, `interrupted`
+- `redirected` (interrupt markers and cancelled turns)

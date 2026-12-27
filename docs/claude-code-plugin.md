@@ -7,14 +7,18 @@ keywords: [install, Claude Code, taube-sessions, prompt hint, prompt, turns, cal
 
 # Claude Code plugin
 
-The plugin adds a count of running and total sessions to the prompt hint. The
-hint appears in the Claude Code terminal and local Desktop Code tab.
-Open `/taube-sessions` to see sessions for the current Claude conversation.
+With the plugin, you see the Taube sessions of your current Claude conversation
+without leaving Claude Code. The prompt hint counts running and total sessions,
+such as `Taube 1/3 running`. Enter `/taube-sessions` to open them in a pane. Both
+work in the Claude Code terminal and the local Desktop Code tab.
 
-Use a trusted workspace and a Claude Code build with function-hook modules
-enabled. The plugin uses the early-access API in Claude Code 2.1.334. Put a
-local Taube CLI on the Claude process’s PATH. The CLI must support
-`sessions list` and `sessions turns`.
+You need:
+
+- a trusted workspace
+- a Claude Code build with function-hook modules enabled. The plugin uses the
+  early-access API in Claude Code 2.1.334.
+- a local Taube CLI on the PATH of the Claude process, with `sessions list` and
+  `sessions turns`
 
 ## Install
 
@@ -25,8 +29,9 @@ claude plugin marketplace add lorenzh/taube-monitor
 claude plugin install taube-monitor@taube-monitor
 ```
 
-Restart the local Code session after installation. To try a checkout directly,
-use `--plugin-dir` to load the plugin from the repository root.
+Then restart the local Code session.
+
+To try a checkout without installing it, run this from the repository root.
 
 ```sh
 claude --plugin-dir ./plugins/taube-monitor
@@ -34,52 +39,58 @@ claude --plugin-dir ./plugins/taube-monitor
 
 ## Use the pane
 
-The pane shows up to five sessions per page. Use **Previous page** or **Next page**
-to browse. Click a session or press its number (1–5) on the current page while
-the pane has focus. Details show the
-Taube ID, harness, status, working directory and confirmed model when available.
-Choose **Show turns** (`t`) to read the five newest turns. Each preview shows
-up to 300 prompt characters and 600 answer characters.
+Click a session, or press its number (1–5) while the pane has focus. You see its
+Taube ID, harness, status, working directory and, if Taube reports it, the
+confirmed model. The pane shows up to five sessions per page. Use **Previous
+page** and **Next page** to browse.
 
-Press `t` again to hide the turns and keep session details open. Choose
-**Back to sessions** (`b`) to return to the list. Tab and Enter
-operate the pane buttons. Esc closes the focused pane.
+Choose **Show turns** (`t`) to read the five newest turns. Each preview shows up
+to 300 characters of the prompt and 600 of the answer. Press `t` again to hide
+the turns.
+
+Choose **Back to sessions** (`b`) to return to the list. Tab and Enter work on
+the buttons too. Esc closes the focused pane.
 
 ## Session scope
 
-The plugin uses the session ID from the Claude host. It passes
-`--caller-harness claude --caller-session-id ID` to both session list and turn
-reads. Each conversation sees its own records, even if they share a project
-or `TAUBE_DISPATCHER`.
+Each conversation sees only its own sessions, even if several conversations
+share a project or `TAUBE_DISPATCHER`. The plugin takes the session ID from
+Claude and passes `--caller-harness claude --caller-session-id ID` whenever it
+reads the session list or turns.
 
-If a record has no caller, it appears only when its dispatcher matches
-`claude:ID` for the current conversation. Records with an explicit unknown
-caller stay unknown. If Taube rejects the caller flags as unsupported, the
-pane shows **Legacy CLI**. In this mode, the plugin uses only that exact
-dispatcher to read records without a caller.
+Some records have no caller. They appear only if their dispatcher is
+`claude:ID` for the current conversation. Records whose caller is explicitly
+unknown don't appear.
 
-The pane reports read errors separately from an empty list. A missing Claude
-session ID makes the pane unavailable. The
-[Taube home settings](settings.md#taube-home) also apply.
+An older Taube may not know the caller flags. Then the pane shows **Legacy CLI**,
+and the plugin reads only records without a caller from exactly that dispatcher.
+
+If the pane can't read the sessions, it says so. It doesn't show an empty list
+instead. Without a Claude session ID, the pane is unavailable. The
+[Taube home settings](settings.md#taube-home) also apply to the plugin.
 
 ## Refresh and read limits
 
-The plugin checks the current scope every four seconds, including while Claude
-is idle. After repeated failures, it waits up to 32 seconds between attempts
-for the affected read. It keeps up to 32 sessions in Taube’s newest-first
-order. It counts all matching rows in a valid snapshot. Sessions with an
-unfamiliar status stay visible and count toward the total. Only sessions
-marked `running` count as running.
+The plugin checks for changes every four seconds, also while Claude is idle. If a
+read keeps failing, the plugin waits longer between attempts, up to 32 seconds.
 
-Each Taube command has a two-second timeout. The reader rejects truncated output
-and JSON over 1,048,576 UTF-16 code units. A temporary read failure keeps the
-last successful data for the same conversation and Taube home. The pane marks
-the old data as stale and keeps your place. Changing scope or losing the
-caller identity clears the pane. A successful list removes pruned sessions.
+| Limit | Value |
+| --- | --- |
+| Sessions in the pane | The first 32 in Taube's newest-first order. The count includes all matching sessions |
+| Time per Taube command | Two seconds |
+| Output per Taube command | 1,048,576 UTF-16 code units of JSON. The plugin rejects longer or truncated output |
 
-The plugin reads turn history only when you open the turn previews.
-The slash command and hint carry no prompts or answers into the Claude
-conversation. The plugin runs Taube locally. It checks the CLI version before
-reading a custom Taube home.
+Only sessions with the status `running` count as running. A session with an
+unfamiliar status stays visible and counts toward the total.
 
-See [development checks](development/README.md#claude-code-plugin-checks) for plugin changes.
+After a failed read, the pane keeps the last data of the same conversation and
+Taube home, marks it as stale and keeps your place. If the scope changes or the
+caller identity is lost, the pane is cleared. Sessions that Taube has pruned
+disappear with the next successful read.
+
+The plugin runs Taube locally and reads turns only when you open them. Neither
+the command nor the hint puts prompts or answers into your Claude conversation.
+Before the plugin reads a custom Taube home, it checks the CLI version.
+
+To change the plugin, see the
+[development checks](development/README.md#claude-code-plugin-checks).
