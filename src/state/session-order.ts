@@ -7,6 +7,19 @@ export function runStart(session: MonitorSession) {
   return session.runStartedAt ?? session.startedAt;
 }
 
+// A run that ended before admission waited until it finished. For admitted
+// runs the recorded slot wait takes precedence over the timestamp estimate.
+export function queueWaitMs(session: MonitorSession) {
+  const recorded = session.timing?.slotWaitMs;
+  const neverStarted = session.runStartedAt === null;
+  const end = neverStarted ? session.finishedAt : session.runStartedAt;
+  const estimate =
+    end && session.queuedAt
+      ? Date.parse(end) - Date.parse(session.queuedAt)
+      : undefined;
+  return neverStarted ? (estimate ?? recorded) : (recorded ?? estimate);
+}
+
 export function isFinished(status: string) {
   return (
     status === "completed" || status === "failed" || status === "interrupted"
