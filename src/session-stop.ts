@@ -4,6 +4,7 @@ import { type GroupEntry, listEntries } from "./state/session-groups.ts";
 import { groupConversations } from "./state/session-lineage.ts";
 import { spawnResolvedTaube } from "./taube/process.ts";
 import { resolveTaube } from "./taube/resolve.ts";
+import { unsupportedSubcommand } from "./taube/unsupported-subcommand.ts";
 import { isObject } from "./taube/values.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 import { clean } from "./terminal-chrome.ts";
@@ -57,19 +58,6 @@ async function readStopOutput(stream: ReadableStream<Uint8Array>) {
   }
 }
 
-function unsupported(text: string | undefined) {
-  return text
-    ?.split("\n")
-    .some(
-      (line) =>
-        /\busage:\s*taube sessions\b(?!\s+stop\b)/i.test(line) ||
-        (/\b(unknown|unrecogni[sz]ed|unsupported|invalid|unexpected|no such)\b.*?\b(command|subcommand|argument|action|verb)\b/i.test(
-          line,
-        ) &&
-          /\bstop\b/i.test(line)),
-    );
-}
-
 export async function requestSessionStop(
   scope: WatchScope,
   sessionId: string,
@@ -91,7 +79,8 @@ export async function requestSessionStop(
       readStopOutput(child.stderr),
     ]);
     if (exit !== 0)
-      return unsupported(diagnostic) || unsupported(output)
+      return unsupportedSubcommand(diagnostic, "stop") ||
+        unsupportedSubcommand(output, "stop")
         ? "unsupported"
         : "failed";
     try {

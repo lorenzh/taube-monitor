@@ -59,6 +59,7 @@ reads Taube's session records from disk.
 | `src/taube/repository-delivery.ts` | Projects repository provenance and delivery metadata from the watch stream for session details, excluding repository URLs and remediation commands. |
 | `src/turns.ts` | Runs the sessions turns reader, parses snapshots and supplies demo transcripts. Combined transcripts preserve source-run and run-local turn identity alongside display numbering. |
 | `src/taube/turn-deltas.ts` | Reconstructs snapshots from incremental turn records while preserving wire event indices. |
+| `src/taube/unsupported-subcommand.ts` | Recognizes the diagnostic of a Taube CLI that predates `sessions stop` or `sessions turns`, shared by the stop request and the turns reader. |
 | `src/taube-cli.ts` | Argument validation and prompt delivery on stdin. |
 | `src/taube/resolve.ts` | PATH lookup, npm shim handling and immutable launch targets. |
 | `src/taube/process.ts` | Async and sync execution of resolved targets, child streams, cancellation and timeouts. |
