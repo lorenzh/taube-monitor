@@ -5,8 +5,9 @@
 // - "clock": floors to seconds, never shows hours, and pads seconds
 //   (`1m 05s`, `61m 01s`).
 // - "rounded": like "clock", but rounds to the nearest second.
-// A value that is not a finite number, or is negative, prints as "—",
-// except that "rounded" returns "" for a value that is not a number.
+// "elapsed" and "clock" show "—" for negative or non-finite inputs.
+// The journal's "rounded" style skips non-numbers and formats all numbers,
+// including negative values, NaN and infinities, as before.
 export type DurationStyle = "elapsed" | "clock" | "rounded";
 
 export function duration(

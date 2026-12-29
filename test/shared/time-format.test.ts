@@ -28,6 +28,9 @@ test("rounded durations round to the nearest second and skip non-numbers", () =>
   expect(duration(500, "rounded")).toBe("1s");
   expect(duration(59_500, "rounded")).toBe("1m 00s");
   expect(duration(3_599_999, "rounded")).toBe("60m 00s");
+  expect(duration(-1000, "rounded")).toBe("-1s");
+  expect(duration(Number.NaN, "rounded")).toBe("NaNm NaNs");
+  expect(duration(Number.POSITIVE_INFINITY, "rounded")).toBe("Infinitym NaNs");
   expect(duration("5", "rounded")).toBe("");
   expect(duration(undefined, "rounded")).toBe("");
 });
