@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.1
+
+<!-- release-pr patch 6ac00fb8d47c7aea35de691e57716aa10fe8034c 1decf9b17c8b9c37ed7334ae42f12a6060e28ca2 -->
+
+## Documentation
+
+- rewrite the README and the guides in plainer words \(#175\) (a657d4bd)
+
+## Refactoring
+
+- **shared** · merge the duration helpers into src/shared/time-format \(#178\) (6ac00fb8)
+
 ## 0.11.0
 
 <!-- release-pr minor 421c81d1829f859a0604af7b0868ef82a670ff44 bb8ad6df7aebbbe1653a0a16e19100eff25ee524 -->
