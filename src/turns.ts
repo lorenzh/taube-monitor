@@ -11,6 +11,7 @@ import { inspectedRuns } from "./state/session-lineage.ts";
 import { spawnResolvedTaube } from "./taube/process.ts";
 import { resolveTaube } from "./taube/resolve.ts";
 import { createTurnDeltaReader } from "./taube/turn-deltas.ts";
+import { unsupportedSubcommand } from "./taube/unsupported-subcommand.ts";
 import { isObject, isSessionStatus } from "./taube/values.ts";
 import { taubeCliEnv } from "./taube-home.ts";
 
@@ -341,19 +342,6 @@ async function* snapshotLines(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
   if (parts.length) yield parts.join("");
 }
 
-function unsupported(text: string) {
-  return text
-    .split("\n")
-    .some(
-      (line) =>
-        /\busage:\s*taube sessions\b(?!\s+turns\b)/i.test(line) ||
-        (/(unknown|unrecogni[sz]ed|unsupported|invalid|unexpected|no such).*?(command|argument|option|flag|action|verb)/i.test(
-          line,
-        ) &&
-          /\bturns\b|--watch\b/i.test(line)),
-    );
-}
-
 // Drain stderr concurrently, retaining only enough to recognize old CLIs.
 // Neither diagnostic text nor parser exceptions enter the dashboard.
 async function outputPrefix(stream: ReadableStream<Uint8Array>) {
@@ -420,7 +408,11 @@ async function readSnapshots(
     for await (const line of snapshotLines(stdout)) {
       if (signal.aborted) break;
       if (!line.trim()) continue;
-      if (!received && !line.trimStart().startsWith("{") && unsupported(line)) {
+      if (
+        !received &&
+        !line.trimStart().startsWith("{") &&
+        unsupportedSubcommand(line, "turns")
+      ) {
         oldCli = true;
         break;
       }
@@ -479,7 +471,7 @@ async function watchTurns(
   });
   if (signal.aborted || (exit === 0 && received && !invalid)) return;
   let kind: "incompatible" | "unsupported" | "error" =
-    !received && (oldCli || unsupported(oldDiagnostic))
+    !received && (oldCli || unsupportedSubcommand(oldDiagnostic, "turns"))
       ? "unsupported"
       : "error";
   if (
