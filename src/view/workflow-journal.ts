@@ -1,3 +1,4 @@
+import { duration } from "../shared/time-format.ts";
 import type {
   WorkflowDetail,
   WorkflowEvent,
@@ -14,16 +15,6 @@ function text(v: unknown) {
   if (typeof v === "number" || typeof v === "string") return clean(String(v));
   return "";
 }
-function duration(ms: unknown) {
-  if (typeof ms !== "number") return "";
-  const seconds = Math.round(ms / 1000);
-  return seconds < 60
-    ? `${seconds}s`
-    : Math.floor(seconds / 60) +
-        "m " +
-        String(seconds % 60).padStart(2, "0") +
-        "s";
-}
 function summary(value: unknown) {
   if (!value || typeof value !== "object") return "";
   if ("count" in value) return `${text(value.count)} items`;
@@ -39,7 +30,7 @@ function outcome(d: Record<string, unknown>) {
   const note =
     d.promptDelivered === false ? "before the prompt was delivered" : "";
   return [
-    [mark, duration(d.ms)].filter(Boolean).join(" "),
+    [mark, duration(d.ms, "rounded")].filter(Boolean).join(" "),
     [reason, note, summary(d.result)].filter(Boolean).join(" "),
   ];
 }

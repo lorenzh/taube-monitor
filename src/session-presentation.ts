@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import { duration } from "./shared/time-format.ts";
 import type { MonitorSession, WorktreeChanges } from "./state/session.ts";
 import { isFinished, runStart } from "./state/session-order.ts";
 import {
@@ -9,13 +10,7 @@ import {
   wrapText,
 } from "./terminal-chrome.ts";
 
-export function duration(ms: number) {
-  const seconds = Math.floor(ms / 1000);
-  if (!Number.isFinite(seconds) || seconds < 0) return "—";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
+export { duration };
 
 export function elapsed(session: MonitorSession, now: number) {
   if (session.status === "queued")

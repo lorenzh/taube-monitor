@@ -37,6 +37,7 @@ reads Taube's session records from disk.
 | --- | --- |
 | `src/hosts.ts` | Host discovery, scoped IDs, reconnects and host telemetry. The watch aggregate commits rows to the frame store before delivering snapshot notices and delta revisions. |
 | `src/shared/lines.ts` | Splits byte streams on line feeds before UTF-8 decoding. |
+| `src/shared/time-format.ts` | Formats durations for the list, the details, the timeline and the workflow journal. |
 | `src/taube/workflow-watch.ts` | Runs the local list and detail watches, skips malformed lines and reaps each child before retrying. |
 | `src/taube/workflows.ts` | Reads local workflow summaries and submits confirmed stops. |
 | `src/state/workflows.ts` | Workflow projections and sample runs for the demo. |

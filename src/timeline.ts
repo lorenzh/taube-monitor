@@ -3,6 +3,7 @@ import {
   interruptSign,
   redirectLinks,
 } from "./interrupt-display.ts";
+import { duration } from "./shared/time-format.ts";
 import type { WorkflowContext } from "./state/workflow-sessions.ts";
 import {
   clean,
@@ -33,14 +34,6 @@ export type TimelineItem = {
   workflowPath?: string;
 };
 
-function duration(ms: number) {
-  if (!Number.isFinite(ms) || ms < 0) return "—";
-  const seconds = Math.floor(ms / 1000);
-  return seconds < 60
-    ? `${seconds}s`
-    : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
-}
-
 function toolState(tool: Tool, terminal: boolean) {
   if (!tool.finishedAt && terminal) return "–";
   if (tool.status === "completed") return "✓";
@@ -62,7 +55,7 @@ function toolDuration(tools: Tool[], end: number) {
     total += Math.max(0, finish - Math.max(start, covered));
     covered = Math.max(covered, finish);
   }
-  return duration(total);
+  return duration(total, "clock");
 }
 
 function finishedToolSummary(
@@ -226,7 +219,7 @@ export function timelineLayout(
       ? `running: ${clean(running.title)}`
       : finishedToolSummary(calls, terminal, redirected);
     const elapsed = running
-      ? duration(now - Date.parse(calls[0].startedAt))
+      ? duration(now - Date.parse(calls[0].startedAt), "clock")
       : toolDuration(calls, end);
     const tail = ` · ${elapsed}`;
     const heading = `${open ? "▾" : "▸"} ${calls.length} tool call${calls.length === 1 ? "" : "s"} · ${info}`;
@@ -314,7 +307,8 @@ export function timelineLayout(
         [
           `${mark} ${clean(status)}`,
           status === "failed" && reason && clean(reason),
-          finish && duration(Date.parse(finish) - Date.parse(start ?? "")),
+          finish &&
+            duration(Date.parse(finish) - Date.parse(start ?? ""), "clock"),
         ]
           .filter(Boolean)
           .join(" · "),
@@ -353,7 +347,10 @@ export function timelineLayout(
   function interruptEnd(turn: Turn, by: NonNullable<Turn["interruptedBy"]>) {
     const elapsed =
       turn.finishedAt &&
-      duration(Date.parse(turn.finishedAt) - Date.parse(turn.startedAt));
+      duration(
+        Date.parse(turn.finishedAt) - Date.parse(turn.startedAt),
+        "clock",
+      );
     rows.push(
       "",
       ...interruptLines(turn.number, by, {
